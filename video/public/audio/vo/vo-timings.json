@@ -1,0 +1,145 @@
+{
+  "vo-scene1": {
+    "durationSec": 9.78,
+    "durationFrames": 293.5,
+    "integratedLUFS": -15.51,
+    "truePeakDBFS": -1.82,
+    "sampleRate": 48000,
+    "channels": 2,
+    "bitDepth": 16,
+    "cues": [
+      {
+        "startSec": 0.06,
+        "endSec": 3.81,
+        "startFrame": 2,
+        "endFrame": 114,
+        "text": "Still managing your wholesale distribution on software designed in the 1990s?"
+      },
+      {
+        "startSec": 3.78,
+        "endSec": 8.33,
+        "startFrame": 113,
+        "endFrame": 250,
+        "text": "Dongle crashes, single-PC locks, and disconnected paper records are costing you hours every day."
+      },
+      {
+        "startSec": 8.33,
+        "endSec": 9.76,
+        "startFrame": 250,
+        "endFrame": 293,
+        "text": "Meet Bharat Enterprise."
+      }
+    ]
+  },
+  "vo-scene2": {
+    "durationSec": 11.18,
+    "durationFrames": 335.4,
+    "integratedLUFS": -15.33,
+    "truePeakDBFS": -1.0,
+    "sampleRate": 48000,
+    "channels": 2,
+    "bitDepth": 16,
+    "cues": [
+      {
+        "startSec": 0.08,
+        "endSec": 4.65,
+        "startFrame": 2,
+        "endFrame": 140,
+        "text": "Bill any customer in three simple steps with instant GST calculations."
+      },
+      {
+        "startSec": 4.61,
+        "endSec": 11.15,
+        "startFrame": 138,
+        "endFrame": 335,
+        "text": "Switch effortlessly between full A4 tax invoices and eighty-millimeter thermal receipts for high-speed retail."
+      }
+    ]
+  },
+  "vo-scene3": {
+    "durationSec": 8.79,
+    "durationFrames": 263.7,
+    "integratedLUFS": -15.07,
+    "truePeakDBFS": -1.0,
+    "sampleRate": 48000,
+    "channels": 2,
+    "bitDepth": 16,
+    "cues": [
+      {
+        "startSec": 0.07,
+        "endSec": 3.47,
+        "startFrame": 2,
+        "endFrame": 104,
+        "text": "Track every customer's khata with real-time ledger reconciliation."
+      },
+      {
+        "startSec": 3.43,
+        "endSec": 8.76,
+        "startFrame": 103,
+        "endFrame": 263,
+        "text": "Balances update dynamically down to the exact paisa, and customers can pay instantly via UPI."
+      }
+    ]
+  },
+  "vo-scene4": {
+    "durationSec": 7.79,
+    "durationFrames": 233.6,
+    "integratedLUFS": -15.13,
+    "truePeakDBFS": -1.36,
+    "sampleRate": 48000,
+    "channels": 2,
+    "bitDepth": 16,
+    "cues": [
+      {
+        "startSec": 0.07,
+        "endSec": 7.8,
+        "startFrame": 2,
+        "endFrame": 234,
+        "text": "Automated FIFO batch tracking guarantees older stock moves first, while thirty, sixty, and ninety-day expiry radars eliminate dead stock."
+      }
+    ]
+  },
+  "vo-scene5": {
+    "durationSec": 9.22,
+    "durationFrames": 276.5,
+    "integratedLUFS": -15.49,
+    "truePeakDBFS": -1.0,
+    "sampleRate": 48000,
+    "channels": 2,
+    "bitDepth": 16,
+    "cues": [
+      {
+        "startSec": 0.1,
+        "endSec": 9.2,
+        "startFrame": 3,
+        "endFrame": 276,
+        "text": "Command multi-store operations from a single Super Admin control plane, with encrypted share tokens and zero-trust audit logging."
+      }
+    ]
+  },
+  "vo-scene6": {
+    "durationSec": 9.48,
+    "durationFrames": 284.4,
+    "integratedLUFS": -15.59,
+    "truePeakDBFS": -1.85,
+    "sampleRate": 48000,
+    "channels": 2,
+    "bitDepth": 16,
+    "cues": [
+      {
+        "startSec": 0.09,
+        "endSec": 5.26,
+        "startFrame": 3,
+        "endFrame": 158,
+        "text": "Replace expensive legacy ERPs with the modern cloud operating system."
+      },
+      {
+        "startSec": 5.21,
+        "endSec": 9.44,
+        "startFrame": 156,
+        "endFrame": 283,
+        "text": "Start your free trial today at bharat enterprise dot com."
+      }
+    ]
+  }
+}

@@ -1,0 +1,142 @@
+{
+  "vo-themeB-scene1": {
+    "durationSec": 7.66,
+    "durationFrames": 230,
+    "text": "Still running your business on clunky 1990s desktop software? Switch to Bharat Enterprise. Modern cloud billing designed for scale.",
+    "cues": [
+      {
+        "startSec": 0.05,
+        "endSec": 3.75,
+        "startFrame": 2,
+        "endFrame": 112,
+        "text": "Still running your business on clunky 1990s desktop software?"
+      },
+      {
+        "startSec": 3.75,
+        "endSec": 5.31,
+        "startFrame": 112,
+        "endFrame": 159,
+        "text": "Switch to Bharat Enterprise."
+      },
+      {
+        "startSec": 5.31,
+        "endSec": 7.59,
+        "startFrame": 159,
+        "endFrame": 228,
+        "text": "Modern cloud billing designed for scale."
+      }
+    ]
+  },
+  "vo-themeB-scene2": {
+    "durationSec": 10.49,
+    "durationFrames": 315,
+    "text": "Generate GST-compliant tax invoices in three seconds. Choose full-sheet A4, thermal rolls, or two-in-one half-sheet cuts with smart row overflow alerts.",
+    "cues": [
+      {
+        "startSec": 0.05,
+        "endSec": 4.29,
+        "startFrame": 2,
+        "endFrame": 129,
+        "text": "Generate GST-compliant tax invoices in three seconds."
+      },
+      {
+        "startSec": 4.29,
+        "endSec": 10.43,
+        "startFrame": 129,
+        "endFrame": 313,
+        "text": "Choose full-sheet A4, thermal rolls, or two-in-one half-sheet cuts with smart row overflow alerts."
+      }
+    ]
+  },
+  "vo-themeB-scene3": {
+    "durationSec": 8.52,
+    "durationFrames": 256,
+    "text": "Track every single rupee and paisa with real-time Customer Khata. Automatic ledger reconciliation and instant daily cashier closeouts.",
+    "cues": [
+      {
+        "startSec": 0.05,
+        "endSec": 4.36,
+        "startFrame": 2,
+        "endFrame": 131,
+        "text": "Track every single rupee and paisa with real-time Customer Khata."
+      },
+      {
+        "startSec": 4.36,
+        "endSec": 8.46,
+        "startFrame": 131,
+        "endFrame": 254,
+        "text": "Automatic ledger reconciliation and instant daily cashier closeouts."
+      }
+    ]
+  },
+  "vo-themeB-scene4": {
+    "durationSec": 8.9,
+    "durationFrames": 267,
+    "text": "Automated FIFO batch tracking with instant expiry alerts. Zero dead stock, protected profit margins, and one-click GST tax slab reports.",
+    "cues": [
+      {
+        "startSec": 0.05,
+        "endSec": 3.74,
+        "startFrame": 2,
+        "endFrame": 112,
+        "text": "Automated FIFO batch tracking with instant expiry alerts."
+      },
+      {
+        "startSec": 3.74,
+        "endSec": 8.85,
+        "startFrame": 112,
+        "endFrame": 265,
+        "text": "Zero dead stock, protected profit margins, and one-click GST tax slab reports."
+      }
+    ]
+  },
+  "vo-themeB-scene5": {
+    "durationSec": 8.04,
+    "durationFrames": 241,
+    "text": "Governed by an enterprise Super Admin Control Plane. Diagnostic support sessions, instant multi-branch sync, and cryptographic audit logs.",
+    "cues": [
+      {
+        "startSec": 0.05,
+        "endSec": 2.88,
+        "startFrame": 2,
+        "endFrame": 86,
+        "text": "Governed by an enterprise Super Admin Control Plane."
+      },
+      {
+        "startSec": 2.88,
+        "endSec": 7.99,
+        "startFrame": 86,
+        "endFrame": 240,
+        "text": "Diagnostic support sessions, instant multi-branch sync, and cryptographic audit logs."
+      }
+    ]
+  },
+  "vo-themeB-scene6": {
+    "durationSec": 8.64,
+    "durationFrames": 259,
+    "text": "Stop overpaying for outdated desktop licences. Unlock true enterprise cloud power. Plans start from just 299 rupees per month.",
+    "cues": [
+      {
+        "startSec": 0.05,
+        "endSec": 2.97,
+        "startFrame": 2,
+        "endFrame": 89,
+        "text": "Stop overpaying for outdated desktop licences."
+      },
+      {
+        "startSec": 2.97,
+        "endSec": 5.44,
+        "startFrame": 89,
+        "endFrame": 163,
+        "text": "Unlock true enterprise cloud power."
+      },
+      {
+        "startSec": 5.44,
+        "endSec": 8.59,
+        "startFrame": 163,
+        "endFrame": 258,
+        "text": "Plans start from just 299 rupees per month."
+      }
+    ]
+  }
+}
