@@ -1,6 +1,5 @@
 import React from 'react';
 import { interpolate, spring, useCurrentFrame, useVideoConfig } from 'remotion';
-import { SparkleStar } from './SparkleStar';
 import { KineticCaptions } from './KineticCaptions';
 
 export const Scene5SuperAdminSync = () => {
@@ -341,9 +340,6 @@ export const Scene5SuperAdminSync = () => {
 
       {/* Synchronized Kinetic Captions */}
       <KineticCaptions sceneId="vo-themeB-scene5" bottomOffset={26} />
-
-      {/* Signature 4-Point Sparkle Star */}
-      <SparkleStar />
     </div>
   );
 };
