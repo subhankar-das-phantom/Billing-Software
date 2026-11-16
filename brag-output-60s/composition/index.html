@@ -1,1049 +1,1511 @@
-<!doctype html>
-<html lang="en" data-resolution="vertical">
+<!DOCTYPE html>
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=1080, height=1920" />
-    <title>Bharat Enterprise — Technical Blueprint Launch</title>
-    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <title>Bharat Enterprise — 60s Launch Film</title>
+    <!-- GSAP for deterministic timeline execution -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+
+    <!-- Typography: Modern Editorial Sans (Plus Jakarta / Inter) & IBM Plex Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+
     <style>
       :root {
-        --paper-bg: #f5f4ee;
-        --paper-grid: rgba(0, 0, 0, 0.05);
-        --paper-grid-major: rgba(0, 0, 0, 0.12);
-        --ink-primary: #0f172a;
-        --ink-secondary: #334155;
-        --ink-muted: #64748b;
-        --blue-primary: #005eeb;
-        --blue-glow: rgba(0, 94, 235, 0.12);
-        --dark-bg: #0c0d12;
-        --dark-card: #151720;
-        --dark-border: rgba(255, 255, 255, 0.12);
-        --emerald: #04805a;
-        --emerald-bg: rgba(4, 128, 90, 0.12);
-        --amber: #b45309;
-        --amber-bg: rgba(180, 83, 9, 0.12);
-        --red: #c73939;
-        --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
-        --font-mono: "JetBrains Mono", Consolas, "SF Mono", monospace;
+        --font-sans: 'Plus Jakarta Sans', 'Inter', -apple-system, sans-serif;
+        --font-mono: 'IBM Plex Mono', monospace;
+
+        /* Audited Palette (WCAG AA > 4.5:1 on their respective backgrounds) */
+        --bg-paper: #f5f4ee;
+        --bg-dark: #0c0d12;
+        --ink-primary: #17191e;
+        --ink-secondary: #5a606d;
+        --ink-muted: #8e95a5;
+        --border-paper: rgba(23, 25, 30, 0.14);
+        --border-paper-strong: rgba(23, 25, 30, 0.28);
+
+        /* Dark Theme Variables */
+        --dark-text: #f8fafc;
+        --dark-muted: #94a3b8;
+        --dark-border: rgba(255, 255, 255, 0.14);
+
+        /* Accent Colors */
+        --cobalt: #0055d4;          /* 5.86:1 on paper */
+        --cobalt-dark: #60a5fa;     /* 7.63:1 on dark */
+        --emerald: #34d399;         /* 10.10:1 on dark */
+        --indigo: #a5b4fc;          /* 9.74:1 on dark */
+        --amber: #92400e;           /* 6.37:1 on #fef3c7 */
+        --amber-bg: #fef3c7;
+        --red-alert: #b91c1c;       /* 5.8:1 on paper */
       }
 
       * {
+        box-sizing: border-box;
         margin: 0;
         padding: 0;
-        box-sizing: border-box;
-      }
-
-      html,
-      body {
-        margin: 0;
-        width: 1080px;
-        height: 1920px;
-        overflow: hidden;
-        background: var(--paper-bg);
-        color: var(--ink-primary);
-        font-family: var(--font-sans);
         -webkit-font-smoothing: antialiased;
       }
 
-      #root {
-        position: relative;
+      body {
         width: 1080px;
         height: 1920px;
-        overflow: hidden;
-        background: var(--paper-bg);
-      }
-
-      /* ═══════════ TECHNICAL BACKGROUND GRID ═══════════ */
-      .blueprint-grid {
-        position: absolute;
-        inset: 0;
-        pointer-events: none;
-        background-size: 40px 40px, 200px 200px;
-        background-image:
-          linear-gradient(to right, var(--paper-grid) 1px, transparent 1px),
-          linear-gradient(to bottom, var(--paper-grid) 1px, transparent 1px),
-          linear-gradient(to right, var(--paper-grid-major) 1px, transparent 1px),
-          linear-gradient(to bottom, var(--paper-grid-major) 1px, transparent 1px);
-        z-index: 1;
-        opacity: 0.9;
-      }
-
-      /* Corner registration marks */
-      .corner-mark {
-        position: absolute;
-        width: 32px;
-        height: 32px;
-        border-color: var(--ink-secondary);
-        border-style: solid;
-        z-index: 5;
-        opacity: 0.8;
-      }
-      .corner-tl { top: 40px; left: 40px; border-width: 2px 0 0 2px; }
-      .corner-tr { top: 40px; right: 40px; border-width: 2px 2px 0 0; }
-      .corner-bl { bottom: 40px; left: 40px; border-width: 0 0 2px 2px; }
-      .corner-br { bottom: 40px; right: 40px; border-width: 0 2px 2px 0; }
-
-      /* Technical framing header & footer */
-      .tech-header {
-        position: absolute;
-        top: 48px;
-        left: 80px;
-        right: 80px;
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        font-family: var(--font-mono);
-        font-size: 14px;
-        color: var(--ink-secondary);
-        letter-spacing: 0.1em;
-        z-index: 6;
-      }
-
-      .tech-footer {
-        position: absolute;
-        bottom: 48px;
-        left: 80px;
-        right: 80px;
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        font-family: var(--font-mono);
-        font-size: 13px;
-        color: var(--ink-muted);
-        letter-spacing: 0.08em;
-        z-index: 6;
-      }
-
-      /* ═══════════ KINETIC CAPTION BAR (TOP) ═══════════ */
-      .caption-container {
-        position: absolute;
-        top: 140px;
-        left: 80px;
-        right: 80px;
-        height: 200px;
-        display: flex;
-        flex-direction: column;
-        justify-content: center;
-        z-index: 10;
-      }
-
-      .caption-text {
-        font-size: 40px;
-        line-height: 1.35;
-        font-weight: 700;
-        color: var(--ink-secondary);
-        letter-spacing: -0.02em;
-      }
-
-      .caption-text .hl {
-        color: var(--blue-primary);
-        font-weight: 800;
-      }
-
-      .caption-text .hl-bold {
+        background-color: var(--bg-paper);
         color: var(--ink-primary);
-        font-weight: 800;
-      }
-
-      /* ═══════════ STAGE CONTAINER ═══════════ */
-      .stage-container {
-        position: absolute;
-        top: 360px;
-        left: 80px;
-        right: 80px;
-        bottom: 140px;
-        display: flex;
-        flex-direction: column;
-        justify-content: center;
-        align-items: center;
-        z-index: 10;
-      }
-
-      .scene-view {
-        position: absolute;
-        inset: 0;
-        display: flex;
-        flex-direction: column;
-        justify-content: center;
-        align-items: center;
-        opacity: 0;
-        visibility: hidden;
-      }
-
-      /* Figure badge */
-      .fig-badge {
-        display: inline-flex;
-        align-items: center;
-        gap: 8px;
-        padding: 6px 16px;
-        background: rgba(0, 85, 212, 0.08);
-        border: 1px solid rgba(0, 85, 212, 0.3);
-        border-radius: 6px;
-        font-family: var(--font-mono);
-        font-size: 14px;
-        font-weight: 700;
-        color: #0055d4;
-        letter-spacing: 0.1em;
-        margin-bottom: 24px;
-        align-self: flex-start;
-      }
-
-      /* ═══════════ SCENE 1: THE DISCONNECTED INVOICE ═══════════ */
-      .invoice-card-s1 {
-        width: 100%;
-        max-width: 920px;
-        background: #ffffff;
-        border: 1.5px solid #d1d5db;
-        border-radius: 16px;
-        padding: 40px;
-        box-shadow: 0 20px 40px rgba(0, 0, 0, 0.06);
+        font-family: var(--font-sans);
+        overflow: hidden;
         position: relative;
+        user-select: none;
       }
 
-      .broken-alignment-guide {
-        position: absolute;
-        left: -20px;
-        top: 50%;
-        width: calc(100% + 40px);
-        height: 1px;
-        border-top: 1.5px dashed #c73939;
-        opacity: 0.7;
-      }
-
-      .error-marker {
-        display: inline-block;
-        background: rgba(199, 57, 57, 0.1);
-        border: 1px solid #c73939;
-        color: #c73939;
-        padding: 4px 10px;
-        border-radius: 4px;
-        font-family: var(--font-mono);
-        font-size: 12px;
-        font-weight: 700;
-        letter-spacing: 0.04em;
-        margin-bottom: 6px;
-      }
-
-      .invoice-header-row {
-        display: flex;
-        justify-content: space-between;
-        align-items: flex-start;
-        border-bottom: 1.5px solid #e5e7eb;
-        padding-bottom: 24px;
-        margin-bottom: 28px;
-      }
-
-      .table-wireframe {
-        width: 100%;
-        border-collapse: collapse;
-      }
-
-      .table-wireframe th {
-        font-family: var(--font-mono);
-        font-size: 13px;
-        color: var(--ink-muted);
-        text-align: left;
-        padding-bottom: 12px;
-        border-bottom: 1.5px solid #e5e7eb;
-      }
-
-      .table-wireframe td {
-        padding: 20px 0;
-        font-size: 18px;
-        border-bottom: 1px solid #f3f4f6;
-      }
-
-      .highlight-row {
-        background: rgba(0, 102, 255, 0.04);
-        outline: 1.5px solid var(--blue-primary);
-        border-radius: 8px;
-      }
-
-      /* ═══════════ SCENE 2: EXPLODED BATCH DYNAMICS ═══════════ */
-      .batch-unfold-container {
-        width: 100%;
-        max-width: 920px;
-        display: flex;
-        flex-direction: column;
-        gap: 24px;
-        position: relative;
-      }
-
-      .allocation-rail {
-        background: #ffffff;
-        border: 1.5px solid #d1d5db;
-        border-radius: 14px;
-        padding: 28px 32px;
-        box-shadow: 0 16px 32px rgba(0, 0, 0, 0.05);
+      /* Single Viewport & World Stage */
+      #viewport {
+        width: 1080px;
+        height: 1920px;
         position: relative;
         overflow: hidden;
       }
 
-      .allocation-rail.active {
-        border-color: var(--blue-primary);
-        box-shadow: 0 16px 32px rgba(0, 102, 255, 0.12);
-      }
-
-      .rail-header {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        margin-bottom: 16px;
-      }
-
-      .batch-badge {
-        font-family: var(--font-mono);
-        font-size: 15px;
-        font-weight: 700;
-        padding: 4px 12px;
-        border-radius: 6px;
-      }
-
-      .batch-badge-1 {
-        background: rgba(0, 85, 212, 0.1);
-        color: #0055d4;
-        border: 1px solid rgba(0, 85, 212, 0.3);
-      }
-
-      .batch-badge-2 {
-        background: rgba(4, 120, 87, 0.1);
-        color: #047857;
-        border: 1px solid rgba(4, 120, 87, 0.3);
-      }
-
-      .progress-track {
-        height: 10px;
-        background: #f3f4f6;
-        border-radius: 5px;
-        overflow: hidden;
-        margin: 16px 0;
-      }
-
-      .progress-fill {
-        height: 100%;
-        border-radius: 5px;
-      }
-
-      .weighted-cost-box {
-        background: #fafaf9;
-        border: 1.5px dashed var(--blue-primary);
-        border-radius: 12px;
-        padding: 24px;
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        margin-top: 8px;
-      }
-
-      /* ═══════════ SCENE 3: STATUTORY GST SPECIFICATION ═══════════ */
-      .gst-sheet-card {
-        width: 100%;
-        max-width: 920px;
-        background: #ffffff;
-        border: 2px solid #111827;
-        border-radius: 16px;
-        padding: 44px;
-        box-shadow: 0 24px 48px rgba(0, 0, 0, 0.08);
-      }
-
-      .print-bound-indicator {
+      #world-stage {
+        width: 1080px;
+        height: 1920px;
         position: absolute;
-        top: -14px;
-        right: 40px;
-        background: #111827;
-        color: #ffffff;
-        font-family: var(--font-mono);
-        font-size: 12px;
-        font-weight: 700;
-        padding: 3px 12px;
-        border-radius: 4px;
-        letter-spacing: 0.08em;
+        top: 0;
+        left: 0;
       }
 
-      .tax-breakdown-grid {
-        display: grid;
-        grid-template-columns: 1fr 1fr 1fr;
-        gap: 20px;
-        background: #f9fafb;
-        border: 1px solid #e5e7eb;
-        border-radius: 12px;
-        padding: 24px;
-        margin: 28px 0;
-      }
-
-      .grand-total-banner {
-        background: #111827;
-        color: #ffffff;
-        border-radius: 12px;
-        padding: 24px 32px;
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-      }
-
-      /* ═══════════ SCENE 4: TRANSACTIONAL CUSTOMER KHATA ═══════════ */
-      .dark-blueprint-overlay {
+      /* Tactile Millimeter Blueprint Grid */
+      .millimeter-grid {
         position: absolute;
         inset: 0;
-        background: var(--dark-bg);
+        background-image: 
+          linear-gradient(to right, rgba(23, 25, 30, 0.05) 1px, transparent 1px),
+          linear-gradient(to bottom, rgba(23, 25, 30, 0.05) 1px, transparent 1px),
+          linear-gradient(to right, rgba(23, 25, 30, 0.12) 1px, transparent 1px),
+          linear-gradient(to bottom, rgba(23, 25, 30, 0.12) 1px, transparent 1px);
+        background-size: 20px 20px, 20px 20px, 100px 100px, 100px 100px;
+        pointer-events: none;
+        z-index: 1;
+      }
+
+      /* Dark Environment Transition Overlay */
+      #dark-overlay {
+        position: absolute;
+        inset: 0;
+        background-color: var(--bg-dark);
         opacity: 0;
         z-index: 2;
         pointer-events: none;
       }
 
-      .ledger-chain-container {
-        width: 100%;
-        max-width: 920px;
-        display: flex;
-        flex-direction: column;
-        gap: 20px;
+      .dark-grid {
+        position: absolute;
+        inset: 0;
+        background-image: 
+          linear-gradient(to right, rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+          linear-gradient(to bottom, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+        background-size: 50px 50px;
+        pointer-events: none;
       }
 
-      .ledger-node {
-        background: var(--dark-card);
-        border: 1.5px solid var(--dark-border);
-        border-radius: 14px;
-        padding: 24px 28px;
+      /* Virtual Camera Wrapper */
+      #world-camera {
+        position: absolute;
+        width: 1080px;
+        height: 1920px;
+        top: 0;
+        left: 0;
+        z-index: 5;
+        transform-origin: 540px 960px;
+        will-change: transform;
+      }
+
+      /* Technical Drawing Header & Registration Marks */
+      .reg-mark {
+        position: absolute;
+        font-family: var(--font-mono);
+        font-size: 20px;
+        color: var(--ink-secondary);
+        opacity: 0.7;
+        z-index: 20;
+        line-height: 1;
+      }
+      .reg-tl { top: 40px; left: 40px; }
+      .reg-tr { top: 40px; right: 40px; }
+      .reg-bl { bottom: 40px; left: 40px; }
+      .reg-br { bottom: 40px; right: 40px; }
+
+      .technical-header {
+        position: absolute;
+        top: 48px;
+        left: 78px;
+        right: 78px;
+        display: flex;
+        justify-content: space-between;
+        font-family: var(--font-mono);
+        font-size: 14px;
+        letter-spacing: 0.12em;
+        color: var(--ink-secondary);
+        z-index: 20;
+      }
+
+      .technical-footer {
+        position: absolute;
+        bottom: 48px;
+        left: 78px;
+        right: 78px;
+        display: flex;
+        justify-content: space-between;
+        font-family: var(--font-mono);
+        font-size: 14px;
+        letter-spacing: 0.12em;
+        color: var(--ink-secondary);
+        z-index: 20;
+      }
+
+      /* ─── KINETIC CAPTION ENGINE ─── */
+      #caption-stage {
+        position: absolute;
+        top: 130px;
+        left: 78px;
+        right: 78px;
+        height: 240px;
+        z-index: 30;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-start;
+      }
+
+      .caption-phrase {
+        font-family: var(--font-sans);
+        font-size: 58px;
+        font-weight: 700;
+        line-height: 1.18;
+        letter-spacing: -0.025em;
+        color: var(--ink-primary);
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        opacity: 0;
+        display: none;
+        transform: translateY(12px);
+        will-change: transform, opacity;
+      }
+
+      .caption-phrase .hl-cobalt {
+        color: var(--cobalt);
+      }
+      .caption-phrase .hl-cobalt-light {
+        color: var(--cobalt-dark);
+      }
+      .caption-phrase .hl-emerald {
+        color: var(--emerald);
+      }
+      .caption-phrase .hl-indigo {
+        color: var(--indigo);
+      }
+      .caption-phrase .hl-amber {
+        color: #b45309;
+      }
+
+      /* Figure Badge */
+      .fig-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-family: var(--font-mono);
+        font-size: 14px;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        padding: 6px 14px;
+        background: rgba(0, 85, 212, 0.08);
+        border: 1px solid rgba(0, 85, 212, 0.28);
+        color: var(--cobalt);
+        border-radius: 4px;
+        margin-bottom: 24px;
+        align-self: flex-start;
+      }
+
+      /* ─── SCENE 1: THE DISCONNECTED INVOICE ─── */
+      #s1-group {
+        position: absolute;
+        top: 420px;
+        left: 78px;
+        right: 78px;
+        height: 1200px;
+      }
+
+      .invoice-card-s1 {
+        position: absolute;
+        top: 60px;
+        left: 0;
+        width: 680px;
+        background: #ffffff;
+        border: 1.5px solid var(--border-paper-strong);
+        border-radius: 12px;
+        padding: 36px;
+        box-shadow: 0 16px 40px -12px rgba(23, 25, 30, 0.14);
+        transform-origin: center center;
+        will-change: transform, opacity;
+      }
+
+      .inv-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        border-bottom: 1.5px solid rgba(23, 25, 30, 0.08);
+        padding-bottom: 20px;
+        margin-bottom: 24px;
+      }
+
+      .inv-header h3 {
+        font-size: 26px;
+        font-weight: 800;
+        letter-spacing: -0.01em;
+      }
+      .inv-header p {
+        font-family: var(--font-mono);
+        font-size: 14px;
+        color: var(--ink-secondary);
+        margin-top: 4px;
+      }
+
+      .mismatch-badge {
+        font-family: var(--font-mono);
+        font-size: 12px;
+        font-weight: 700;
+        color: var(--red-alert);
+        background: #fee2e2;
+        border: 1px solid #f87171;
+        padding: 4px 10px;
+        border-radius: 4px;
+        display: inline-block;
+        margin-bottom: 6px;
+      }
+
+      .inv-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-family: var(--font-mono);
+        font-size: 14px;
+        margin-bottom: 24px;
+      }
+      .inv-table th {
+        text-align: left;
+        color: #475569;
+        font-size: 13px;
+        padding-bottom: 12px;
+        border-bottom: 1px solid rgba(23, 25, 30, 0.08);
+      }
+      .inv-table td {
+        padding: 16px 0;
+        border-bottom: 1px solid rgba(23, 25, 30, 0.05);
+        color: var(--ink-primary);
+      }
+
+      .unallocated-tag {
+        color: var(--red-alert);
+        font-weight: 700;
+        letter-spacing: 0.05em;
+      }
+
+      /* Disconnected Satellite Panels */
+      .satellite-panel {
+        position: absolute;
+        background: #ffffff;
+        border: 1.5px solid var(--border-paper-strong);
+        border-radius: 10px;
+        padding: 24px;
+        box-shadow: 0 12px 30px -10px rgba(23, 25, 30, 0.12);
+        opacity: 0;
+      }
+      #sat-inventory {
+        top: 120px;
+        right: 0;
+        width: 380px;
+      }
+      #sat-customer {
+        top: 480px;
+        right: 40px;
+        width: 360px;
+      }
+
+      /* Spark Cable Disconnect Indicators */
+      .connector-line {
+        position: absolute;
+        height: 2px;
+        background: var(--red-alert);
+        transform-origin: left center;
+        opacity: 0;
+      }
+
+      /* Surviving Cobalt Line that Morphs into S2 */
+      #surviving-rail {
+        position: absolute;
+        top: 280px;
+        left: 0;
+        width: 100%;
+        height: 3px;
+        background: var(--cobalt);
+        opacity: 0;
+        transform-origin: left center;
+        z-index: 25;
+      }
+
+      /* ─── SCENE 2: BATCH-AWARE INVENTORY & FIFO ─── */
+      #s2-group {
+        position: absolute;
+        top: 420px;
+        left: 78px;
+        right: 78px;
+        opacity: 0;
+        pointer-events: none;
+        display: none;
+      }
+
+      .product-master-card {
+        background: #ffffff;
+        border: 1.5px solid var(--border-paper-strong);
+        border-radius: 12px;
+        padding: 28px 32px;
+        box-shadow: 0 14px 36px -10px rgba(23, 25, 30, 0.1);
         display: flex;
         justify-content: space-between;
         align-items: center;
-        color: #f8fafc;
-        box-shadow: 0 16px 32px rgba(0, 0, 0, 0.4);
+        margin-bottom: 24px;
+      }
+
+      .batch-track-card {
+        background: #ffffff;
+        border: 1.5px solid var(--border-paper-strong);
+        border-radius: 12px;
+        padding: 28px 32px;
+        margin-bottom: 20px;
+        box-shadow: 0 10px 24px -8px rgba(23, 25, 30, 0.08);
+        position: relative;
+        overflow: hidden;
+      }
+      .batch-track-card.active-priority {
+        border-color: var(--cobalt);
+        box-shadow: 0 0 0 1px var(--cobalt), 0 12px 30px -8px rgba(0, 85, 212, 0.15);
+      }
+
+      .batch-info-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 14px;
+      }
+
+      .batch-pill {
+        font-family: var(--font-mono);
+        font-size: 13px;
+        font-weight: 700;
+        padding: 4px 10px;
+        border-radius: 4px;
+        display: inline-block;
+      }
+      .pill-lot1 {
+        background: rgba(0, 85, 212, 0.1);
+        color: var(--cobalt);
+        border: 1px solid rgba(0, 85, 212, 0.25);
+      }
+      .pill-lot2 {
+        background: rgba(5, 150, 105, 0.1);
+        color: #047857;
+        border: 1px solid rgba(5, 150, 105, 0.25);
+      }
+
+      .progress-rail {
+        height: 10px;
+        background: rgba(23, 25, 30, 0.08);
+        border-radius: 5px;
+        overflow: hidden;
+        margin-bottom: 14px;
+      }
+      .progress-fill {
+        height: 100%;
+        background: var(--cobalt);
+        border-radius: 5px;
+        width: 100%;
+        transform-origin: left center;
+      }
+      .progress-fill-green {
+        background: #047857;
+      }
+
+      .landed-cost-tag {
+        font-family: var(--font-mono);
+        font-size: 16px;
+        font-weight: 700;
+        color: var(--ink-primary);
+      }
+
+      .order-demand-panel {
+        background: #ffffff;
+        border: 1.5px dashed var(--border-paper-strong);
+        border-radius: 12px;
+        padding: 24px 32px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 24px;
+      }
+
+      .valuation-spec-box {
+        background: rgba(0, 85, 212, 0.04);
+        border: 1.5px dashed rgba(0, 85, 212, 0.4);
+        border-radius: 10px;
+        padding: 22px 30px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+
+      /* ─── SCENE 3: STATUTORY GST INVOICE PRECISION ─── */
+      #s3-group {
+        position: absolute;
+        top: 420px;
+        left: 78px;
+        right: 78px;
+        opacity: 0;
+        pointer-events: none;
+        display: none;
+      }
+
+      .invoice-spec-card {
+        background: #ffffff;
+        border: 1.5px solid var(--border-paper-strong);
+        border-radius: 12px;
+        padding: 40px;
+        box-shadow: 0 16px 48px -12px rgba(23, 25, 30, 0.12);
         position: relative;
       }
 
-      .node-flow-arrow {
+      .tax-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr 1fr;
+        gap: 16px;
+        background: rgba(23, 25, 30, 0.02);
+        border: 1px solid rgba(23, 25, 30, 0.08);
+        border-radius: 8px;
+        padding: 24px;
+        margin-bottom: 28px;
+      }
+
+      .total-payable-banner {
+        background: var(--bg-dark);
+        color: var(--dark-text);
+        border-radius: 10px;
+        padding: 28px 36px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        box-shadow: 0 12px 32px -8px rgba(12, 13, 18, 0.4);
+      }
+
+      /* Shared Morphing Element (Invoice Total -> Ledger Seed Node) */
+      #shared-total-node {
         position: absolute;
-        bottom: -16px;
-        left: 50%;
-        transform: translateX(-50%);
-        width: 24px;
-        height: 24px;
-        display: flex;
-        justify-content: center;
+        top: 420px;
+        left: 78px;
+        width: 924px;
+        background: #0f172a;
+        border: 2px solid var(--cobalt-dark);
+        color: #ffffff;
+        border-radius: 12px;
+        padding: 26px 36px;
+        display: none;
+        justify-content: space-between;
         align-items: center;
-        color: var(--blue-primary);
-        z-index: 5;
+        box-shadow: 0 16px 40px -10px rgba(0, 85, 212, 0.4);
+        opacity: 0;
+        z-index: 50;
+        pointer-events: none;
       }
 
-      .settled-balance-card {
-        background: linear-gradient(135deg, #10121a, #1a1e2e);
-        border: 2px solid var(--blue-primary);
-        border-radius: 14px;
-        padding: 28px 32px;
+      /* ─── SCENE 4: CUSTOMER KHATA & TRANSACTIONAL LEDGER ─── */
+      #s4-group {
+        position: absolute;
+        top: 420px;
+        left: 78px;
+        right: 78px;
+        opacity: 0;
+        pointer-events: none;
+        display: none;
+      }
+
+      .ledger-chain {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        gap: 24px;
+      }
+
+      .laser-spine {
+        position: absolute;
+        left: 36px;
+        top: 40px;
+        bottom: 80px;
+        width: 3px;
+        background: var(--cobalt-dark);
+        box-shadow: 0 0 12px var(--cobalt-dark);
+        z-index: 1;
+        transform-origin: top center;
+      }
+
+      .ledger-item {
+        background: rgba(255, 255, 255, 0.04);
+        border: 1px solid var(--dark-border);
+        border-radius: 12px;
+        padding: 24px 32px 24px 72px;
         display: flex;
         justify-content: space-between;
         align-items: center;
-        margin-top: 12px;
+        position: relative;
+        z-index: 2;
+        color: var(--dark-text);
       }
 
-      /* ═══════════ SCENE 5: PLATFORM CONTROL PLANE ═══════════ */
-      .control-plane-spec {
-        width: 100%;
-        max-width: 920px;
-        background: var(--dark-card);
+      .ledger-dot {
+        position: absolute;
+        left: 28px;
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        background: #0f172a;
+        border: 3px solid var(--cobalt-dark);
+        box-shadow: 0 0 8px var(--cobalt-dark);
+      }
+      .dot-green {
+        border-color: var(--emerald);
+        box-shadow: 0 0 8px var(--emerald);
+      }
+      .dot-indigo {
+        border-color: var(--indigo);
+        box-shadow: 0 0 8px var(--indigo);
+      }
+
+      .reconciled-box {
+        background: rgba(52, 211, 153, 0.08);
+        border: 1.5px solid var(--emerald);
+        border-radius: 12px;
+        padding: 28px 36px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        box-shadow: 0 0 24px rgba(52, 211, 153, 0.15);
+      }
+
+      /* ─── SCENE 5: SEPARATE PLATFORM CONTROL PLANE ─── */
+      #s5-group {
+        position: absolute;
+        top: 420px;
+        left: 78px;
+        right: 78px;
+        opacity: 0;
+        pointer-events: none;
+        display: none;
+      }
+
+      .control-plane-card {
+        background: rgba(255, 255, 255, 0.03);
         border: 1.5px solid var(--dark-border);
-        border-radius: 16px;
-        padding: 40px;
-        color: #f8fafc;
-        box-shadow: 0 24px 50px rgba(0, 0, 0, 0.6);
+        border-radius: 14px;
+        padding: 36px;
+        color: var(--dark-text);
+        box-shadow: 0 20px 50px -15px rgba(0, 0, 0, 0.7);
       }
 
-      .spec-grid-row {
+      .spec-row {
         display: flex;
         justify-content: space-between;
+        align-items: center;
         padding: 18px 0;
         border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-        font-family: var(--font-mono);
-        font-size: 16px;
       }
-
-      .spec-grid-row:last-child {
+      .spec-row:last-child {
         border-bottom: none;
       }
 
-      /* ═══════════ SCENE 6: BRAND IDENTITY ═══════════ */
-      .brand-outro-container {
+      .roles-pill-grid {
         display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        justify-content: flex-end;
+        max-width: 580px;
+      }
+
+      .role-pill {
+        font-family: var(--font-mono);
+        font-size: 12px;
+        font-weight: 600;
+        padding: 4px 10px;
+        background: rgba(255, 255, 255, 0.06);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        border-radius: 4px;
+        color: #e2e8f0;
+      }
+
+      /* ─── SCENE 6: BRAND RESOLUTION ─── */
+      #s6-group {
+        position: absolute;
+        top: 420px;
+        left: 78px;
+        right: 78px;
+        opacity: 0;
+        pointer-events: none;
+        display: none;
         flex-direction: column;
         align-items: center;
         text-align: center;
-        width: 100%;
-        max-width: 900px;
       }
 
-      .brand-emblem-large {
-        width: 120px;
-        height: 120px;
-        border-radius: 28px;
-        background: linear-gradient(135deg, #0066ff, #1d4ed8);
-        display: flex;
-        justify-content: center;
-        align-items: center;
+      .brand-emblem-wrap {
+        width: 140px;
+        height: 140px;
         margin-bottom: 36px;
-        box-shadow: 0 20px 50px rgba(0, 102, 255, 0.35);
-      }
-
-      .brand-emblem-large svg {
-        width: 68px;
-        height: 68px;
-        stroke: #ffffff;
+        position: relative;
       }
 
       .brand-title {
-        font-size: 56px;
+        font-size: 64px;
         font-weight: 800;
-        letter-spacing: -0.03em;
+        letter-spacing: -0.02em;
         color: var(--ink-primary);
         margin-bottom: 12px;
       }
 
-      .brand-tagline-punch {
-        font-size: 28px;
-        font-weight: 800;
-        letter-spacing: 0.06em;
-        color: var(--blue-primary);
+      .brand-tagline {
         font-family: var(--font-mono);
-        text-transform: uppercase;
-        margin-bottom: 24px;
+        font-size: 26px;
+        font-weight: 700;
+        color: var(--cobalt);
+        letter-spacing: 0.08em;
+        margin-bottom: 44px;
       }
 
-      .brand-pills-row {
+      .service-descriptors {
         display: flex;
         flex-wrap: wrap;
-        gap: 12px;
         justify-content: center;
-        max-width: 760px;
-        margin-bottom: 36px;
+        gap: 12px;
+        max-width: 840px;
+        margin-bottom: 40px;
       }
 
-      .brand-pill {
-        padding: 8px 18px;
-        background: #ffffff;
-        border: 1.5px solid #d1d5db;
-        border-radius: 8px;
+      .service-pill {
         font-family: var(--font-mono);
         font-size: 14px;
         font-weight: 600;
+        padding: 8px 18px;
+        background: #ffffff;
+        border: 1px solid var(--border-paper-strong);
+        border-radius: 6px;
         color: var(--ink-secondary);
+        box-shadow: 0 4px 12px -2px rgba(23, 25, 30, 0.06);
       }
 
-      .brand-footer-seal {
-        padding: 10px 24px;
-        background: rgba(0, 102, 255, 0.06);
-        border: 1.5px dashed var(--blue-primary);
-        border-radius: 8px;
+      .country-badge {
         font-family: var(--font-mono);
-        font-size: 14px;
+        font-size: 15px;
         font-weight: 700;
-        color: var(--blue-primary);
         letter-spacing: 0.1em;
+        color: var(--cobalt);
+        border: 1.5px dashed var(--cobalt);
+        padding: 10px 24px;
+        border-radius: 8px;
+        background: rgba(0, 85, 212, 0.04);
       }
     </style>
   </head>
   <body>
-    <!-- Root Composition Wrapper -->
-    <div
-      id="root"
-      data-composition-id="main"
-      data-start="0"
-      data-duration="60"
-      data-width="1080"
-      data-height="1920"
-    >
-      <!-- Audio Tracks -->
-      <audio
-        id="bg-music"
-        data-track="audio"
-        data-start="0"
-        data-duration="60"
-        data-track-index="10"
-        data-volume="0.14"
-        src="assets/music/track_60s.mp3"
-      ></audio>
+    <!-- Main Viewport as Entry Composition Root -->
+    <div id="viewport" data-composition-id="main" data-width="1080" data-height="1920">
+      <!-- Audio Layer inside root -->
+      <div id="audio-container" style="display: none;">
+        <!-- 60s 120BPM Tech Music Bed (built-in fadeout 57.5s-60s) -->
+        <audio
+          id="bg-music"
+          data-track="audio"
+          data-start="0.00"
+          data-duration="60.00"
+          data-track-index="1"
+          data-volume="0.22"
+          src="assets/music/track_60s.mp3"
+        ></audio>
 
-      <!-- Voiceover Segments -->
-      <audio
-        id="vo-scene-1"
-        data-track="audio"
-        data-start="1.0"
-        data-duration="8.82"
-        data-track-index="21"
-        data-volume="1.0"
-        src="assets/voice/voice_scene_1.wav"
-      ></audio>
-      <audio
-        id="vo-scene-2"
-        data-track="audio"
-        data-start="10.22"
-        data-duration="11.74"
-        data-track-index="22"
-        data-volume="1.0"
-        src="assets/voice/voice_scene_2.wav"
-      ></audio>
-      <audio
-        id="vo-scene-3"
-        data-track="audio"
-        data-start="22.36"
-        data-duration="7.40"
-        data-track-index="23"
-        data-volume="1.0"
-        src="assets/voice/voice_scene_3.wav"
-      ></audio>
-      <audio
-        id="vo-scene-4"
-        data-track="audio"
-        data-start="30.16"
-        data-duration="7.81"
-        data-track-index="24"
-        data-volume="1.0"
-        src="assets/voice/voice_scene_4.wav"
-      ></audio>
-      <audio
-        id="vo-scene-5"
-        data-track="audio"
-        data-start="38.37"
-        data-duration="10.06"
-        data-track-index="25"
-        data-volume="1.0"
-        src="assets/voice/voice_scene_5.wav"
-      ></audio>
-      <audio
-        id="vo-scene-6"
-        data-track="audio"
-        data-start="48.83"
-        data-duration="7.59"
-        data-track-index="26"
-        data-volume="1.0"
-        src="assets/voice/voice_scene_6.wav"
-      ></audio>
+        <!-- Calibrated Kokoro-82M (am_michael) Voiceovers -->
+        <audio
+          id="vo-s1"
+          data-track="audio"
+          data-start="1.00"
+          data-duration="7.30"
+          data-track-index="2"
+          data-volume="1.0"
+          src="assets/voice/voice_scene_1.wav"
+        ></audio>
+        <audio
+          id="vo-s2"
+          data-track="audio"
+          data-start="8.50"
+          data-duration="8.81"
+          data-track-index="3"
+          data-volume="1.0"
+          src="assets/voice/voice_scene_2.wav"
+        ></audio>
+        <audio
+          id="vo-s3"
+          data-track="audio"
+          data-start="18.00"
+          data-duration="7.17"
+          data-track-index="4"
+          data-volume="1.0"
+          src="assets/voice/voice_scene_3.wav"
+        ></audio>
+        <audio
+          id="vo-s4"
+          data-track="audio"
+          data-start="28.50"
+          data-duration="7.77"
+          data-track-index="5"
+          data-volume="1.0"
+          src="assets/voice/voice_scene_4.wav"
+        ></audio>
+        <audio
+          id="vo-s5"
+          data-track="audio"
+          data-start="38.50"
+          data-duration="9.50"
+          data-track-index="6"
+          data-volume="1.0"
+          src="assets/voice/voice_scene_5.wav"
+        ></audio>
+        <audio
+          id="vo-s6"
+          data-track="audio"
+          data-start="49.50"
+          data-duration="7.49"
+          data-track-index="7"
+          data-volume="1.0"
+          src="assets/voice/voice_scene_6.wav"
+        ></audio>
 
-      <!-- Tactical UI SFX -->
-      <audio id="sfx-switch-1" data-track="audio" data-start="0.6" data-duration="0.30" data-track-index="31" data-volume="0.5" src="assets/sfx/switch.ogg"></audio>
-      <audio id="sfx-unfold" data-track="audio" data-start="10.0" data-duration="0.40" data-track-index="32" data-volume="0.6" src="assets/sfx/card-shove-1.ogg"></audio>
-      <audio id="sfx-batch-1" data-track="audio" data-start="12.5" data-duration="0.30" data-track-index="33" data-volume="0.5" src="assets/sfx/card-place-1.ogg"></audio>
-      <audio id="sfx-batch-2" data-track="audio" data-start="15.0" data-duration="0.30" data-track-index="34" data-volume="0.5" src="assets/sfx/card-place-2.ogg"></audio>
-      <audio id="sfx-gst" data-track="audio" data-start="22.2" data-duration="0.30" data-track-index="35" data-volume="0.5" src="assets/sfx/switch.ogg"></audio>
-      <audio id="sfx-dark" data-track="audio" data-start="30.0" data-duration="0.23" data-track-index="36" data-volume="0.6" src="assets/sfx/whoosh.ogg"></audio>
-      <audio id="sfx-pay" data-track="audio" data-start="33.5" data-duration="0.10" data-track-index="37" data-volume="0.6" src="assets/sfx/click.ogg"></audio>
-      <audio id="sfx-credit" data-track="audio" data-start="35.5" data-duration="0.10" data-track-index="38" data-volume="0.6" src="assets/sfx/click.ogg"></audio>
-      <audio id="sfx-ctrl" data-track="audio" data-start="38.2" data-duration="0.30" data-track-index="39" data-volume="0.6" src="assets/sfx/switch.ogg"></audio>
-      <audio id="sfx-outro" data-track="audio" data-start="48.6" data-duration="0.23" data-track-index="40" data-volume="0.6" src="assets/sfx/whoosh.ogg"></audio>
-
-      <!-- Architectural Grid Background -->
-      <div class="blueprint-grid" data-layout-ignore></div>
-      <div class="dark-blueprint-overlay" id="dark-overlay" data-layout-ignore></div>
-
-      <!-- Corner Registration Marks -->
-      <div class="corner-mark corner-tl" data-layout-ignore></div>
-      <div class="corner-mark corner-tr" data-layout-ignore></div>
-      <div class="corner-mark corner-bl" data-layout-ignore></div>
-      <div class="corner-mark corner-br" data-layout-ignore></div>
-
-      <!-- Technical Meta Headers -->
-      <header class="tech-header" data-layout-ignore>
-        <span id="header-brand">BHARAT ENTERPRISE // SPEC-2026-V3</span>
-        <span id="header-rev">SHEET 01/01 · REV C</span>
-      </header>
-
-      <footer class="tech-footer" data-layout-ignore>
-        <span id="footer-arch">SYSTEM ARCHITECTURE: MULTI-TENANT OS</span>
-        <span id="footer-status">STATUS: PRODUCTION SPEC</span>
-      </footer>
-
-      <!-- ═══════════ KINETIC TOP CAPTIONS ═══════════ -->
-      <div class="caption-container" data-layout-allow-safe-zone>
-        <!-- Caption 1 -->
-        <p class="caption-text" id="cap-1" style="color: #0f172a;" data-layout-allow-safe-zone>
-          Most people think billing software is just generating a <span class="hl-bold">PDF invoice</span>. But when a distribution business scales, <span class="hl">disconnected tools break down</span>.
-        </p>
-        <!-- Caption 2 -->
-        <p class="caption-text" id="cap-2" style="display: none; color: #0f172a;" data-layout-allow-safe-zone>
-          A product isn't just a number. It's <span class="hl">batches, expiry dates, and landed costs</span>. Bharat Enterprise brings <span class="hl-bold">FIFO allocation</span> into billing.
-        </p>
-        <!-- Caption 3 -->
-        <p class="caption-text" id="cap-3" style="display: none; color: #0f172a;" data-layout-allow-safe-zone>
-          Create <span class="hl-bold">GST-ready invoices</span> with structured tax calculations, <span class="hl">precise paise handling</span>, and professional print layouts.
-        </p>
-        <!-- Caption 4 -->
-        <p class="caption-text" id="cap-4" style="display: none; color: #ffffff;" data-layout-allow-safe-zone>
-          Every invoice, payment, and credit note connects to the <span class="hl" style="color: #60a5fa;">customer ledger</span> through <span class="hl-bold" style="color: #ffffff;">transactional workflows</span>.
-        </p>
-        <!-- Caption 5 -->
-        <p class="caption-text" id="cap-5" style="display: none; color: #ffffff;" data-layout-allow-safe-zone>
-          Behind the application is a <span class="hl" style="color: #60a5fa;">separate platform control plane</span> with isolated identity, <span class="hl-bold" style="color: #ffffff;">TOTP security</span>, and audit trails.
-        </p>
-        <!-- Caption 6 -->
-        <p class="caption-text" id="cap-6" style="display: none; color: #0f172a;" data-layout-allow-safe-zone>
-          Not just an invoice maker. Bharat Enterprise brings <span class="hl">billing, inventory, and finance</span> together for <span class="hl-bold">Indian businesses</span>.
-        </p>
+        <!-- Tactile Sound Effects (Exact File Durations) -->
+        <audio id="sfx-draft" data-track="audio" data-start="1.50" data-duration="0.09" data-track-index="10" data-volume="0.4" src="assets/sfx/click.ogg"></audio>
+        <audio id="sfx-shove" data-track="audio" data-start="5.00" data-duration="0.77" data-track-index="11" data-volume="0.5" src="assets/sfx/card-shove-1.ogg"></audio>
+        <audio id="sfx-rail" data-track="audio" data-start="8.20" data-duration="0.30" data-track-index="12" data-volume="0.6" src="assets/sfx/switch.ogg"></audio>
+        <audio id="sfx-place-1" data-track="audio" data-start="10.50" data-duration="0.69" data-track-index="13" data-volume="0.5" src="assets/sfx/card-place-1.ogg"></audio>
+        <audio id="sfx-pour-1" data-track="audio" data-start="15.00" data-duration="0.09" data-track-index="14" data-volume="0.5" src="assets/sfx/click.ogg"></audio>
+        <audio id="sfx-pour-2" data-track="audio" data-start="16.20" data-duration="0.09" data-track-index="15" data-volume="0.5" src="assets/sfx/click.ogg"></audio>
+        <audio id="sfx-fold" data-track="audio" data-start="18.00" data-duration="0.46" data-track-index="16" data-volume="0.5" src="assets/sfx/card-place-2.ogg"></audio>
+        <audio id="sfx-detach" data-track="audio" data-start="27.50" data-duration="0.23" data-track-index="17" data-volume="0.6" src="assets/sfx/whoosh.ogg"></audio>
+        <audio id="sfx-dock-1" data-track="audio" data-start="29.50" data-duration="0.69" data-track-index="18" data-volume="0.5" src="assets/sfx/card-place-1.ogg"></audio>
+        <audio id="sfx-reconcile" data-track="audio" data-start="34.50" data-duration="0.09" data-track-index="19" data-volume="0.6" src="assets/sfx/click.ogg"></audio>
+        <audio id="sfx-spine" data-track="audio" data-start="38.00" data-duration="0.30" data-track-index="20" data-volume="0.6" src="assets/sfx/switch.ogg"></audio>
+        <audio id="sfx-iris" data-track="audio" data-start="48.80" data-duration="0.23" data-track-index="21" data-volume="0.7" src="assets/sfx/whoosh.ogg"></audio>
+        <audio id="sfx-brand" data-track="audio" data-start="54.50" data-duration="0.30" data-track-index="22" data-volume="0.6" src="assets/sfx/switch.ogg"></audio>
       </div>
+      <div id="world-stage">
+        <!-- Physical Drafting Grid -->
+        <div class="millimeter-grid"></div>
 
-      <!-- ═══════════ STAGE SCENES ═══════════ -->
-      <div class="stage-container">
-        <!-- SCENE 1: THE DISCONNECTED INVOICE (0.0s - 10.0s) -->
-        <section class="scene-view" id="scene-1" data-hold>
-          <div class="fig-badge" data-layout-ignore>FIG. 01 — THE DISCONNECTED INVOICE</div>
-          <div class="invoice-card-s1">
-            <div class="broken-alignment-guide" data-layout-ignore></div>
-            <div class="invoice-header-row">
-              <div>
-                <span style="font-family: var(--font-mono); font-size: 14px; color: var(--ink-muted);" data-layout-ignore>DOCUMENT TYPE</span>
-                <h3 style="font-size: 26px; font-weight: 800; margin-top: 4px;">STANDALONE INVOICE</h3>
-                <p style="font-family: var(--font-mono); font-size: 15px; color: var(--ink-secondary); margin-top: 4px;">NO. #INV-9824</p>
-              </div>
-              <div style="text-align: right; display: flex; flex-direction: column; align-items: flex-end;">
-                <div class="error-marker" data-layout-ignore>! MISMATCH DETECTED</div>
-                <span style="font-family: var(--font-mono); font-size: 13px; color: var(--ink-muted);" data-layout-ignore>LEDGER STATE</span>
-                <p style="font-family: var(--font-mono); font-size: 18px; font-weight: 700; color: #c73939; margin-top: 2px;" data-layout-ignore>UNSYNCHRONIZED</p>
-              </div>
-            </div>
+        <!-- Obsidian Dark Overlay for Security & Khata -->
+        <div id="dark-overlay">
+          <div class="dark-grid"></div>
+        </div>
 
-            <table class="table-wireframe">
-              <thead>
-                <tr>
-                  <th>ITEM DESCRIPTION</th>
-                  <th style="text-align: center;">ORDER QTY</th>
-                  <th style="text-align: right;">BATCH LINK</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr class="highlight-row" id="s1-target-row">
-                  <td style="font-weight: 700;">Paracetamol 650mg USP Tablets</td>
-                  <td style="text-align: center; font-family: var(--font-mono); font-weight: 700; color: #0055d4; font-size: 22px;">5,700 Units</td>
-                  <td style="text-align: right; font-family: var(--font-mono); color: #c73939; font-weight: 700;" data-layout-ignore>[UNALLOCATED]</td>
-                </tr>
-                <tr>
-                  <td style="color: var(--ink-muted);">Amoxicillin 500mg Trihydrate</td>
-                  <td style="text-align: center; font-family: var(--font-mono); color: var(--ink-muted);">2,400 Units</td>
-                  <td style="text-align: right; font-family: var(--font-mono); color: var(--ink-muted);" data-layout-ignore>[MANUAL ROW]</td>
-                </tr>
-              </tbody>
-            </table>
+        <!-- Technical Drawing Corner Marks -->
+        <span class="reg-mark reg-tl" data-layout-ignore>┌</span>
+        <span class="reg-mark reg-tr" data-layout-ignore>┐</span>
+        <span class="reg-mark reg-bl" data-layout-ignore>└</span>
+        <span class="reg-mark reg-br" data-layout-ignore>┘</span>
 
-            <div style="margin-top: 28px; padding-top: 20px; border-top: 1.5px solid #e5e7eb; display: flex; justify-content: space-between; align-items: center;">
-              <span style="font-family: var(--font-mono); font-size: 14px; color: #c73939;" data-layout-ignore>WARNING: REPAIR REQUIRED ON SCALE</span>
-              <span style="font-family: var(--font-mono); font-size: 20px; font-weight: 800;">TOTAL: ₹14,750.00</span>
-            </div>
+        <!-- Sheet Header & Footer Metadata -->
+        <div class="technical-header" data-layout-ignore>
+          <span id="meta-brand" data-layout-ignore>BHARAT ENTERPRISE // ARCHITECTURAL LAUNCH FILM</span>
+          <span id="meta-rev" data-layout-ignore>SPEC-2026-V3 · 30 FPS</span>
+        </div>
+        <div class="technical-footer" data-layout-ignore>
+          <span id="meta-arch" data-layout-ignore>SYSTEM ARCHITECTURE: MULTI-TENANT OS</span>
+          <span id="meta-status" data-layout-ignore>STATUS: PRODUCTION SPEC</span>
+        </div>
+
+        <!-- ─── UNIFIED VIRTUAL CAMERA ─── -->
+        <div id="world-camera">
+          <!-- ─── KINETIC CAPTION CONTAINER ─── -->
+          <div id="caption-stage" data-layout-allow-safe-zone>
+            <!-- Scene 1 Phrases -->
+            <div class="caption-phrase" id="cp-1-1">Most people think billing software is</div>
+            <div class="caption-phrase" id="cp-1-2">just generating a <span class="hl-cobalt">PDF invoice</span>.</div>
+            <div class="caption-phrase" id="cp-1-3">But when a distribution business scales,</div>
+            <div class="caption-phrase" id="cp-1-4">disconnected tools <span class="hl-amber">start breaking down</span>.</div>
+
+            <!-- Scene 2 Phrases -->
+            <div class="caption-phrase" id="cp-2-1">A product isn't just a number.</div>
+            <div class="caption-phrase" id="cp-2-2">It's <span class="hl-cobalt">batches</span> and expiry dates,</div>
+            <div class="caption-phrase" id="cp-2-3">quantities, and <span class="hl-cobalt">landed costs</span>.</div>
+            <div class="caption-phrase" id="cp-2-4">Bharat Enterprise brings batch-aware inventory</div>
+            <div class="caption-phrase" id="cp-2-5">and <span class="hl-cobalt">FIFO allocation</span> into billing.</div>
+
+            <!-- Scene 3 Phrases -->
+            <div class="caption-phrase" id="cp-3-1">Create <span class="hl-cobalt">GST-ready invoices</span></div>
+            <div class="caption-phrase" id="cp-3-2">with structured tax calculations,</div>
+            <div class="caption-phrase" id="cp-3-3"><span class="hl-cobalt">precise paise handling</span>,</div>
+            <div class="caption-phrase" id="cp-3-4">and professional print layouts.</div>
+
+            <!-- Scene 4 Phrases -->
+            <div class="caption-phrase" id="cp-4-1" style="color: #f8fafc;">Every <span class="hl-cobalt-light">invoice</span>,</div>
+            <div class="caption-phrase" id="cp-4-2" style="color: #f8fafc;"><span class="hl-emerald">payment</span>, and <span class="hl-indigo">credit note</span></div>
+            <div class="caption-phrase" id="cp-4-3" style="color: #f8fafc;">connects to the <span class="hl-cobalt-light">customer ledger</span></div>
+            <div class="caption-phrase" id="cp-4-4" style="color: #f8fafc;">through transactional workflows,</div>
+            <div class="caption-phrase" id="cp-4-5" style="color: #f8fafc;">keeping business records aligned.</div>
+
+            <!-- Scene 5 Phrases -->
+            <div class="caption-phrase" id="cp-5-1" style="color: #f8fafc;">Behind the business application</div>
+            <div class="caption-phrase" id="cp-5-2" style="color: #f8fafc;">is a separate <span class="hl-cobalt-light">platform control plane</span>,</div>
+            <div class="caption-phrase" id="cp-5-3" style="color: #f8fafc;">with <span class="hl-cobalt-light">separate platform identity</span>,</div>
+            <div class="caption-phrase" id="cp-5-4" style="color: #f8fafc;"><span class="hl-emerald">TOTP security</span> & role-based access,</div>
+            <div class="caption-phrase" id="cp-5-5" style="color: #f8fafc;">and <span class="hl-cobalt-light">tamper-evident audit trails</span>.</div>
+
+            <!-- Scene 6 Phrases -->
+            <div class="caption-phrase" id="cp-6-1">Not just an invoice maker.</div>
+            <div class="caption-phrase" id="cp-6-2">Bharat Enterprise brings billing & inventory,</div>
+            <div class="caption-phrase" id="cp-6-3">and financial operations together.</div>
           </div>
-        </section>
 
-        <!-- SCENE 2: EXPLODED FIFO BATCH DYNAMICS (10.0s - 23.0s) -->
-        <section class="scene-view" id="scene-2" data-hold>
-          <div class="fig-badge" data-layout-ignore>FIG. 02 — FIFO ALLOCATION ENGINE</div>
-          <div class="batch-unfold-container">
-            <!-- Order Header Banner -->
-            <div style="background: #ffffff; border: 1.5px solid #d1d5db; border-radius: 12px; padding: 18px 24px; display: flex; justify-content: space-between; align-items: center;">
-              <div>
-                <span style="font-family: var(--font-mono); font-size: 13px; color: var(--ink-muted);" data-layout-ignore>TARGET ALLOCATION</span>
-                <h4 style="font-size: 20px; font-weight: 800;">Paracetamol 650mg (5,700 Units Required)</h4>
+          <!-- ─── SCENE 1 OBJECTS: THE PROBLEM ─── -->
+          <div id="s1-group" data-layout-allow-overlap data-layout-allow-safe-zone>
+            <div class="fig-badge" data-layout-allow-overlap data-layout-allow-safe-zone>FIG. 01 — THE DISCONNECTED INVOICE</div>
+            <div class="invoice-card-s1" id="invoice-card-1" data-layout-allow-safe-zone>
+              <div class="inv-header">
+                <div>
+                  <span style="font-family: var(--font-mono); font-size: 13px; color: var(--ink-secondary);">DOCUMENT SPECIFICATION</span>
+                  <h3>STANDALONE INVOICE</h3>
+                  <p>NO. #INV-9824</p>
+                </div>
+                <div style="text-align: right;">
+                  <div class="mismatch-badge">! MISMATCH DETECTED</div>
+                  <span style="display: block; font-family: var(--font-mono); font-size: 13px; color: var(--ink-secondary);">LEDGER STATE</span>
+                  <strong style="font-family: var(--font-mono); font-size: 16px; color: var(--red-alert);">UNSYNCHRONIZED</strong>
+                </div>
               </div>
-              <span style="font-family: var(--font-mono); font-size: 13px; font-weight: 700; color: #0055d4; background: rgba(0,85,212,0.08); padding: 6px 12px; border-radius: 6px;" data-layout-ignore>POLICY: STRICT FIFO</span>
-            </div>
 
-            <!-- Batch Rail 1 -->
-            <div class="allocation-rail active" id="batch-rail-1">
-              <div class="rail-header">
-                <span class="batch-badge batch-badge-1" data-layout-ignore>BATCH #PCM-2026-08 (OLDEST LOT)</span>
-                <span style="font-family: var(--font-mono); font-size: 14px; color: var(--ink-secondary);" data-layout-ignore>EXPIRY: MARCH 2027</span>
-              </div>
-              <div style="display: flex; justify-content: space-between; font-size: 18px; font-weight: 700;">
-                <span>ALLOCATION: 4,500 / 4,500 UNITS (100%)</span>
-                <span style="color: #0055d4; font-family: var(--font-mono);">LANDED: ₹2.10 / UNIT</span>
-              </div>
-              <div class="progress-track" data-layout-ignore>
-                <div class="progress-fill" id="rail-1-bar" style="width: 100%; background: #0055d4;"></div>
-              </div>
-              <div style="display: flex; justify-content: space-between; font-family: var(--font-mono); font-size: 13px; color: var(--ink-muted);" data-layout-ignore>
-                <span>OPENING STOCK: 4,500 UNITS</span>
-                <span style="color: #c73939; font-weight: 700;">REMAINING STOCK: 0 UNITS</span>
-              </div>
-            </div>
+              <table class="inv-table">
+                <thead>
+                  <tr>
+                    <th>ITEM DESCRIPTION</th>
+                    <th>ORDER QTY</th>
+                    <th style="text-align: right;">BATCH ALLOCATION</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr id="s1-table-row">
+                    <td><strong>Paracetamol 650mg USP Tablets</strong></td>
+                    <td>5,700 Units</td>
+                    <td style="text-align: right;"><span class="unallocated-tag">[UNALLOCATED]</span></td>
+                  </tr>
+                  <tr>
+                    <td>Amoxicillin 500mg Trihydrate</td>
+                    <td>2,400 Units</td>
+                    <td style="text-align: right; color: #475569;" data-layout-ignore>[MANUAL ROW]</td>
+                  </tr>
+                </tbody>
+              </table>
 
-            <!-- Batch Rail 2 -->
-            <div class="allocation-rail" id="batch-rail-2">
-              <div class="rail-header">
-                <span class="batch-badge batch-badge-2" data-layout-ignore>BATCH #PCM-2026-11 (NEXT LOT)</span>
-                <span style="font-family: var(--font-mono); font-size: 14px; color: var(--ink-secondary);" data-layout-ignore>EXPIRY: JULY 2027</span>
-              </div>
-              <div style="display: flex; justify-content: space-between; font-size: 18px; font-weight: 700;">
-                <span>ALLOCATION: 1,200 / 5,000 UNITS (24%)</span>
-                <span style="color: #047857; font-family: var(--font-mono);">LANDED: ₹2.25 / UNIT</span>
-              </div>
-              <div class="progress-track" data-layout-ignore>
-                <div class="progress-fill" id="rail-2-bar" style="width: 24%; background: #047857;"></div>
-              </div>
-              <div style="display: flex; justify-content: space-between; font-family: var(--font-mono); font-size: 13px; color: var(--ink-muted);" data-layout-ignore>
-                <span>OPENING STOCK: 5,000 UNITS</span>
-                <span style="color: #047857; font-weight: 700;">REMAINING STOCK: 3,800 UNITS</span>
+              <div style="display: flex; justify-content: space-between; align-items: center; border-top: 1.5px solid rgba(23, 25, 30, 0.08); padding-top: 20px;">
+                <span style="font-family: var(--font-mono); font-size: 13px; color: var(--red-alert); font-weight: 600;">WARNING: SILOED DATA</span>
+                <span style="font-family: var(--font-mono); font-size: 24px; font-weight: 800;">₹14,750.00</span>
               </div>
             </div>
 
-            <!-- Weighted Cost Box -->
-            <div class="weighted-cost-box">
-              <div>
-                <span style="font-family: var(--font-mono); font-size: 13px; color: var(--ink-muted); display: block;" data-layout-ignore>INVENTORY VALUATION METRIC</span>
-                <strong style="font-size: 18px; color: var(--ink-primary);">WEIGHTED INVENTORY COST:</strong>
-                <p style="font-family: var(--font-mono); font-size: 13px; color: var(--ink-secondary); margin-top: 4px;" data-layout-ignore>(4,500 × ₹2.10 + 1,200 × ₹2.25) ÷ 5,700 Units</p>
-              </div>
-              <span style="font-family: var(--font-mono); font-size: 32px; font-weight: 800; color: var(--blue-primary);">₹2.13 / UNIT</span>
+            <!-- Satellite Panels that Drift & Disconnect -->
+            <div class="satellite-panel" id="sat-inventory" data-layout-allow-safe-zone>
+              <span style="font-family: var(--font-mono); font-size: 12px; color: var(--ink-muted);">WAREHOUSE REPOSITORY</span>
+              <h4 style="font-size: 18px; font-weight: 700; margin: 4px 0 10px;">Stock Lot PCM-2026-08</h4>
+              <p style="font-family: var(--font-mono); font-size: 13px; color: var(--red-alert);">NO INVOICE BINDING</p>
             </div>
+
+            <div class="satellite-panel" id="sat-customer" data-layout-allow-safe-zone>
+              <span style="font-family: var(--font-mono); font-size: 12px; color: var(--ink-muted);">RECEIVABLE LEDGER</span>
+              <h4 style="font-size: 18px; font-weight: 700; margin: 4px 0 10px;">Customer Account #C-409</h4>
+              <p style="font-family: var(--font-mono); font-size: 13px; color: var(--red-alert);">MANUAL RECONCILIATION</p>
+            </div>
+
+            <!-- Surviving Cobalt Line that Morphs into S2 Rail -->
+            <div id="surviving-rail"></div>
           </div>
-        </section>
 
-        <!-- SCENE 3: STATUTORY GST & PRINT LAYOUTS (23.0s - 32.0s) -->
-        <section class="scene-view" id="scene-3" data-hold>
-          <div class="fig-badge" data-layout-ignore>FIG. 03 — STATUTORY INVOICE SPECIFICATION</div>
-          <div class="gst-sheet-card" style="position: relative;">
-            <div class="print-bound-indicator" data-layout-ignore>RULE 46 · SAC 998313 COMPLIANT</div>
-            <div style="display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #111827; padding-bottom: 20px;">
+          <!-- ─── SCENE 2 OBJECTS: BATCH-AWARE INVENTORY & FIFO ─── -->
+          <div id="s2-group" data-layout-allow-overlap data-layout-allow-safe-zone>
+            <div class="fig-badge" data-layout-allow-overlap data-layout-allow-safe-zone>FIG. 02 — FIFO ALLOCATION ENGINE</div>
+
+            <div class="product-master-card" id="s2-product-card" data-layout-allow-safe-zone>
               <div>
-                <h3 style="font-size: 28px; font-weight: 800;">TAX INVOICE (B2B SUPPLY)</h3>
-                <p style="font-family: var(--font-mono); font-size: 14px; color: var(--ink-secondary); margin-top: 4px;">INV NO: BE/2026-27/00104</p>
-                <p style="font-family: var(--font-mono); font-size: 13px; color: var(--ink-muted); margin-top: 2px;" data-layout-ignore>BUYER GSTIN: 27AABCB9823Q1Z2 (MAHARASHTRA)</p>
+                <span style="font-family: var(--font-mono); font-size: 13px; color: var(--ink-secondary);">TARGET ALLOCATION PRODUCT</span>
+                <h3 style="font-size: 26px; font-weight: 800; margin-top: 2px;">Paracetamol 650mg USP Tablets</h3>
               </div>
               <div style="text-align: right;">
-                <span style="background: rgba(4,120,87,0.12); border: 1.5px solid #047857; color: #047857; font-family: var(--font-mono); font-size: 13px; font-weight: 700; padding: 6px 14px; border-radius: 6px;" data-layout-ignore>GST INVOICE GENERATED</span>
-                <p style="font-family: var(--font-mono); font-size: 13px; color: var(--ink-muted); margin-top: 8px;" data-layout-ignore>STATE CODE: 27 (INTRA-STATE)</p>
+                <span style="font-family: var(--font-mono); font-size: 13px; color: var(--ink-secondary);">POLICY</span>
+                <p style="font-family: var(--font-mono); font-size: 15px; font-weight: 700; color: var(--cobalt);">STRICT FIFO QUEUE</p>
               </div>
             </div>
 
-            <!-- Tax Breakdown Grid -->
-            <div class="tax-breakdown-grid">
-              <div>
-                <span style="font-family: var(--font-mono); font-size: 12px; color: var(--ink-muted); display: block;" data-layout-ignore>TAXABLE BASE VALUE</span>
-                <span style="font-family: var(--font-mono); font-size: 22px; font-weight: 700;">₹12,500.00</span>
+            <!-- Batch Rail 1: Oldest Lot -->
+            <div class="batch-track-card active-priority" id="batch-rail-1" data-layout-allow-safe-zone>
+              <div class="batch-info-row">
+                <span class="batch-pill pill-lot1">BATCH #PCM-2026-08 (OLDEST LOT)</span>
+                <span style="font-family: var(--font-mono); font-size: 14px; color: var(--ink-secondary);">EXPIRY: MARCH 2027</span>
               </div>
-              <div>
-                <span style="font-family: var(--font-mono); font-size: 12px; color: var(--ink-muted); display: block;" data-layout-ignore>CGST (9.0%)</span>
-                <span style="font-family: var(--font-mono); font-size: 22px; font-weight: 700; color: #0055d4;">₹1,125.00</span>
+              <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
+                <strong style="font-size: 18px;">ALLOCATION: <span id="counter-lot1">4,500</span> / 4,500 UNITS</strong>
+                <span class="landed-cost-tag">LANDED: ₹2.10 / UNIT</span>
               </div>
-              <div>
-                <span style="font-family: var(--font-mono); font-size: 12px; color: var(--ink-muted); display: block;" data-layout-ignore>SGST (9.0%)</span>
-                <span style="font-family: var(--font-mono); font-size: 22px; font-weight: 700; color: #0055d4;">₹1,125.00</span>
+              <div class="progress-rail">
+                <div class="progress-fill" id="fill-lot1"></div>
+              </div>
+              <div style="display: flex; justify-content: space-between; font-family: var(--font-mono); font-size: 13px;">
+                <span style="color: var(--ink-secondary);">OPENING: 4,500 UNITS</span>
+                <span style="color: #047857; font-weight: 700;" id="status-lot1">[ALLOCATED 100%]</span>
               </div>
             </div>
 
-            <!-- Grand Total Banner -->
-            <div class="grand-total-banner">
-              <div>
-                <span style="font-family: var(--font-mono); font-size: 13px; color: #9ca3af; display: block;" data-layout-ignore>TOTAL SETTLED PAYABLE (INTEGER PAISE)</span>
-                <span style="font-family: var(--font-mono); font-size: 36px; font-weight: 800;">₹14,750.00</span>
+            <!-- Batch Rail 2: Next Lot -->
+            <div class="batch-track-card" id="batch-rail-2" data-layout-allow-safe-zone>
+              <div class="batch-info-row">
+                <span class="batch-pill pill-lot2">BATCH #PCM-2026-11 (NEXT LOT)</span>
+                <span style="font-family: var(--font-mono); font-size: 14px; color: var(--ink-secondary);">EXPIRY: JULY 2027</span>
               </div>
-              <div style="text-align: right; font-family: var(--font-mono); font-size: 13px; color: #9ca3af;" data-layout-ignore>
-                <span style="display: block; color: #34d399; font-weight: 700;">A4 / A5 HALF-SHEET COMPATIBLE</span>
-                <span>ZERO PAISE ROUNDING DRIFT</span>
+              <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
+                <strong style="font-size: 18px;">ALLOCATION: <span id="counter-lot2">1,200</span> / 5,000 UNITS (24%)</strong>
+                <span class="landed-cost-tag">LANDED: ₹2.25 / UNIT</span>
+              </div>
+              <div class="progress-rail">
+                <div class="progress-fill progress-fill-green" id="fill-lot2" style="width: 24%;"></div>
+              </div>
+              <div style="display: flex; justify-content: space-between; font-family: var(--font-mono); font-size: 13px;">
+                <span style="color: var(--ink-secondary);">OPENING: 5,000 UNITS</span>
+                <span style="color: var(--ink-secondary);">REMAINING: 3,800 UNITS</span>
+              </div>
+            </div>
+
+            <!-- Order Demand Panel -->
+            <div class="order-demand-panel" id="order-demand" data-layout-allow-safe-zone>
+              <div>
+                <span style="font-family: var(--font-mono); font-size: 13px; color: var(--ink-secondary);">INVOICE ORDER REQUIREMENT</span>
+                <h4 style="font-size: 22px; font-weight: 800;">5,700 UNITS FULFILLED</h4>
+              </div>
+              <span style="font-family: var(--font-mono); font-size: 14px; font-weight: 700; color: #047857; background: #ecfdf5; border: 1px solid #059669; padding: 6px 14px; border-radius: 6px;">✓ FIFO VERIFIED</span>
+            </div>
+
+            <!-- Internal Valuation Spec Box -->
+            <div class="valuation-spec-box" id="valuation-box" data-layout-allow-safe-zone>
+              <div>
+                <span style="font-family: var(--font-mono); font-size: 13px; color: var(--ink-secondary); display: block;">INVENTORY VALUATION METRIC</span>
+                <strong style="font-size: 18px;">WEIGHTED AVERAGE COST:</strong>
+                <p style="font-family: var(--font-mono); font-size: 13px; color: var(--ink-secondary); margin-top: 2px;">(4,500 × ₹2.10 + 1,200 × ₹2.25) ÷ 5,700 Units</p>
+              </div>
+              <span style="font-family: var(--font-mono); font-size: 38px; font-weight: 800; color: var(--cobalt);">₹2.13 / UNIT</span>
+            </div>
+          </div>
+
+          <!-- ─── SCENE 3 OBJECTS: STATUTORY GST INVOICE ─── -->
+          <div id="s3-group" data-layout-allow-overlap data-layout-allow-safe-zone>
+            <div class="fig-badge" data-layout-allow-overlap data-layout-allow-safe-zone>FIG. 03 — GST INVOICE SPECIFICATION</div>
+
+            <div class="invoice-spec-card" id="s3-invoice-card" data-layout-allow-safe-zone>
+              <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 24px;">
+                <div>
+                  <span style="font-family: var(--font-mono); font-size: 13px; color: var(--ink-secondary);">STATUTORY BILLING DOCUMENT</span>
+                  <h3 style="font-size: 28px; font-weight: 800;">TAX INVOICE (GST SPECIFICATION)</h3>
+                  <p style="font-family: var(--font-mono); font-size: 14px; color: var(--ink-secondary); margin-top: 4px;">INV NO: BE/2026-27/00104 · INTRA-STATE SUPPLY</p>
+                </div>
+                <div style="font-family: var(--font-mono); font-size: 13px; text-align: right; color: var(--cobalt); font-weight: 700; background: rgba(0,85,212,0.08); padding: 8px 14px; border-radius: 6px;">
+                  STATE CODE: 27
+                </div>
+              </div>
+
+              <!-- Structured Tax Grid -->
+              <div class="tax-grid" data-layout-allow-safe-zone>
+                <div>
+                  <span style="font-family: var(--font-mono); font-size: 12px; color: var(--ink-secondary); display: block;">TAXABLE BASE VALUE</span>
+                  <strong style="font-family: var(--font-mono); font-size: 24px;">₹12,500.00</strong>
+                </div>
+                <div>
+                  <span style="font-family: var(--font-mono); font-size: 12px; color: var(--ink-secondary); display: block;">CGST (9.0%)</span>
+                  <strong style="font-family: var(--font-mono); font-size: 24px; color: var(--cobalt);">+₹1,125.00</strong>
+                </div>
+                <div>
+                  <span style="font-family: var(--font-mono); font-size: 12px; color: var(--ink-secondary); display: block;">SGST (9.0%)</span>
+                  <strong style="font-family: var(--font-mono); font-size: 24px; color: var(--cobalt);">+₹1,125.00</strong>
+                </div>
+              </div>
+
+              <!-- Total Payable Banner (Which will Morph into S4) -->
+              <div class="total-payable-banner" id="invoice-total-block" data-layout-allow-safe-zone>
+                <div>
+                  <span style="font-family: var(--font-mono); font-size: 13px; color: var(--dark-muted); display: block;">FINAL DOCUMENT PAYABLE</span>
+                  <span style="font-family: var(--font-mono); font-size: 38px; font-weight: 800;">INVOICE TOTAL: ₹14,750.00</span>
+                </div>
+                <div style="text-align: right; font-family: var(--font-mono); font-size: 13px; color: var(--emerald);">
+                  <span style="display: block; font-weight: 700;">A4 / A5 HALF-SHEET</span>
+                  <span>ZERO PAISE ROUNDING DRIFT</span>
+                </div>
               </div>
             </div>
           </div>
-        </section>
 
-        <!-- SCENE 4: TRANSACTIONAL CUSTOMER KHATA (32.0s - 41.5s) -->
-        <section class="scene-view" id="scene-4" data-hold>
-          <div class="fig-badge" style="background: rgba(96,165,250,0.1); border-color: rgba(96,165,250,0.3); color: #60a5fa;" data-layout-ignore>FIG. 04 — TRANSACTIONAL LEDGER</div>
-          <div class="ledger-chain-container">
-            <!-- Node 1: Invoice Created -->
-            <div class="ledger-node" id="khata-node-1">
-              <div>
-                <span style="font-family: var(--font-mono); font-size: 12px; color: #94a3b8;" data-layout-ignore>TRANSACTION 01 · SALES INVOICE</span>
-                <h4 style="font-size: 20px; font-weight: 700; margin-top: 2px;">Tax Invoice Issued (#INV-00104)</h4>
-              </div>
-              <span style="font-family: var(--font-mono); font-size: 22px; font-weight: 800; color: #60a5fa;">+₹14,750.00</span>
-              <div class="node-flow-arrow" data-layout-ignore>↓</div>
+          <!-- Shared Floating Node for Morphing Transition (S3 -> S4) -->
+          <div id="shared-total-node" data-layout-allow-overlap data-layout-allow-safe-zone>
+            <div data-layout-allow-overlap data-layout-allow-safe-zone>
+              <span data-layout-allow-overlap data-layout-allow-safe-zone style="font-family: var(--font-mono); font-size: 13px; color: #94a3b8; display: block;">ORIGINATING ACCOUNTS RECEIVABLE</span>
+              <strong data-layout-allow-overlap data-layout-allow-safe-zone style="font-size: 22px;">TAX INVOICE ISSUED (#INV-00104)</strong>
             </div>
+            <span data-layout-allow-overlap data-layout-allow-safe-zone style="font-family: var(--font-mono); font-size: 32px; font-weight: 800; color: #60a5fa;">+₹14,750.00</span>
+          </div>
 
-            <!-- Node 2: Payment Received -->
-            <div class="ledger-node" id="khata-node-2">
-              <div>
-                <span style="font-family: var(--font-mono); font-size: 12px; color: #34d399;" data-layout-ignore>TRANSACTION 02 · CASH/BANK INFLOW</span>
-                <h4 style="font-size: 20px; font-weight: 700; margin-top: 2px;">NEFT Bank Settlement (UTR: HDFC892)</h4>
-              </div>
-              <span style="font-family: var(--font-mono); font-size: 22px; font-weight: 800; color: #34d399;">-₹10,000.00</span>
-              <div class="node-flow-arrow" data-layout-ignore>↓</div>
-            </div>
+          <!-- ─── SCENE 4 OBJECTS: CUSTOMER KHATA & TRANSACTIONAL LEDGER ─── -->
+          <div id="s4-group" data-layout-allow-overlap data-layout-allow-safe-zone>
+            <div class="fig-badge" data-layout-allow-overlap data-layout-allow-safe-zone style="background: rgba(96,165,250,0.1); border-color: rgba(96,165,250,0.3); color: #60a5fa;">FIG. 04 — TRANSACTIONAL CUSTOMER KHATA</div>
 
-            <!-- Node 3: Credit Note Applied -->
-            <div class="ledger-node" id="khata-node-3">
-              <div>
-                <span style="font-family: var(--font-mono); font-size: 12px; color: #fbbf24;" data-layout-ignore>TRANSACTION 03 · FINANCIAL ADJUSTMENT</span>
-                <h4 style="font-size: 20px; font-weight: 700; margin-top: 2px;">Credit Note (#CN-2026-012)</h4>
-              </div>
-              <span style="font-family: var(--font-mono); font-size: 22px; font-weight: 800; color: #fbbf24;">-₹4,750.00</span>
-            </div>
+            <div class="ledger-chain" data-layout-allow-safe-zone>
+              <div class="laser-spine" id="laser-spine-s4"></div>
 
-            <!-- Settled Balance Card -->
-            <div class="settled-balance-card" id="khata-settled">
-              <div>
-                <span style="font-family: var(--font-mono); font-size: 13px; color: #94a3b8; display: block;" data-layout-ignore>LIVE CUSTOMER OUTSTANDING KHATA</span>
-                <strong style="font-size: 22px; color: #ffffff;">BALANCE RECONCILED</strong>
+              <!-- Transaction 01 (Docking target for shared total node) -->
+              <div class="ledger-item" id="tx-node-1" data-layout-allow-safe-zone>
+                <div class="ledger-dot"></div>
+                <div>
+                  <span style="font-family: var(--font-mono); font-size: 13px; color: var(--dark-muted); display: block;">TRANSACTION 01 · SALES INVOICE</span>
+                  <strong style="font-size: 20px;">Tax Invoice Issued (#INV-00104)</strong>
+                </div>
+                <span style="font-family: var(--font-mono); font-size: 24px; font-weight: 800; color: #60a5fa;">+₹14,750.00</span>
               </div>
-              <span style="font-family: var(--font-mono); font-size: 38px; font-weight: 800; color: #34d399;">₹0.00 DUE</span>
+
+              <!-- Transaction 02: Payment Inflow -->
+              <div class="ledger-item" id="tx-node-2" data-layout-allow-safe-zone>
+                <div class="ledger-dot dot-green"></div>
+                <div>
+                  <span style="font-family: var(--font-mono); font-size: 13px; color: #34d399; display: block;">TRANSACTION 02 · CASH/BANK INFLOW</span>
+                  <strong style="font-size: 20px;">Bank Settlement (REF: DEMO-NEFT-01)</strong>
+                </div>
+                <span style="font-family: var(--font-mono); font-size: 24px; font-weight: 800; color: #34d399;">-₹10,000.00</span>
+              </div>
+
+              <!-- Transaction 03: Accounting Adjustment -->
+              <div class="ledger-item" id="tx-node-3" data-layout-allow-safe-zone>
+                <div class="ledger-dot dot-indigo"></div>
+                <div>
+                  <span style="font-family: var(--font-mono); font-size: 13px; color: #a5b4fc; display: block;">TRANSACTION 03 · ACCOUNTING ADJUSTMENT</span>
+                  <strong style="font-size: 20px;">Credit Note Adjustment (REF: DEMO-CN-01)</strong>
+                </div>
+                <span style="font-family: var(--font-mono); font-size: 24px; font-weight: 800; color: #a5b4fc;">-₹4,750.00</span>
+              </div>
+
+              <!-- Reconciled Balance Card -->
+              <div class="reconciled-box" id="reconciled-card" data-layout-allow-safe-zone>
+                <div>
+                  <span style="font-family: var(--font-mono); font-size: 13px; color: var(--dark-muted); display: block;">LIVE KHATA RECONCILIATION</span>
+                  <strong style="font-size: 22px; color: #ffffff;">BALANCE RECONCILED</strong>
+                </div>
+                <span style="font-family: var(--font-mono); font-size: 36px; font-weight: 800; color: var(--emerald);">₹0.00 DUE</span>
+              </div>
             </div>
           </div>
-        </section>
 
-        <!-- SCENE 5: PLATFORM CONTROL PLANE (41.5s - 52.0s) -->
-        <section class="scene-view" id="scene-5" data-hold>
-          <div class="fig-badge" style="background: rgba(96,165,250,0.1); border-color: rgba(96,165,250,0.3); color: #60a5fa;" data-layout-ignore>FIG. 05 — PLATFORM CONTROL PLANE</div>
-          <div class="control-plane-spec">
-            <div style="border-bottom: 1.5px solid rgba(255, 255, 255, 0.15); padding-bottom: 20px; margin-bottom: 20px; display: flex; justify-content: space-between; align-items: center;">
-              <div>
-                <span style="font-family: var(--font-mono); font-size: 13px; color: #60a5fa; letter-spacing: 0.1em;" data-layout-ignore>PLATFORM GOVERNANCE LAYER</span>
-                <h3 style="font-size: 26px; font-weight: 800; margin-top: 2px;">ISOLATED CONTROL PLANE</h3>
+          <!-- ─── SCENE 5 OBJECTS: SEPARATE PLATFORM CONTROL PLANE ─── -->
+          <div id="s5-group" data-layout-allow-overlap data-layout-allow-safe-zone>
+            <div class="fig-badge" data-layout-allow-overlap data-layout-allow-safe-zone style="background: rgba(96,165,250,0.1); border-color: rgba(96,165,250,0.3); color: #60a5fa;">FIG. 05 — PLATFORM CONTROL PLANE</div>
+
+            <div class="control-plane-card" id="control-plane-card" data-layout-allow-safe-zone>
+              <div style="border-bottom: 1.5px solid rgba(255, 255, 255, 0.12); padding-bottom: 20px; margin-bottom: 20px; display: flex; justify-content: space-between; align-items: center;">
+                <div>
+                  <span style="font-family: var(--font-mono); font-size: 13px; color: #94a3b8; display: block;">PLATFORM GOVERNANCE ARCHITECTURE</span>
+                  <h3 style="font-size: 26px; font-weight: 800; color: #ffffff;">SEPARATE PLATFORM IDENTITY</h3>
+                </div>
+                <span style="font-family: var(--font-mono); font-size: 13px; font-weight: 700; color: #34d399; border: 1px solid rgba(52, 211, 153, 0.4); padding: 6px 14px; border-radius: 4px; background: rgba(52, 211, 153, 0.08);">
+                  ● ACTIVE IDENTITY GUARD
+                </span>
               </div>
-              <span style="font-family: var(--font-mono); font-size: 12px; background: rgba(16, 185, 129, 0.15); border: 1px solid #10b981; color: #34d399; padding: 4px 12px; border-radius: 4px;" data-layout-ignore>ACTIVE IDENTITY GUARD</span>
-            </div>
 
-            <div class="spec-grid-row">
-              <span style="color: #94a3b8;">AUTHENTICATION PROTOCOL</span>
-              <strong style="color: #60a5fa;">TOTP MULTI-FACTOR AUTH (RFC 6238)</strong>
-            </div>
-            <div class="spec-grid-row">
-              <span style="color: #94a3b8;">AUTHORIZATION MATRIX</span>
-              <strong>GRANULAR RBAC (6 PLATFORM ROLES)</strong>
-            </div>
-            <div class="spec-grid-row">
-              <span style="color: #94a3b8;">AUDIT INTEGRITY ENGINE</span>
-              <strong style="color: #34d399;">CRYPTOGRAPHIC SHA-256 CHAIN</strong>
-            </div>
-            <div class="spec-grid-row">
-              <span style="color: #94a3b8;">IDENTITY BOUNDARY</span>
-              <strong>INDEPENDENT IDENTITY DATASTORE</strong>
-            </div>
-            <div class="spec-grid-row">
-              <span style="color: #94a3b8;">TELEMETRY MONITOR</span>
-              <strong style="color: #60a5fa;">LIVE MULTI-TENANT REVENUE TELEMETRY</strong>
+              <!-- Layer 2: MFA Sequence -->
+              <div class="spec-row" data-layout-allow-safe-zone>
+                <span style="font-family: var(--font-mono); font-size: 14px; color: #94a3b8;">AUTHENTICATION PROTOCOL</span>
+                <div style="display: flex; align-items: center; gap: 12px;">
+                  <span style="font-family: var(--font-mono); font-size: 16px; color: #38bdf8; letter-spacing: 0.15em;" id="totp-display">● ● ● ● ● ●</span>
+                  <span style="font-family: var(--font-mono); font-size: 14px; font-weight: 700; color: #34d399; background: rgba(52,211,153,0.1); padding: 4px 10px; border-radius: 4px;">TOTP MFA (RFC 6238)</span>
+                </div>
+              </div>
+
+              <!-- Layer 3: 6 Platform Roles -->
+              <div class="spec-row" data-layout-allow-safe-zone>
+                <span style="font-family: var(--font-mono); font-size: 14px; color: #94a3b8;">AUTHORIZATION MATRIX</span>
+                <div class="roles-pill-grid" data-layout-allow-safe-zone>
+                  <span class="role-pill" data-layout-allow-safe-zone>PLATFORM_OWNER</span>
+                  <span class="role-pill" data-layout-allow-safe-zone>PLATFORM_ADMIN</span>
+                  <span class="role-pill" data-layout-allow-safe-zone>SUPPORT_ADMIN</span>
+                  <span class="role-pill" data-layout-allow-safe-zone>SUPPORT_AGENT</span>
+                  <span class="role-pill" data-layout-allow-safe-zone>TELESUPPORT</span>
+                  <span class="role-pill" data-layout-allow-safe-zone>READ_ONLY</span>
+                </div>
+              </div>
+
+              <!-- Layer 4: Audit Integrity -->
+              <div class="spec-row" data-layout-allow-safe-zone>
+                <span style="font-family: var(--font-mono); font-size: 14px; color: #94a3b8;">AUDIT INTEGRITY ENGINE</span>
+                <div style="display: flex; align-items: center; gap: 8px;">
+                  <span style="font-family: var(--font-mono); font-size: 13px; color: #94a3b8;">HASH CHAIN:</span>
+                  <span style="font-family: var(--font-mono); font-size: 14px; font-weight: 700; color: #34d399;">CRYPTOGRAPHIC SHA-256</span>
+                </div>
+              </div>
+
+              <div class="spec-row" data-layout-allow-safe-zone>
+                <span style="font-family: var(--font-mono); font-size: 14px; color: #94a3b8;">BOUNDARY ENFORCEMENT</span>
+                <strong style="font-family: var(--font-mono); font-size: 15px; color: #ffffff;">ISOLATED OPERATOR RUNTIME</strong>
+              </div>
             </div>
           </div>
-        </section>
 
-        <!-- SCENE 6: BRAND IDENTITY & VERDICT (52.0s - 60.0s) -->
-        <section class="scene-view" id="scene-6" data-hold>
-          <div class="brand-outro-container" data-layout-allow-safe-zone>
-            <div class="brand-emblem-large">
-              <svg viewBox="0 0 24 24" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>
+          <!-- ─── SCENE 6 OBJECTS: BRAND RESOLUTION ─── -->
+          <div id="s6-group" data-layout-allow-overlap data-layout-allow-safe-zone>
+            <div class="brand-emblem-wrap" id="emblem-wrap" data-layout-allow-safe-zone>
+              <svg viewBox="0 0 100 100" width="140" height="140" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <rect x="10" y="10" width="80" height="80" rx="20" fill="#0055D4"/>
+                <path d="M30 40L50 28L70 40L50 52L30 40Z" fill="#FFFFFF"/>
+                <path d="M30 52L50 64L70 52" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+                <path d="M30 64L50 76L70 64" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
               </svg>
             </div>
 
-            <h1 class="brand-title" data-layout-allow-safe-zone>BHARAT ENTERPRISE</h1>
-            <h2 class="brand-tagline-punch" data-layout-allow-safe-zone>MORE THAN BILLING. BUILT FOR BUSINESS.</h2>
+            <h1 class="brand-title" id="brand-title" data-layout-allow-safe-zone>BHARAT ENTERPRISE</h1>
+            <h2 class="brand-tagline" id="brand-tagline" data-layout-allow-safe-zone>MORE THAN BILLING. BUILT FOR BUSINESS.</h2>
 
-            <div class="brand-pills-row" data-layout-allow-safe-zone>
-              <span class="brand-pill" data-layout-allow-safe-zone>Billing & Invoicing</span>
-              <span class="brand-pill" data-layout-allow-safe-zone>FIFO Batch Inventory</span>
-              <span class="brand-pill" data-layout-allow-safe-zone>Statutory GST Engine</span>
-              <span class="brand-pill" data-layout-allow-safe-zone>Customer Khata</span>
-              <span class="brand-pill" data-layout-allow-safe-zone>Control Plane</span>
+            <div class="service-descriptors" id="service-descriptors" data-layout-allow-safe-zone>
+              <span class="service-pill" data-layout-allow-safe-zone>Billing & Invoicing</span>
+              <span class="service-pill" data-layout-allow-safe-zone>FIFO Batch Inventory</span>
+              <span class="service-pill" data-layout-allow-safe-zone>Statutory GST Engine</span>
+              <span class="service-pill" data-layout-allow-safe-zone>Customer Khata</span>
+              <span class="service-pill" data-layout-allow-safe-zone>Control Plane</span>
             </div>
 
-            <div class="brand-footer-seal" data-layout-allow-safe-zone>
-              ENGINEERED FOR INDIAN ENTERPRISE · 2026
+            <div class="country-badge" id="country-badge" data-layout-allow-safe-zone>
+              ENGINEERED FOR INDIA · 2026
             </div>
           </div>
-        </section>
+        </div>
       </div>
     </div>
 
-    <!-- ═══════════ DETERMINISTIC TIMELINE ENGINE ═══════════ -->
+    <!-- GSAP Master Animation Architecture -->
     <script>
-      const tl = gsap.timeline({ paused: true });
+      /* ─── INITIALIZE MASTER GSAP TIMELINE ─── */
+      const tl = gsap.timeline({ defaults: { ease: "power2.out" } });
       window.__timelines = window.__timelines || {};
       window.__timelines["main"] = tl;
 
-      // Elements
+      // Element References
+      const camera = document.getElementById("world-camera");
       const darkOverlay = document.getElementById("dark-overlay");
-      const rootEl = document.getElementById("root");
-      const cap1 = document.getElementById("cap-1");
-      const cap2 = document.getElementById("cap-2");
-      const cap3 = document.getElementById("cap-3");
-      const cap4 = document.getElementById("cap-4");
-      const cap5 = document.getElementById("cap-5");
-      const cap6 = document.getElementById("cap-6");
 
-      const s1 = document.getElementById("scene-1");
-      const s2 = document.getElementById("scene-2");
-      const s3 = document.getElementById("scene-3");
-      const s4 = document.getElementById("scene-4");
-      const s5 = document.getElementById("scene-5");
-      const s6 = document.getElementById("scene-6");
+      const s1 = document.getElementById("s1-group");
+      const s2 = document.getElementById("s2-group");
+      const s3 = document.getElementById("s3-group");
+      const s4 = document.getElementById("s4-group");
+      const s5 = document.getElementById("s5-group");
+      const s6 = document.getElementById("s6-group");
 
-      // Set initial states
-      gsap.set(s1, { autoAlpha: 1 });
-      gsap.set([s2, s3, s4, s5, s6], { autoAlpha: 0 });
+      const sharedTotal = document.getElementById("shared-total-node");
+      const survivingRail = document.getElementById("surviving-rail");
 
-      /* ─── SCENE 1 (0.0s - 10.0s): The Fragile Invoice ─── */
-      tl.fromTo(s1, { y: 20, opacity: 0 }, { y: 0, opacity: 1, duration: 0.8, ease: "power2.out" }, 0.2);
+      // Initialize states at t = 0 so seeking/rewinding works cleanly
+      tl.set(s1, { display: "block", opacity: 1, pointerEvents: "auto" }, 0.0);
+      tl.set([s2, s3, s4, s5, s6, sharedTotal], { display: "none", opacity: 0, pointerEvents: "none" }, 0.0);
 
-      /* ─── SCENE 2 (10.0s - 23.0s): Exploded Blueprint Unfold ─── */
-      tl.to(s1, { opacity: 0, scale: 0.96, duration: 0.4, ease: "power2.in" }, 9.7);
-      tl.call(() => {
-        cap1.style.display = "none";
-        cap2.style.display = "block";
-      }, null, 10.0);
-      tl.fromTo(s2, { autoAlpha: 0, y: 30 }, { autoAlpha: 1, y: 0, duration: 0.6, ease: "power3.out" }, 10.0);
-      tl.fromTo("#batch-rail-1", { x: -40, opacity: 0 }, { x: 0, opacity: 1, duration: 0.5, ease: "back.out(1.2)" }, 10.4);
-      tl.fromTo("#batch-rail-2", { x: 40, opacity: 0 }, { x: 0, opacity: 1, duration: 0.5, ease: "back.out(1.2)" }, 12.0);
-      tl.fromTo(".weighted-cost-box", { scale: 0.92, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.5, ease: "power2.out" }, 14.5);
+      // Caption phrase elements
+      const cp1_1 = document.getElementById("cp-1-1");
+      const cp1_2 = document.getElementById("cp-1-2");
+      const cp1_3 = document.getElementById("cp-1-3");
+      const cp1_4 = document.getElementById("cp-1-4");
 
-      /* ─── SCENE 3 (23.0s - 32.0s): Statutory GST Invoicing ─── */
-      tl.to(s2, { opacity: 0, y: -20, duration: 0.4, ease: "power2.in" }, 22.6);
-      tl.call(() => {
-        cap2.style.display = "none";
-        cap3.style.display = "block";
-      }, null, 23.0);
-      tl.fromTo(s3, { autoAlpha: 0, scale: 0.94 }, { autoAlpha: 1, scale: 1, duration: 0.6, ease: "power3.out" }, 23.0);
-      tl.fromTo(".tax-breakdown-grid", { y: 15, opacity: 0 }, { y: 0, opacity: 1, duration: 0.5, ease: "power2.out" }, 24.2);
-      tl.fromTo(".grand-total-banner", { y: 15, opacity: 0 }, { y: 0, opacity: 1, duration: 0.5, ease: "power2.out" }, 25.5);
+      const cp2_1 = document.getElementById("cp-2-1");
+      const cp2_2 = document.getElementById("cp-2-2");
+      const cp2_3 = document.getElementById("cp-2-3");
+      const cp2_4 = document.getElementById("cp-2-4");
+      const cp2_5 = document.getElementById("cp-2-5");
 
-      /* ─── SCENE 4 (32.0s - 41.5s): Dark Blueprint Shift & Customer Khata ─── */
-      tl.to(s3, { opacity: 0, duration: 0.4 }, 31.6);
-      tl.to(darkOverlay, { opacity: 1, duration: 0.5, ease: "power2.inOut" }, 31.8);
-      tl.call(() => {
-        cap3.style.display = "none";
-        cap4.style.display = "block";
-        document.getElementById("header-brand").style.color = "#94a3b8";
-        document.getElementById("header-rev").style.color = "#94a3b8";
-        document.getElementById("footer-arch").style.color = "#64748b";
-        document.getElementById("footer-status").style.color = "#64748b";
-      }, null, 32.0);
-      tl.fromTo(s4, { autoAlpha: 0, y: 30 }, { autoAlpha: 1, y: 0, duration: 0.6, ease: "power3.out" }, 32.0);
-      tl.fromTo("#khata-node-1", { x: -30, opacity: 0 }, { x: 0, opacity: 1, duration: 0.4 }, 32.4);
-      tl.fromTo("#khata-node-2", { x: 30, opacity: 0 }, { x: 0, opacity: 1, duration: 0.4 }, 33.6);
-      tl.fromTo("#khata-node-3", { x: -30, opacity: 0 }, { x: 0, opacity: 1, duration: 0.4 }, 35.2);
-      tl.fromTo("#khata-settled", { scale: 0.94, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.5, ease: "back.out(1.4)" }, 36.8);
+      const cp3_1 = document.getElementById("cp-3-1");
+      const cp3_2 = document.getElementById("cp-3-2");
+      const cp3_3 = document.getElementById("cp-3-3");
+      const cp3_4 = document.getElementById("cp-3-4");
 
-      /* ─── SCENE 5 (41.5s - 52.0s): Platform Control Plane ─── */
-      tl.to(s4, { opacity: 0, duration: 0.4 }, 41.1);
-      tl.call(() => {
-        cap4.style.display = "none";
-        cap5.style.display = "block";
-      }, null, 41.5);
-      tl.fromTo(s5, { autoAlpha: 0, y: 20 }, { autoAlpha: 1, y: 0, duration: 0.6, ease: "power3.out" }, 41.5);
-      tl.fromTo(".spec-grid-row", { x: -15, opacity: 0 }, { x: 0, opacity: 1, stagger: 0.15, duration: 0.4, ease: "power2.out" }, 42.2);
+      const cp4_1 = document.getElementById("cp-4-1");
+      const cp4_2 = document.getElementById("cp-4-2");
+      const cp4_3 = document.getElementById("cp-4-3");
+      const cp4_4 = document.getElementById("cp-4-4");
+      const cp4_5 = document.getElementById("cp-4-5");
 
-      /* ─── SCENE 6 (52.0s - 60.0s): Return to Warm Paper & Brand Reveal ─── */
-      tl.to(s5, { opacity: 0, duration: 0.4 }, 51.5);
-      tl.to(darkOverlay, { opacity: 0, duration: 0.5, ease: "power2.inOut" }, 51.7);
-      tl.call(() => {
-        cap5.style.display = "none";
-        cap6.style.display = "block";
-        document.getElementById("header-brand").style.color = "var(--ink-secondary)";
-        document.getElementById("header-rev").style.color = "var(--ink-secondary)";
-        document.getElementById("footer-arch").style.color = "var(--ink-muted)";
-        document.getElementById("footer-status").style.color = "var(--ink-muted)";
-      }, null, 52.0);
-      tl.fromTo(s6, { autoAlpha: 0, scale: 0.9 }, { autoAlpha: 1, scale: 1, duration: 0.8, ease: "power3.out" }, 52.0);
-      tl.fromTo(".brand-emblem-large", { scale: 0.5, rotation: -10, opacity: 0 }, { scale: 1, rotation: 0, opacity: 1, duration: 0.7, ease: "back.out(1.5)" }, 52.3);
-      tl.fromTo(".brand-title", { y: 20, opacity: 0 }, { y: 0, opacity: 1, duration: 0.5 }, 53.0);
-      tl.fromTo(".brand-tagline-punch", { y: 15, opacity: 0 }, { y: 0, opacity: 1, duration: 0.5 }, 53.4);
-      tl.fromTo(".brand-pill", { y: 10, opacity: 0 }, { y: 0, opacity: 1, stagger: 0.08, duration: 0.4 }, 54.0);
-      tl.fromTo(".brand-footer-seal", { scale: 0.9, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.5, ease: "power2.out" }, 54.8);
+      const cp5_1 = document.getElementById("cp-5-1");
+      const cp5_2 = document.getElementById("cp-5-2");
+      const cp5_3 = document.getElementById("cp-5-3");
+      const cp5_4 = document.getElementById("cp-5-4");
+      const cp5_5 = document.getElementById("cp-5-5");
 
-      // Frame driver for deterministic Hyperframes capture
-      window.renderFrame = function(time) {
-        tl.seek(time);
-      };
+      const cp6_1 = document.getElementById("cp-6-1");
+      const cp6_2 = document.getElementById("cp-6-2");
+      const cp6_3 = document.getElementById("cp-6-3");
+
+      // Helper function for continuous kinetic caption reveal & exit
+      function showPhrase(enterEl, exitEl, time, enterDur = 0.35, exitDur = 0.2) {
+        if (exitEl) {
+          tl.to(exitEl, { opacity: 0, y: -10, duration: exitDur, ease: "power2.in" }, time);
+          tl.set(exitEl, { display: "none" }, time + exitDur);
+        }
+        if (enterEl) {
+          const startTime = exitEl ? (time + exitDur + 0.02) : time;
+          tl.set(enterEl, { display: "block" }, startTime);
+          tl.fromTo(enterEl, { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: enterDur, ease: "power2.out" }, startTime);
+        }
+      }
+
+      /* ═══════════════════════════════════════════════════════════════════════════
+         SCENE 01: THE PROBLEM (00:00 - 08.50s | Frames 0 - 254)
+         Visual: Warm paper. Grid draws, miniature invoice drafts & extrudes,
+         panels slide apart & disconnect. One cobalt line survives.
+      ═══════════════════════════════════════════════════════════════════════════ */
+      // Camera initial slow push-in
+      tl.fromTo(camera, { scale: 1.0, y: 0 }, { scale: 1.04, y: -10, duration: 8.5, ease: "none" }, 0.0);
+
+      // S1 Card drafting entrance
+      tl.fromTo(s1, { opacity: 0, y: 30 }, { opacity: 1, y: 0, duration: 0.8, ease: "power3.out" }, 0.2);
+      tl.fromTo("#invoice-card-1", { scale: 0.95, rotateX: 6 }, { scale: 1.0, rotateX: 0, duration: 1.2, ease: "back.out(1.1)" }, 0.4);
+
+      // Captions for Scene 1 (Measured audio boundaries from Kokoro: 1.0s to 8.30s)
+      showPhrase(cp1_1, null, 1.0);
+      showPhrase(cp1_2, cp1_1, 2.7);
+      showPhrase(cp1_3, cp1_2, 4.4);
+      showPhrase(cp1_4, cp1_3, 6.2);
+
+      // Action: Invoice card slides left, satellite panels enter from right
+      tl.to("#invoice-card-1", { x: -160, duration: 0.8, ease: "power2.inOut" }, 4.8);
+      tl.fromTo("#sat-inventory", { x: 300, opacity: 0 }, { x: 0, opacity: 1, duration: 0.7, ease: "power2.out" }, 5.2);
+      tl.fromTo("#sat-customer", { x: 300, opacity: 0 }, { x: 0, opacity: 1, duration: 0.7, ease: "power2.out" }, 5.6);
+
+      // Action: Disconnection & drifting apart
+      tl.to("#sat-inventory", { rotation: 3.5, y: -15, duration: 0.8 }, 6.8);
+      tl.to("#sat-customer", { rotation: -3.0, y: 15, duration: 0.8 }, 6.8);
+      tl.to("#invoice-card-1", { rotation: -2.0, duration: 0.8 }, 6.8);
+
+      // Ejection: Disconnected cards fly outward off-screen
+      tl.to(["#sat-inventory", "#sat-customer", "#invoice-card-1"], { 
+        opacity: 0, 
+        scale: 0.9, 
+        duration: 0.5, 
+        ease: "power2.in" 
+      }, 7.9);
+
+      // TRANSITION 1: Surviving Cobalt Line emerges and shoots across
+      tl.fromTo(survivingRail, { scaleX: 0, opacity: 0 }, { scaleX: 1, opacity: 1, duration: 0.5, ease: "power3.out" }, 8.0);
+      tl.to(cp1_4, { opacity: 0, y: -10, duration: 0.3 }, 8.2);
+
+      /* ═══════════════════════════════════════════════════════════════════════════
+         SCENE 02: BATCH-AWARE INVENTORY & FIFO (08.50s - 18.00s | Frames 255 - 539)
+         Visual: Surviving line unfolds into product card & 2 batch rails.
+         Continuous FIFO pour: Lot 1 empties, Lot 2 fulfills remainder, weighted cost.
+      ═══════════════════════════════════════════════════════════════════════════ */
+      // Camera moves to center on allocation rails
+      tl.to(camera, { scale: 1.0, y: 0, duration: 1.0, ease: "power2.out" }, 8.5);
+
+      // Setup Scene 2 visibility
+      tl.set(s1, { display: "none", opacity: 0, pointerEvents: "none" }, 8.5);
+      tl.set(s2, { display: "block", opacity: 1, pointerEvents: "auto" }, 8.5);
+
+      // Captions for Scene 2 (Measured audio boundaries: 8.5s to 17.31s)
+      showPhrase(cp2_1, null, 8.5);
+      showPhrase(cp2_2, cp2_1, 9.7);
+      showPhrase(cp2_3, cp2_2, 11.2);
+      showPhrase(cp2_4, cp2_3, 13.0);
+      showPhrase(cp2_5, cp2_4, 15.0);
+
+      // Action: Product card unfolds from rail
+      tl.fromTo("#s2-product-card", { scaleY: 0, opacity: 0 }, { scaleY: 1, opacity: 1, duration: 0.5, ease: "back.out(1.2)" }, 8.6);
+
+      // Action: Two horizontal batch rails split outward
+      tl.fromTo("#batch-rail-1", { x: -60, opacity: 0 }, { x: 0, opacity: 1, duration: 0.6, ease: "power3.out" }, 9.8);
+      tl.fromTo("#batch-rail-2", { x: 60, opacity: 0 }, { x: 0, opacity: 1, duration: 0.6, ease: "power3.out" }, 11.0);
+
+      // Action: Order demand panel docks
+      tl.fromTo("#order-demand", { y: 30, opacity: 0 }, { y: 0, opacity: 1, duration: 0.5, ease: "power2.out" }, 13.2);
+
+      // Action: FIFO POUR 1 (Lot 1: 4,500 units fully allocated, bar empties to 0)
+      tl.to("#fill-lot1", { scaleX: 0, duration: 1.2, ease: "power1.inOut" }, 14.8);
+      tl.to({ val: 4500 }, {
+        val: 0,
+        duration: 1.2,
+        ease: "power1.inOut",
+        onUpdate: function() {
+          document.getElementById("counter-lot1").innerText = Math.round(this.targets()[0].val).toLocaleString('en-IN');
+        }
+      }, 14.8);
+
+      // Action: FIFO POUR 2 (Lot 2: 1,200 units allocated, 3,800 units remaining)
+      tl.fromTo("#fill-lot2", { scaleX: 0 }, { scaleX: 1, duration: 0.9, ease: "power1.out" }, 16.0);
+
+      // Action: Internal weighted valuation metric resolves below
+      tl.fromTo("#valuation-box", { scale: 0.92, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.5, ease: "back.out(1.3)" }, 15.8);
+
+      // TRANSITION 2: Allocation panel compresses & folds into GST Invoice
+      tl.to(s2, { scaleY: 0.85, opacity: 0, duration: 0.4, ease: "power2.in" }, 17.6);
+      tl.to(cp2_5, { opacity: 0, y: -10, duration: 0.3 }, 17.7);
+
+      /* ═══════════════════════════════════════════════════════════════════════════
+         SCENE 03: STATUTORY GST INVOICE PRECISION (18.00s - 28.50s | Frames 540 - 854)
+         Visual: Folds into GST invoice, taxes tally with paise precision,
+         sums into INVOICE TOTAL: ₹14,750.00. Total detaches as seed coin into S4!
+      ═══════════════════════════════════════════════════════════════════════════ */
+      tl.set(s2, { display: "none", opacity: 0, pointerEvents: "none" }, 18.0);
+      tl.set(s3, { display: "block", opacity: 1, pointerEvents: "auto" }, 18.0);
+
+      // Captions for Scene 3 (Measured audio boundaries: 18.0s to 25.17s)
+      showPhrase(cp3_1, null, 18.0);
+      showPhrase(cp3_2, cp3_1, 19.8);
+      showPhrase(cp3_3, cp3_2, 21.4);
+      showPhrase(cp3_4, cp3_3, 23.3);
+
+      // Action: Invoice card unrolls downward from fold
+      tl.fromTo("#s3-invoice-card", { scaleY: 0.7, opacity: 0 }, { scaleY: 1.0, opacity: 1.0, duration: 0.7, ease: "back.out(1.15)" }, 18.1);
+
+      // Camera pushes in slightly to financial calculation section
+      tl.to(camera, { scale: 1.03, y: -20, duration: 6.0, ease: "none" }, 19.0);
+
+      // Action: Total payable banner settles firmly
+      tl.fromTo("#invoice-total-block", { y: 20, opacity: 0 }, { y: 0, opacity: 1, duration: 0.6, ease: "power2.out" }, 24.2);
+
+      // TRANSITION 3: Lighting shifts to obsidian, ₹14,750 total DETACHES as glowing coin
+      tl.to(darkOverlay, { opacity: 1, duration: 1.0, ease: "power2.inOut" }, 27.2);
+      tl.to(cp3_4, { opacity: 0, y: -10, duration: 0.3 }, 27.2);
+
+      // Repaint header metadata for dark mode
+      tl.set(["#meta-brand", "#meta-rev"], { color: "#94a3b8" }, 27.5);
+      tl.set(["#meta-arch", "#meta-status"], { color: "#64748b" }, 27.5);
+
+      // Detach total element: Float into center-screen with cobalt glow
+      tl.set(sharedTotal, { display: "flex", opacity: 1, pointerEvents: "none" }, 27.5);
+      tl.fromTo(sharedTotal, { y: 200, scale: 0.95 }, { y: 0, scale: 1.02, duration: 0.8, ease: "power3.out" }, 27.5);
+      tl.to(s3, { opacity: 0, duration: 0.5 }, 27.8);
+
+      /* ═══════════════════════════════════════════════════════════════════════════
+         SCENE 04: CUSTOMER KHATA & TRANSACTIONAL LEDGER (28.50s - 38.50s | Frames 855 - 1154)
+         Visual: Obsidian space. Detached ₹14,750 docks into ledger. Payment & credit note
+         enter. Vertical laser spine links them; balance reconciles to ₹0.00 DUE!
+      ═══════════════════════════════════════════════════════════════════════════ */
+      tl.set(s3, { display: "none", opacity: 0, pointerEvents: "none" }, 28.5);
+      tl.set(s4, { display: "block", opacity: 1, pointerEvents: "auto" }, 28.5);
+
+      // Captions for Scene 4 (Measured audio boundaries: 28.5s to 36.27s)
+      showPhrase(cp4_1, null, 28.5);
+      showPhrase(cp4_2, cp4_1, 29.6);
+      showPhrase(cp4_3, cp4_2, 31.0);
+      showPhrase(cp4_4, cp4_3, 32.8);
+      showPhrase(cp4_5, cp4_4, 34.6);
+
+      // Action: Shared node smoothly docks into Transaction 01 slot
+      tl.to(sharedTotal, { y: 0, opacity: 0, duration: 0.4 }, 28.8);
+      tl.set(sharedTotal, { display: "none" }, 29.2);
+      tl.fromTo("#tx-node-1", { opacity: 0, x: -30 }, { opacity: 1, x: 0, duration: 0.4 }, 28.8);
+
+      // Action: Transaction 02 (Payment) slides in from right with emerald accent
+      tl.fromTo("#tx-node-2", { x: 50, opacity: 0 }, { x: 0, opacity: 1, duration: 0.5, ease: "power2.out" }, 29.8);
+
+      // Action: Transaction 03 (Credit Note) slides in from left with indigo accent
+      tl.fromTo("#tx-node-3", { x: -50, opacity: 0 }, { x: 0, opacity: 1, duration: 0.5, ease: "power2.out" }, 31.2);
+
+      // Action: Laser spine draws through all three nodes
+      tl.fromTo("#laser-spine-s4", { scaleY: 0 }, { scaleY: 1, duration: 0.8, ease: "power2.inOut" }, 32.2);
+
+      // Action: Live Khata Reconciled Balance Card resolves to ₹0.00 DUE
+      tl.fromTo("#reconciled-card", { scale: 0.94, opacity: 0 }, { scale: 1.0, opacity: 1.0, duration: 0.6, ease: "back.out(1.4)" }, 34.2);
+
+      // TRANSITION 4: Laser spine accelerates upward as axis into Scene 5
+      tl.to(cp4_5, { opacity: 0, y: -10, duration: 0.3 }, 37.0);
+      tl.to(s4, { y: -40, opacity: 0, duration: 0.6, ease: "power2.in" }, 37.8);
+
+      /* ═══════════════════════════════════════════════════════════════════════════
+         SCENE 05: SEPARATE PLATFORM CONTROL PLANE (38.50s - 49.50s | Frames 1155 - 1484)
+         Visual: Deep obsidian. Perimeter boundary locks, TOTP sequence animates,
+         RBAC 6 roles reveal, cryptographic SHA-256 links. Iris wipe to paper!
+      ═══════════════════════════════════════════════════════════════════════════ */
+      tl.set(s4, { display: "none", opacity: 0, pointerEvents: "none" }, 38.5);
+      tl.set(s5, { display: "block", opacity: 1, pointerEvents: "auto" }, 38.5);
+
+      // Captions for Scene 5 (Measured audio boundaries: 38.5s to 48.00s)
+      showPhrase(cp5_1, null, 38.5);
+      showPhrase(cp5_2, cp5_1, 41.2);
+      showPhrase(cp5_3, cp5_2, 43.4);
+      showPhrase(cp5_4, cp5_3, 44.8);
+      showPhrase(cp5_5, cp5_4, 46.4);
+
+      // Action: Control plane card locks into central architectural frame
+      tl.fromTo("#control-plane-card", { y: 40, opacity: 0 }, { y: 0, opacity: 1, duration: 0.7, ease: "power3.out" }, 38.8);
+
+      // Camera slowly pulls back to reveal system scale
+      tl.to(camera, { scale: 0.98, y: 10, duration: 8.0, ease: "none" }, 39.0);
+
+      // Action: Simulated TOTP code rolling animation (zero real secrets)
+      tl.to("#totp-display", {
+        duration: 1.4,
+        ease: "none",
+        onUpdate: function() {
+          const codes = ["● ● ● ● ● ●", "8 4 9 · · ·", "8 4 9 2 0 1", "● ● ● ● ● ●", "VERIFIED ✓"];
+          const idx = Math.min(codes.length - 1, Math.floor(this.progress() * codes.length));
+          document.getElementById("totp-display").innerText = codes[idx];
+          if (idx === codes.length - 1) {
+            document.getElementById("totp-display").style.color = "#34d399";
+          }
+        }
+      }, 43.5);
+
+      // TRANSITION 5: Iris wipe expanding back to warm millimeter paper
+      tl.to(cp5_5, { opacity: 0, y: -10, duration: 0.3 }, 48.2);
+      tl.to(darkOverlay, { opacity: 0, duration: 0.7, ease: "power2.inOut" }, 48.6);
+      tl.to(s5, { opacity: 0, scale: 0.96, duration: 0.5 }, 48.8);
+
+      // Reset header metadata for warm paper
+      tl.set(["#meta-brand", "#meta-rev", "#meta-arch", "#meta-status"], { color: "var(--ink-secondary)" }, 49.2);
+
+      /* ═══════════════════════════════════════════════════════════════════════════
+         SCENE 06: BRAND RESOLUTION & FINALE (49.50s - 60.00s | Frames 1485 - 1799)
+         Visual: Warm paper returns. Geometric emblem draws, kinetic symbols dock,
+         wordmark reveals, final brand statement. Music fades cleanly at frame 1799!
+      ═══════════════════════════════════════════════════════════════════════════ */
+      tl.set(s5, { display: "none", opacity: 0, pointerEvents: "none" }, 49.5);
+      tl.set(s6, { display: "flex", opacity: 1, pointerEvents: "auto" }, 49.5);
+
+      // Camera settles into stately final framing
+      tl.to(camera, { scale: 1.0, y: 0, duration: 1.2, ease: "power2.out" }, 49.5);
+
+      // Captions for Scene 6 (Measured audio boundaries: 49.5s to 56.99s)
+      showPhrase(cp6_1, null, 49.5);
+      showPhrase(cp6_2, cp6_1, 51.0);
+      showPhrase(cp6_3, cp6_2, 53.0);
+
+      // Action: Geometric emblem draws and floats
+      tl.fromTo("#emblem-wrap", { scale: 0.7, opacity: 0, rotate: -8 }, { scale: 1.0, opacity: 1.0, rotate: 0, duration: 0.8, ease: "back.out(1.4)" }, 51.2);
+
+      // Action: Wordmark & Tagline reveal
+      tl.fromTo("#brand-title", { y: 24, opacity: 0 }, { y: 0, opacity: 1, duration: 0.6, ease: "power2.out" }, 54.0);
+      tl.fromTo("#brand-tagline", { y: 16, opacity: 0 }, { y: 0, opacity: 1, duration: 0.6, ease: "power2.out" }, 54.6);
+      tl.to(cp6_3, { opacity: 0, y: -10, duration: 0.3 }, 54.5);
+
+      // Action: Service descriptors settle in single aligned sequence
+      tl.fromTo(".service-pill", { scale: 0.9, opacity: 0, y: 10 }, { scale: 1.0, opacity: 1.0, y: 0, stagger: 0.08, duration: 0.4, ease: "power2.out" }, 55.4);
+      tl.fromTo("#country-badge", { scale: 0.92, opacity: 0 }, { scale: 1.0, opacity: 1.0, duration: 0.5, ease: "back.out(1.2)" }, 56.2);
+
+      // Subtle breathing micro-motion to Frame 1799 (59.967s)
+      tl.to(camera, { scale: 1.015, duration: 3.5, ease: "none" }, 56.5);
     </script>
   </body>
 </html>

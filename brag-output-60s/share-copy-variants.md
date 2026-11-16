@@ -15,10 +15,10 @@ For high-volume distributors and Indian enterprises, invoicing without inventory
 • Customer ledgers de-sync because payments and credit notes live in separate spreadsheets.
 
 We built **Bharat Enterprise** to solve this as an integrated operating system:
-1. **Rule 46 & SAC 998313 Statutory GST Engine**: Canonical integer paise rounding with zero reconciliation drift across A4/A5 print layouts.
+1. **Statutory GST Billing Engine**: Canonical integer paise rounding with zero reconciliation drift across A4/A5 print layouts.
 2. **Strict FIFO Batch Allocation**: Automatic lot assignment (`PCM-2026-08`, `PCM-2026-11`), zero expired lot release, and live weighted cost computation (`₹2.13 / unit`).
 3. **Double-Entry Customer Khata**: Unified sequence of invoices (`+₹14,750`), bank NEFT collections (`-₹10,000`), and credit note adjustments (`-₹4,750`) reconciling directly to `₹0.00 DUE`.
-4. **Isolated Platform Control Plane**: Independent operator datastore, TOTP MFA, granular RBAC, and tamper-evident SHA-256 cryptographic audit logs.
+4. **Separate Platform Identity & Control Plane**: Isolated control plane, TOTP MFA, granular 6-role RBAC (`PLATFORM_OWNER`, `PLATFORM_ADMIN`, `SUPPORT_ADMIN`, `SUPPORT_AGENT`, `TELESUPPORT`, `READ_ONLY`), and tamper-evident SHA-256 cryptographic audit logs.
 
 More than billing. Engineered for Indian Enterprise.
 
@@ -40,11 +40,11 @@ Here's how we engineered **Bharat Enterprise** as a complete business OS: 🧵�
 
 2/6 Bharat Enterprise enforces strict First-In, First-Out (FIFO) lot allocation directly at billing time. Oldest lots consume first. Landed costs are weighted in real-time.
 
-3/6 Statutory GST compliance: Rule 46 formatted, state-code aware, intra/inter-state tax splitting, and zero paise rounding drift between database, print, and PDF binary streams.
+3/6 Statutory GST compliance: State-code aware, intra/inter-state tax splitting, and zero paise rounding drift between database, print, and PDF binary streams.
 
 4/6 Financial ledger integrity: Payments and Credit Notes aren't tagged as "miscellaneous" entries. They execute as transactional workflows on the customer khata.
 
-5/6 Security architecture: The platform control plane is isolated with independent identity stores, RFC 6238 TOTP MFA, and an append-only SHA-256 cryptographic audit chain.
+5/6 Security architecture: The platform control plane features separate platform identity, RFC 6238 TOTP MFA, 6 granular operator roles, and an append-only SHA-256 cryptographic audit chain.
 
 6/6 Engineered for Indian Enterprise. Watch the 60s architectural blueprint walkthrough. 🎬
 
@@ -62,7 +62,7 @@ We just published a 60-second animated blueprint walkthrough of **Bharat Enterpr
 • **What it covers**:
   - Why standalone PDF generators fail at scale
   - Real-time FIFO inventory allocation & landed cost calculation
-  - Statutory GST Rule 46 calculation engine
+  - Statutory GST specification & calculation engine
   - Double-entry transactional customer khata reconciliation
   - Separate platform control plane with TOTP MFA & SHA-256 audit logs
 
