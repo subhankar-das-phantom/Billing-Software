@@ -1,0 +1,740 @@
+<!doctype html>
+<html lang="en" data-resolution="landscape">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>Bharat Enterprise Launch</title>
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <style>
+      :root {
+        --bg: #09090b;
+        --card-bg: #141417;
+        --card-inner: #1c1d24;
+        --border: rgba(51, 52, 64, 0.8);
+        --blue-primary: #2563eb;
+        --blue-glow: rgba(37, 99, 235, 0.25);
+        --emerald: #10b981;
+        --emerald-glow: rgba(16, 185, 129, 0.2);
+        --amber: #f59e0b;
+        --text-primary: #f8fafc;
+        --text-muted: #94a3b8;
+        --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        --font-mono: "JetBrains Mono", Consolas, "SF Mono", monospace;
+      }
+
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        width: 1920px;
+        height: 1080px;
+        overflow: hidden;
+        background: var(--bg);
+        color: var(--text-primary);
+        font-family: var(--font-sans);
+        -webkit-font-smoothing: antialiased;
+      }
+
+      #root {
+        position: relative;
+        width: 1920px;
+        height: 1080px;
+        overflow: hidden;
+        background: var(--bg);
+      }
+
+      /* Ambient Background Spotlights */
+      .ambient-glow {
+        position: absolute;
+        top: 20%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        width: 1100px;
+        height: 550px;
+        background: radial-gradient(circle, var(--blue-glow) 0%, rgba(9, 9, 11, 0) 70%);
+        pointer-events: none;
+        z-index: 1;
+        opacity: 0.6;
+      }
+
+      .grid-lines {
+        position: absolute;
+        inset: 0;
+        background-image: 
+          linear-gradient(to right, rgba(255, 255, 255, 0.02) 1px, transparent 1px),
+          linear-gradient(to bottom, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
+        background-size: 60px 60px;
+        pointer-events: none;
+        z-index: 0;
+      }
+
+      /* Common Scene Stage */
+      .scene {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 80px;
+        opacity: 0;
+        visibility: hidden;
+        z-index: 2;
+      }
+
+      /* Typography & Accents */
+      .eyebrow {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 16px;
+        border-radius: 9999px;
+        background: rgba(37, 99, 235, 0.12);
+        border: 1px solid rgba(37, 99, 235, 0.35);
+        color: #60a5fa;
+        font-size: 14px;
+        font-weight: 600;
+        letter-spacing: 0.15em;
+        text-transform: uppercase;
+        margin-bottom: 24px;
+        font-family: var(--font-mono);
+      }
+
+      .eyebrow-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #3b82f6;
+        box-shadow: 0 0 10px #3b82f6;
+      }
+
+      .headline-huge {
+        font-size: 68px;
+        font-weight: 800;
+        line-height: 1.12;
+        letter-spacing: -0.035em;
+        text-align: center;
+        max-width: 1400px;
+        margin-bottom: 24px;
+        color: var(--text-primary);
+      }
+
+      .headline-huge span.highlight {
+        background: linear-gradient(135deg, #60a5fa 0%, #3b82f6 50%, #2563eb 100%);
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+      }
+
+      .subhead {
+        font-size: 26px;
+        line-height: 1.45;
+        color: var(--text-muted);
+        text-align: center;
+        max-width: 950px;
+      }
+
+      /* Scene 1 Elements */
+      .brand-emblem {
+        width: 84px;
+        height: 84px;
+        border-radius: 24px;
+        background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+        border: 1px solid rgba(59, 130, 246, 0.4);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        margin-bottom: 28px;
+        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6), 0 0 24px rgba(37, 99, 235, 0.3);
+      }
+
+      .brand-emblem svg {
+        width: 44px;
+        height: 44px;
+        stroke: #60a5fa;
+      }
+
+      /* Scene 2 & 3 & 4 Cards */
+      .cards-container {
+        display: flex;
+        gap: 32px;
+        width: 100%;
+        max-width: 1360px;
+        margin-top: 36px;
+      }
+
+      .feature-card {
+        flex: 1;
+        background: var(--card-bg);
+        border: 1px solid var(--border);
+        border-radius: 20px;
+        padding: 32px;
+        box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5);
+        position: relative;
+        overflow: hidden;
+      }
+
+      .feature-card::before {
+        content: "";
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: 2px;
+        background: linear-gradient(90deg, transparent, rgba(59, 130, 246, 0.6), transparent);
+      }
+
+      .card-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 20px;
+      }
+
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 12px;
+        border-radius: 8px;
+        font-size: 12px;
+        font-weight: 600;
+        font-family: var(--font-mono);
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+      }
+
+      .badge-emerald {
+        background: rgba(16, 185, 129, 0.12);
+        color: #34d399;
+        border: 1px solid rgba(16, 185, 129, 0.3);
+      }
+
+      .badge-amber {
+        background: rgba(245, 158, 11, 0.12);
+        color: #fbbf24;
+        border: 1px solid rgba(245, 158, 11, 0.3);
+      }
+
+      .badge-blue {
+        background: rgba(59, 130, 246, 0.12);
+        color: #60a5fa;
+        border: 1px solid rgba(59, 130, 246, 0.3);
+      }
+
+      .card-title {
+        font-size: 22px;
+        font-weight: 700;
+        color: var(--text-primary);
+        margin-bottom: 8px;
+      }
+
+      .card-subtitle {
+        font-size: 14px;
+        color: var(--text-muted);
+        font-family: var(--font-mono);
+      }
+
+      .metric-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 14px 16px;
+        background: var(--card-inner);
+        border-radius: 12px;
+        border: 1px solid rgba(255, 255, 255, 0.04);
+        margin-top: 16px;
+        font-family: var(--font-mono);
+        font-size: 14px;
+      }
+
+      .metric-value {
+        font-weight: 700;
+        font-size: 18px;
+        color: var(--text-primary);
+      }
+
+      .progress-bar-bg {
+        width: 100%;
+        height: 8px;
+        background: rgba(255, 255, 255, 0.06);
+        border-radius: 4px;
+        margin-top: 16px;
+        overflow: hidden;
+      }
+
+      .progress-bar-fill {
+        height: 100%;
+        background: linear-gradient(90deg, #2563eb, #38bdf8);
+        border-radius: 4px;
+      }
+
+      /* Scene 3 Invoice Specifics */
+      .invoice-hero-card {
+        width: 100%;
+        max-width: 1100px;
+        background: var(--card-bg);
+        border: 1px solid var(--border);
+        border-radius: 20px;
+        padding: 40px;
+        box-shadow: 0 24px 50px rgba(0, 0, 0, 0.6);
+        margin-top: 30px;
+      }
+
+      .invoice-grid {
+        display: grid;
+        grid-template-columns: 2fr 1fr 1fr;
+        gap: 20px;
+        border-top: 1px solid var(--border);
+        border-bottom: 1px solid var(--border);
+        padding: 20px 0;
+        margin: 24px 0;
+        font-family: var(--font-mono);
+      }
+
+      .invoice-total-box {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        background: rgba(37, 99, 235, 0.08);
+        border: 1px solid rgba(37, 99, 235, 0.25);
+        padding: 20px 28px;
+        border-radius: 14px;
+      }
+
+      /* Scene 4 Telemetry Specifics */
+      .kpi-grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 28px;
+        width: 100%;
+        max-width: 1300px;
+        margin-top: 36px;
+      }
+
+      .kpi-card {
+        background: var(--card-bg);
+        border: 1px solid var(--border);
+        border-radius: 20px;
+        padding: 32px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        box-shadow: 0 16px 36px rgba(0, 0, 0, 0.5);
+      }
+
+      .kpi-number {
+        font-size: 42px;
+        font-weight: 800;
+        color: var(--text-primary);
+        font-family: var(--font-mono);
+        letter-spacing: -0.02em;
+        margin: 12px 0 6px 0;
+      }
+
+      /* Scene 5 Outro */
+      .outro-mark {
+        width: 110px;
+        height: 110px;
+        border-radius: 32px;
+        background: linear-gradient(135deg, #1d4ed8 0%, #1e3a8a 100%);
+        border: 2px solid rgba(96, 165, 250, 0.5);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        margin-bottom: 32px;
+        box-shadow: 0 20px 50px rgba(37, 99, 235, 0.4), 0 0 60px rgba(59, 130, 246, 0.3);
+      }
+
+      .outro-mark svg {
+        width: 56px;
+        height: 56px;
+        stroke: #ffffff;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="main"
+      data-start="0"
+      data-duration="20"
+      data-width="1920"
+      data-height="1080"
+    >
+      <!-- Audio Elements -->
+      <audio
+        id="bg-music"
+        data-track="audio"
+        data-start="0"
+        data-duration="20"
+        data-track-index="10"
+        data-volume="0.35"
+        src="assets/music/track.mp3"
+      ></audio>
+      <audio
+        id="sfx-switch-1"
+        data-track="audio"
+        data-start="3.5"
+        data-duration="0.30"
+        data-track-index="11"
+        data-volume="0.60"
+        src="assets/sfx/switch.ogg"
+      ></audio>
+      <audio
+        id="sfx-click-1"
+        data-track="audio"
+        data-start="8.0"
+        data-duration="0.10"
+        data-track-index="12"
+        data-volume="0.60"
+        src="assets/sfx/click.ogg"
+      ></audio>
+      <audio
+        id="sfx-switch-2"
+        data-track="audio"
+        data-start="13.0"
+        data-duration="0.30"
+        data-track-index="13"
+        data-volume="0.60"
+        src="assets/sfx/switch.ogg"
+      ></audio>
+      <audio
+        id="sfx-whoosh-1"
+        data-track="audio"
+        data-start="17.5"
+        data-duration="0.23"
+        data-track-index="14"
+        data-volume="0.55"
+        src="assets/sfx/whoosh.ogg"
+      ></audio>
+      <div class="ambient-glow"></div>
+      <div class="grid-lines"></div>
+
+      <!-- ════════════ SCENE 1: HOOK (0.0s - 3.5s) ════════════ -->
+      <section id="scene-1" class="scene">
+        <div class="brand-emblem s1-elem">
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>
+          </svg>
+        </div>
+        <div class="eyebrow s1-elem">
+          <span class="eyebrow-dot"></span>
+          BUILT FOR INDIAN ENTERPRISE DISTRIBUTION
+        </div>
+        <h1 class="headline-huge s1-elem">
+          The Operating System for<br />
+          <span class="highlight">Modern Indian Distribution</span>
+        </h1>
+        <p class="subhead s1-elem">
+          Statutory GST Billing · Multi-Batch FIFO Inventory · Live Customer Khata Ledgers
+        </p>
+      </section>
+
+      <!-- ════════════ SCENE 2: INVENTORY & FIFO (3.5s - 8.0s) ════════════ -->
+      <section id="scene-2" class="scene">
+        <div class="eyebrow s2-elem">
+          <span class="eyebrow-dot"></span>
+          INVENTORY INTELLIGENCE & LOT ENGINE
+        </div>
+        <h2 class="headline-huge s2-elem" style="font-size: 52px; margin-bottom: 12px;">
+          Automated FIFO Allocation & Batch Expiry Tracking
+        </h2>
+        <p class="subhead s2-elem" style="font-size: 20px; max-width: 800px;">
+          Strict monotonic batch queues prevent inventory spoil and eliminate stock drift across warehouses.
+        </p>
+
+        <div class="cards-container">
+          <!-- Card 1 -->
+          <div class="feature-card s2-card-1">
+            <div class="card-header">
+              <span class="badge badge-emerald">● Fresh Active Batch</span>
+              <span style="font-family: var(--font-mono); font-size: 13px; color: var(--text-muted);">FIFO PRIORITY: 01</span>
+            </div>
+            <div class="card-title">Paracetamol 650mg BP</div>
+            <div class="card-subtitle">BATCH: #BTH-2026-8801 · MFG: JAN 2026</div>
+            <div class="metric-row">
+              <span style="color: var(--text-muted);">Available Stock:</span>
+              <span class="metric-value">4,500 Units</span>
+            </div>
+            <div class="metric-row">
+              <span style="color: var(--text-muted);">Shelf Life / Expiry:</span>
+              <span style="color: #34d399; font-weight: 600;">Dec 2028 (32 Mos)</span>
+            </div>
+            <div class="progress-bar-bg">
+              <div class="progress-bar-fill" style="width: 85%;"></div>
+            </div>
+          </div>
+
+          <!-- Card 2 -->
+          <div class="feature-card s2-card-2">
+            <div class="card-header">
+              <span class="badge badge-amber">▲ Warning · Expiring Soon</span>
+              <span style="font-family: var(--font-mono); font-size: 13px; color: var(--text-muted);">FIFO PRIORITY: 02</span>
+            </div>
+            <div class="card-title">Azithromycin 500mg USP</div>
+            <div class="card-subtitle">BATCH: #AZT-2026-1420 · MFG: AUG 2024</div>
+            <div class="metric-row">
+              <span style="color: var(--text-muted);">Available Stock:</span>
+              <span class="metric-value">1,200 Units</span>
+            </div>
+            <div class="metric-row">
+              <span style="color: var(--text-muted);">Shelf Life / Expiry:</span>
+              <span style="color: #fbbf24; font-weight: 600;">Aug 2026 (Urgent Dispatch)</span>
+            </div>
+            <div class="progress-bar-bg">
+              <div class="progress-bar-fill" style="width: 25%; background: linear-gradient(90deg, #f59e0b, #ef4444);"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ════════════ SCENE 3: GST INVOICING & KHATA (8.0s - 13.0s) ════════════ -->
+      <section id="scene-3" class="scene">
+        <div class="eyebrow s3-elem">
+          <span class="eyebrow-dot"></span>
+          STATUTORY COMPLIANCE & ACCOUNTING
+        </div>
+        <h2 class="headline-huge s3-elem" style="font-size: 52px; margin-bottom: 12px;">
+          GST-Ready Invoicing & Atomic Customer Khata
+        </h2>
+        <p class="subhead s3-elem" style="font-size: 20px; max-width: 800px;">
+          Rule 46 statutory tax invoices under SAC 998313 with zero paise discrepancy and live ledger balance updates.
+        </p>
+
+        <div class="invoice-hero-card s3-card" data-hold>
+          <div style="display: flex; justify-content: space-between; align-items: flex-start;">
+            <div>
+              <span class="badge badge-blue">TAX INVOICE · B2B SUPPLY</span>
+              <h3 style="font-size: 26px; font-weight: 700; margin-top: 10px; font-family: var(--font-mono);">
+                INV: BE/2026-27/00104
+              </h3>
+              <p style="font-size: 13px; color: var(--text-muted); font-family: var(--font-mono);">
+                ISSUED TO: APEX PHARMA CORP · GSTIN: 27AABCB9823Q1Z2 (MAHARASHTRA)
+              </p>
+            </div>
+            <div style="text-align: right; font-family: var(--font-mono);">
+              <span class="badge badge-emerald">✓ Verified Input Tax Credit</span>
+              <p style="font-size: 13px; color: var(--text-muted); margin-top: 8px;">SAC CODE: 998313</p>
+            </div>
+          </div>
+
+          <div class="invoice-grid">
+            <div>
+              <span style="color: var(--text-muted); font-size: 12px; display: block;">ITEM DESCRIPTION</span>
+              <span style="font-weight: 600;">Enterprise Supply Order · 5,700 Units (FIFO Allocated)</span>
+            </div>
+            <div>
+              <span style="color: var(--text-muted); font-size: 12px; display: block;">TAX SPLIT (18%)</span>
+              <span style="color: #60a5fa; font-weight: 600;">CGST: ₹1,125 · SGST: ₹1,125</span>
+            </div>
+            <div style="text-align: right;">
+              <span style="color: var(--text-muted); font-size: 12px; display: block;">TAXABLE VALUE</span>
+              <span style="font-weight: 600;">₹12,500.00</span>
+            </div>
+          </div>
+
+          <div class="invoice-total-box">
+            <div>
+              <span style="font-size: 13px; color: var(--text-muted); font-family: var(--font-mono); display: block;">
+                FINAL SETTLED PAYABLE
+              </span>
+              <span style="font-size: 32px; font-weight: 800; font-family: var(--font-mono); color: #ffffff;">
+                ₹14,750.00
+              </span>
+            </div>
+            <div style="display: flex; gap: 16px; align-items: center;">
+              <div style="text-align: right; font-family: var(--font-mono);">
+                <span style="font-size: 12px; color: var(--text-muted); display: block;">CUSTOMER KHATA LEDGER</span>
+                <span style="font-size: 16px; font-weight: 700; color: #34d399;">Balanced & Reconciled</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ════════════ SCENE 4: SUPER ADMIN CONTROL PLANE (13.0s - 17.5s) ════════════ -->
+      <section id="scene-4" class="scene">
+        <div class="eyebrow s4-elem">
+          <span class="eyebrow-dot"></span>
+          ZERO-TRUST PLATFORM GOVERNANCE
+        </div>
+        <h2 class="headline-huge s4-elem" style="font-size: 52px; margin-bottom: 12px;">
+          Super Admin Control Plane & SaaS Revenue Engine
+        </h2>
+        <p class="subhead s4-elem" style="font-size: 20px; max-width: 800px;">
+          Physically isolated control plane mounted at /api/platform with immutable audit logging and manual offline billing.
+        </p>
+
+        <div class="kpi-grid">
+          <!-- KPI 1 -->
+          <div class="kpi-card s4-card-1">
+            <span class="badge badge-blue">TENANT MULTI-TENANCY</span>
+            <div class="kpi-number">142</div>
+            <p style="font-size: 14px; color: var(--text-muted);">
+              Active Enterprise Tenants with strict schema data isolation.
+            </p>
+          </div>
+
+          <!-- KPI 2 -->
+          <div class="kpi-card s4-card-2">
+            <span class="badge badge-emerald">MONTHLY RECURRING REVENUE</span>
+            <div class="kpi-number" style="color: #34d399;">₹4,82,600</div>
+            <p style="font-size: 14px; color: var(--text-muted);">
+              Offline UTR queue approval & statutory B2B GST tax invoices.
+            </p>
+          </div>
+
+          <!-- KPI 3 -->
+          <div class="kpi-card s4-card-3">
+            <span class="badge badge-amber">CRYPTOGRAPHIC INTEGRITY</span>
+            <div class="kpi-number" style="color: #fbbf24;">100%</div>
+            <p style="font-size: 14px; color: var(--text-muted);">
+              SHA-256 tamper-evident append-only ledger verification.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ════════════ SCENE 5: OUTRO (17.5s - 20.0s) ════════════ -->
+      <section id="scene-5" class="scene">
+        <div class="outro-mark s5-elem">
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>
+          </svg>
+        </div>
+        <h2 class="headline-huge s5-elem" style="font-size: 60px; margin-bottom: 18px;">
+          Run your distribution enterprise<br />
+          <span class="highlight">with complete operational clarity.</span>
+        </h2>
+        <div class="eyebrow s5-elem" style="margin-bottom: 24px; padding: 8px 24px; font-size: 15px;">
+          OPEN SOURCE · CLOUD-NATIVE · ENTERPRISE READY
+        </div>
+        <p style="font-family: var(--font-mono); font-size: 16px; color: #60a5fa;" class="s5-elem">
+          github.com/subhankar-das-phantom/Billing-Software
+        </p>
+      </section>
+    </div>
+
+    <!-- ════════════ GSAP TIMELINE SCRIPT ════════════ -->
+    <script>
+      window.__timelines = window.__timelines || {};
+      const tl = gsap.timeline({ paused: true });
+
+      // Ensure initial visibility
+      gsap.set(".scene", { autoAlpha: 0 });
+
+      // ──────────────── Scene 1: Hook (0.0s - 3.5s) ────────────────
+      tl.set("#scene-1", { autoAlpha: 1 }, 0);
+      tl.fromTo(
+        "#scene-1 .s1-elem",
+        { y: 35, opacity: 0, filter: "blur(8px)" },
+        { y: 0, opacity: 1, filter: "blur(0px)", stagger: 0.12, duration: 0.8, ease: "power3.out" },
+        0.2
+      );
+      tl.to(
+        "#scene-1",
+        { y: -30, opacity: 0, filter: "blur(6px)", duration: 0.4, ease: "power2.in" },
+        3.1
+      );
+      tl.set("#scene-1", { autoAlpha: 0 }, 3.5);
+
+      // ──────────────── Scene 2: Inventory & FIFO (3.5s - 8.0s) ────────────────
+      tl.set("#scene-2", { autoAlpha: 1 }, 3.5);
+      tl.fromTo(
+        "#scene-2 .s2-elem",
+        { y: 30, opacity: 0 },
+        { y: 0, opacity: 1, stagger: 0.1, duration: 0.6, ease: "power3.out" },
+        3.5
+      );
+      tl.fromTo(
+        ".s2-card-1",
+        { x: -60, opacity: 0, scale: 0.95 },
+        { x: 0, opacity: 1, scale: 1, duration: 0.65, ease: "back.out(1.2)" },
+        3.9
+      );
+      tl.fromTo(
+        ".s2-card-2",
+        { x: 60, opacity: 0, scale: 0.95 },
+        { x: 0, opacity: 1, scale: 1, duration: 0.65, ease: "back.out(1.2)" },
+        4.4
+      );
+      tl.to(
+        "#scene-2",
+        { opacity: 0, y: -20, filter: "blur(6px)", duration: 0.4, ease: "power2.in" },
+        7.6
+      );
+      tl.set("#scene-2", { autoAlpha: 0 }, 8.0);
+
+      // ──────────────── Scene 3: GST & Khata (8.0s - 13.0s) ────────────────
+      tl.set("#scene-3", { autoAlpha: 1 }, 8.0);
+      tl.fromTo(
+        "#scene-3 .s3-elem",
+        { y: 30, opacity: 0 },
+        { y: 0, opacity: 1, stagger: 0.1, duration: 0.6, ease: "power3.out" },
+        8.0
+      );
+      tl.fromTo(
+        ".s3-card",
+        { y: 40, opacity: 0, scale: 0.96 },
+        { y: 0, opacity: 1, scale: 1, duration: 0.7, ease: "power3.out" },
+        8.4
+      );
+      tl.to(
+        "#scene-3",
+        { opacity: 0, y: -20, filter: "blur(6px)", duration: 0.4, ease: "power2.in" },
+        12.6
+      );
+      tl.set("#scene-3", { autoAlpha: 0 }, 13.0);
+
+      // ──────────────── Scene 4: Control Plane (13.0s - 17.5s) ────────────────
+      tl.set("#scene-4", { autoAlpha: 1 }, 13.0);
+      tl.fromTo(
+        "#scene-4 .s4-elem",
+        { y: 30, opacity: 0 },
+        { y: 0, opacity: 1, stagger: 0.1, duration: 0.6, ease: "power3.out" },
+        13.0
+      );
+      tl.fromTo(
+        ".s4-card-1",
+        { y: 40, opacity: 0, scale: 0.94 },
+        { y: 0, opacity: 1, scale: 1, duration: 0.55, ease: "back.out(1.2)" },
+        13.5
+      );
+      tl.fromTo(
+        ".s4-card-2",
+        { y: 40, opacity: 0, scale: 0.94 },
+        { y: 0, opacity: 1, scale: 1, duration: 0.55, ease: "back.out(1.2)" },
+        14.2
+      );
+      tl.fromTo(
+        ".s4-card-3",
+        { y: 40, opacity: 0, scale: 0.94 },
+        { y: 0, opacity: 1, scale: 1, duration: 0.55, ease: "back.out(1.2)" },
+        14.9
+      );
+      tl.to(
+        "#scene-4",
+        { opacity: 0, scale: 0.98, filter: "blur(8px)", duration: 0.4, ease: "power2.in" },
+        17.1
+      );
+      tl.set("#scene-4", { autoAlpha: 0 }, 17.5);
+
+      // ──────────────── Scene 5: Outro (17.5s - 20.0s) ────────────────
+      tl.set("#scene-5", { autoAlpha: 1 }, 17.5);
+      tl.fromTo(
+        "#scene-5 .s5-elem",
+        { y: 25, opacity: 0, scale: 0.95 },
+        { y: 0, opacity: 1, scale: 1, stagger: 0.1, duration: 0.7, ease: "power3.out" },
+        17.6
+      );
+
+      window.__timelines["main"] = tl;
+      tl.seek(0);
+    </script>
+  </body>
+</html>

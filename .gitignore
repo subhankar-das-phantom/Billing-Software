@@ -54,3 +54,4 @@ Thumbs.db
 *.key
 .cache
 artifacts/
+.hyperframes/
