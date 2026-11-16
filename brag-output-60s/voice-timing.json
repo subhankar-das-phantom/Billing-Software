@@ -1,0 +1,32 @@
+{
+  "scene1": {
+    "file": "brag-output-60s\\composition\\assets\\voice\\scene1.wav",
+    "duration": 10.090667,
+    "text": "Most people think billing software is just generating a PDF invoice. But when a distribution business scales, disconnected tools start breaking down."
+  },
+  "scene2": {
+    "file": "brag-output-60s\\composition\\assets\\voice\\scene2.wav",
+    "duration": 12.714667,
+    "text": "A product isn't just a number. It's batches, expiry dates, quantities, and landed costs. Bharat Enterprise brings batch-aware inventory and FIFO allocation into the billing workflow."
+  },
+  "scene3": {
+    "file": "brag-output-60s\\composition\\assets\\voice\\scene3.wav",
+    "duration": 8.0,
+    "text": "Create GST-ready invoices with structured tax calculations, precise paise handling, and professional print layouts."
+  },
+  "scene4": {
+    "file": "brag-output-60s\\composition\\assets\\voice\\scene4.wav",
+    "duration": 8.725333,
+    "text": "Every invoice, payment, and credit note connects to the customer ledger through transactional workflows, keeping business records aligned."
+  },
+  "scene5": {
+    "file": "brag-output-60s\\composition\\assets\\voice\\scene5.wav",
+    "duration": 11.797333,
+    "text": "Behind the business application is a separate platform control plane, with isolated platform identity, TOTP security, role-based access, and tamper-evident audit trails."
+  },
+  "scene6": {
+    "file": "brag-output-60s\\composition\\assets\\voice\\scene6.wav",
+    "duration": 8.96,
+    "text": "Not just an invoice maker. Bharat Enterprise brings billing, inventory, and financial operations together for Indian businesses."
+  }
+}

@@ -1,0 +1,44 @@
+[
+  {
+    "scene": 1,
+    "file": "assets/voice/voice_scene_1.wav",
+    "start": 1.0,
+    "duration": 8.82,
+    "end": 9.82
+  },
+  {
+    "scene": 2,
+    "file": "assets/voice/voice_scene_2.wav",
+    "start": 10.22,
+    "duration": 11.74,
+    "end": 21.96
+  },
+  {
+    "scene": 3,
+    "file": "assets/voice/voice_scene_3.wav",
+    "start": 22.36,
+    "duration": 7.4,
+    "end": 29.76
+  },
+  {
+    "scene": 4,
+    "file": "assets/voice/voice_scene_4.wav",
+    "start": 30.16,
+    "duration": 7.81,
+    "end": 37.97
+  },
+  {
+    "scene": 5,
+    "file": "assets/voice/voice_scene_5.wav",
+    "start": 38.37,
+    "duration": 10.06,
+    "end": 48.43
+  },
+  {
+    "scene": 6,
+    "file": "assets/voice/voice_scene_6.wav",
+    "start": 48.83,
+    "duration": 7.59,
+    "end": 56.42
+  }
+]

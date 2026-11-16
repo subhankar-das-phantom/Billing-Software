@@ -1,0 +1,11 @@
+Most people think billing software is just generating a PDF invoice. But when a distribution business scales, disconnected tools start breaking down.
+
+A product isn't just a number. It's batches, expiry dates, quantities, and landed costs. Bharat Enterprise brings batch-aware inventory and FIFO allocation into the billing workflow.
+
+Create GST-ready invoices with structured tax calculations, precise paise handling, and professional print layouts.
+
+Every invoice, payment, and credit note connects to the customer ledger through transactional workflows, keeping business records aligned.
+
+Behind the business application is a separate platform control plane, with isolated platform identity, TOTP security, role-based access, and tamper-evident audit trails.
+
+Not just an invoice maker. Bharat Enterprise brings billing, inventory, and financial operations together for Indian businesses.

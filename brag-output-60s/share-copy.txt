@@ -1,0 +1,4 @@
+Most billing apps stop at generating a PDF. Bharat Enterprise connects statutory GST invoicing, strict FIFO batch inventory allocation, and double-entry customer khata reconciliation into a unified business platform — backed by an isolated, multi-tenant platform control plane.
+
+Built for Indian enterprise distribution. 🇮🇳
+#Fintech #SaaS #GST #InventoryManagement #SystemArchitecture #BharatEnterprise
