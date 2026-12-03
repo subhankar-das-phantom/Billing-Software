@@ -1,0 +1,101 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-03T22:25:00+05:30",
+  "title": "Design System: Bharat Enterprise (Intaglio Fiscal Folio)",
+  "extensions": {
+    "colorMeta": {
+      "archival-paper": {
+        "role": "neutral",
+        "displayName": "Archival Cotton Stock",
+        "canonical": "#F3F1EB",
+        "tonalRamp": ["#202326", "#464B51", "#707479", "#9A9D9F", "#C5C2B8", "#EAE7DF", "#F3F1EB", "#F8F6F1"]
+      },
+      "matte-graphite": {
+        "role": "neutral",
+        "displayName": "Matte Carbon Graphite",
+        "canonical": "#202326",
+        "tonalRamp": ["#141618", "#202326", "#272B2F", "#2F3439", "#464C53", "#76808B", "#AFB4BC", "#ECEAE2"]
+      },
+      "oxidized-copper": {
+        "role": "primary",
+        "displayName": "Oxidized Copper Seal",
+        "canonical": "#9B451D",
+        "tonalRamp": ["#5E3624", "#853A17", "#9B451D", "#BC663E", "#D59371", "#DE8A5E", "#E69A72", "#E8C5B2"]
+      },
+      "steel-blueprint": {
+        "role": "accent",
+        "displayName": "Technical Steel Blue",
+        "canonical": "#1E4E79",
+        "tonalRamp": ["#143554", "#1E4E79", "#2E699E", "#4A85BA", "#78A8D8", "#9EC1E4", "#C3DAF0", "#E3EFFA"]
+      }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Bricolage Grotesque Display", "purpose": "Primary hero and closing colophon display statements." },
+      "section": { "displayName": "Section Statement", "purpose": "Chapter titles anchored cleanly without eyebrow labels." },
+      "body": { "displayName": "Archivo Body", "purpose": "Editorial descriptions, controls, and tariff copy." },
+      "mono": { "displayName": "JetBrains Mono Data", "purpose": "Strictly reserved for GSTIN, HSN codes, batch numbers, and tabular INR ledgers." }
+    },
+    "shadows": [
+      {
+        "name": "be-shadow-folio",
+        "value": "inset 1px 1px 0 0 rgba(255, 254, 250, 0.72), 0 2px 5px rgba(28, 30, 34, 0.12), 6px 16px 32px -12px rgba(28, 30, 34, 0.22), 0 0 0 1px rgba(28, 30, 34, 0.09)",
+        "purpose": "Top-left raking highlight bevel plus grounded directional paper contact shadow."
+      }
+    ],
+    "motion": [
+      {
+        "name": "be-ease",
+        "value": "cubic-bezier(0.22, 1, 0.36, 1)",
+        "purpose": "Expo-crisp settle for accordions, pointer tilt, and GSAP specimen switches."
+      }
+    ],
+    "breakpoints": [
+      { "name": "sm", "value": "640px" },
+      { "name": "md", "value": "768px" },
+      { "name": "lg", "value": "1024px" },
+      { "name": "xl", "value": "1280px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Copper Seal Primary CTA",
+      "kind": "button",
+      "refersTo": "button-copper",
+      "description": "Primary conversion trigger across Hero, Tariff sheet, Nav, and Closing Colophon.",
+      "html": "<button class=\"ds-btn-copper\">Start 14-Day Trial</button>",
+      "css": ".ds-btn-copper { background: #9B451D; color: #FFFFFF; border: 1px solid #9B451D; border-radius: 2px; padding: 10px 24px; min-height: 44px; font-family: 'Archivo', sans-serif; font-size: 14px; font-weight: 600; cursor: pointer; transition: background-color 150ms cubic-bezier(0.22,1,0.36,1), transform 150ms cubic-bezier(0.22,1,0.36,1); } .ds-btn-copper:hover { background: #853A17; } .ds-btn-copper:active { transform: scale(0.985); } .ds-btn-copper:focus-visible { outline: 2px solid #1E4E79; outline-offset: 2px; }"
+    },
+    {
+      "name": "Secondary Paper Plate Button",
+      "kind": "button",
+      "refersTo": "button-paper",
+      "description": "Recessed cotton or graphite plate action control for secondary workflows and drawer triggers.",
+      "html": "<button class=\"ds-btn-paper\">Explore Workflow</button>",
+      "css": ".ds-btn-paper { background: #F8F6F1; color: #202326; border: 1px solid #888176; border-radius: 2px; padding: 10px 24px; min-height: 44px; font-family: 'Archivo', sans-serif; font-size: 14px; font-weight: 600; cursor: pointer; transition: background-color 150ms cubic-bezier(0.22,1,0.36,1), transform 150ms cubic-bezier(0.22,1,0.36,1); } .ds-btn-paper:hover { background: #EAE7DF; } .ds-btn-paper:active { transform: scale(0.985); } .ds-btn-paper:focus-visible { outline: 2px solid #1E4E79; outline-offset: 2px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Intaglio Fiscal Folio",
+    "overview": "Bharat Enterprise's public surface replaces card-stacked SaaS boxes and generic product screenshots with a physical publication aesthetic grounded in Indian statutory ledgers, Form 20B/21B pharmaceutical documents, and wholesale counter instruments.",
+    "keyCharacteristics": [
+      "Alternates physical paper and textile stock bands across the scroll cadence: laid cotton stock, diagonal book-cloth twill, ruled accounting ledger paper, and dark matte mineral graphite.",
+      "Uses zero generic UI screenshots, blurry orbs, eyebrow kickers above section titles, or decorative grid counters.",
+      "Grounds interactive specimens directly in verified billing, FIFO batch-splitting, A5 12-row capacity checking, and chronological Customer Khata modules."
+    ],
+    "rules": [
+      { "name": "The Restraint & Directional Contrast Rule", "body": "Warm neutral surfaces carry high-contrast ink; oxidized copper owns primary calls-to-action and statutory seals while technical steel handles diagrams and focus outlines.", "section": "colors" },
+      { "name": "The Functional Trio Rule", "body": "Bricolage Grotesque handles display statements, Archivo carries body UI, and JetBrains Mono is reserved strictly for tabular accounting data and measurement codes.", "section": "typography" },
+      { "name": "The Raking Corner Light Rule", "body": "Physical plates layer seamless 280px WebP heightfields under a 135deg upper-left highlight pool, top-left 1px specular edge bevels, and tight directional contact shadows.", "section": "elevation" }
+    ],
+    "dos": [
+      "Do keep .be-folio-root isolated inside landing routes so global index.css ERP styles stay intact.",
+      "Do label illustrative GST/FIFO/telemetry examples explicitly and tie math straight to specimenLogic.js and calculations.js.",
+      "Do honor prefers-reduced-motion immediately across GSAP timelines, CSS Grid accordions, and pointer tilt surfaces."
+    ],
+    "donts": [
+      "Don't add uppercase eyebrow labels above section headings, numbered section decorators, macOS window traffic dots, or glowing blur divs.",
+      "Don't claim inter-state IGST on sales invoices or immutable audit logs anywhere in public copy.",
+      "Don't replace baked WebP heightfields with runtime SVG feTurbulence noise filters or animate height: auto."
+    ]
+  }
+}
