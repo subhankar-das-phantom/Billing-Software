@@ -1,0 +1,151 @@
+/* ==========================================================================
+   Starter Editorial Tactile Material & Motion CSS Tokens
+   Tested against Tailwind CSS v4 + Next.js App Router (Light & .dark)
+   ========================================================================== */
+
+:root {
+  --bg: #F3F1EB;
+  --surface: #F8F6F1;
+  --surface-muted: #EAE7DF;
+  --text-primary: #202326;
+  --text-secondary: #53585E;
+  --text-tertiary: #757B82;
+  --border: #D8D4CA;
+  --border-strong: #BAB5AA;
+
+  /* Matte Copper Primary + 170deg Separated Slate-Blue Technical Channel */
+  --primary: #A84E24;
+  --primary-hover: #8E3F1B;
+  --primary-soft: #F1E1D6;
+  --accent: #1E4E79;
+  --accent-soft: #DFE8F1;
+
+  --shadow-paper:
+    inset 1px 1px 0 0 rgba(255, 254, 250, 0.65),
+    0 2px 5px rgba(28, 30, 34, 0.12),
+    5px 14px 30px -10px rgba(28, 30, 34, 0.22),
+    0 0 0 1px rgba(28, 30, 34, 0.08);
+  --shadow-plate:
+    inset 1px 1px 0 0 rgba(255, 255, 255, 0.85),
+    0 5px 10px rgba(28, 30, 34, 0.15),
+    12px 28px 54px -12px rgba(28, 30, 34, 0.34),
+    0 0 0 1px rgba(28, 30, 34, 0.11);
+
+  --motion-fast: 160ms;
+  --motion-standard: 220ms;
+  --motion-emphasis: 320ms;
+  --ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+
+html.dark {
+  --bg: #202326;
+  --surface: #272B2F;
+  --surface-muted: #2F3439;
+  --text-primary: #ECEAE2;
+  --text-secondary: #AFB4BC;
+  --text-tertiary: #848B94;
+  --border: #363B41;
+  --border-strong: #4A5159;
+
+  --primary: #DE8A5E;
+  --primary-hover: #EAA27C;
+  --primary-soft: rgba(222, 138, 94, 0.16);
+  --accent: #78A8D8;
+  --accent-soft: rgba(120, 168, 216, 0.14);
+
+  --shadow-paper:
+    0 1px 2px rgba(0, 0, 0, 0.28),
+    0 12px 30px -12px rgba(0, 0, 0, 0.45);
+  --shadow-plate:
+    -1px -1px 0 0 rgba(255, 255, 255, 0.06),
+    0 8px 20px rgba(0, 0, 0, 0.38),
+    12px 32px 68px -16px rgba(0, 0, 0, 0.65),
+    0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+/* Tactile Press & Mobile Touch Responsiveness */
+.btn-tactile,
+button,
+a,
+[role="button"] {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.btn-tactile {
+  transition:
+    transform var(--motion-fast) var(--ease-spring),
+    background-color var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard),
+    box-shadow var(--motion-fast) var(--ease-standard);
+}
+
+.btn-tactile:active {
+  transform: scale(0.972, 0.962);
+}
+
+/* Zero-JS CSS Grid Accordion */
+.accordion-content {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows var(--motion-emphasis) var(--ease-standard),
+    opacity var(--motion-standard) var(--ease-standard);
+}
+
+.accordion-content[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.accordion-inner {
+  overflow: hidden;
+  transform: translateY(-6px);
+  transition: transform var(--motion-emphasis) var(--ease-standard);
+}
+
+.accordion-content[data-open="true"] .accordion-inner {
+  transform: translateY(0);
+}
+
+/* Pointer Tilt Stage (Mutated via CSS custom properties, 0 React re-renders) */
+.book-cover-stage {
+  --tilt-x: 0deg;
+  --tilt-y: 0deg;
+  --shadow-x: 8px;
+  --shadow-y: 16px;
+  --spotlight-x: 24%;
+  --spotlight-y: 20%;
+  box-shadow:
+    inset 1px 1px 0 rgba(255, 254, 250, 0.72),
+    0 3px 6px rgba(28, 30, 34, 0.15),
+    var(--shadow-x) var(--shadow-y) 30px -8px rgba(28, 30, 34, 0.3);
+  transition:
+    transform var(--motion-standard) var(--ease-standard),
+    box-shadow var(--motion-standard) var(--ease-standard);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .btn-tactile:hover {
+    transform: translateY(-1px);
+  }
+  .book-cover-stage {
+    transform: perspective(1000px) rotateX(var(--tilt-x)) rotateY(var(--tilt-y));
+    will-change: transform;
+  }
+}
+
+/* Strict Reduced Motion Override */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

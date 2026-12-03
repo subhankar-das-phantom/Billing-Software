@@ -1,28 +1,24 @@
-import React, { useEffect } from 'react';
+import React from 'react';
 import { useLocation } from 'react-router-dom';
+import './landing-editorial.css';
 import LandingNav from './components/LandingNav';
 import HeroSection from './components/HeroSection';
-import CapabilityStrip from './components/CapabilityStrip';
-import BillingShowcase from './components/BillingShowcase';
-import InventoryShowcase from './components/InventoryShowcase';
-import CustomerShowcase from './components/CustomerShowcase';
-import BusinessFlow from './components/BusinessFlow';
-import GSTShowcase from './components/GSTShowcase';
-import AnalyticsShowcase from './components/AnalyticsShowcase';
-import FeatureGrid from './components/FeatureGrid';
+import WorkflowConduitSection from './components/WorkflowConduitSection';
+import BillingPrintAtelier from './components/BillingPrintAtelier';
+import BatchFifoAtelier from './components/BatchFifoAtelier';
+import KhataSpreadSection from './components/KhataSpreadSection';
+import TelemetryGovernanceSection from './components/TelemetryGovernanceSection';
 import PricingSection from './components/PricingSection';
 import FAQSection from './components/FAQSection';
-import FinalCTA from './components/FinalCTA';
+import ClosingColophon from './components/ClosingColophon';
 import LandingFooter from './components/LandingFooter';
-
-import ScrollReveal from '../../components/Common/Motion/ScrollReveal';
 
 import usePageMetadata from '../../hooks/usePageMetadata';
 
 /**
- * Bharat Enterprise Master Landing Page.
- * Modular, product-first B2B SaaS architecture showcasing real application screenshots.
- * Full Dark and Light theme support aligned with canonical design system tokens.
+ * Bharat Enterprise Public Landing Page.
+ * Rebuilt using calibrated paper, cotton twill, ledger, and graphite physical surfaces
+ * paired with verified live GST, FIFO batch, print format, and Customer Khata demonstrations.
  */
 export default function LandingPage() {
   const location = useLocation();
@@ -33,76 +29,25 @@ export default function LandingPage() {
     description:
       'Enterprise billing, multi-batch inventory tracking, customer ledger accounting, and GST-ready invoicing for distributors, wholesalers, and retail enterprises.',
     canonicalPath,
-    robots: 'index, follow'
+    robots: 'index, follow',
   });
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 selection:bg-blue-600 selection:text-white antialiased font-sans">
-      {/* Sticky Top Header Navigation with Theme Toggle */}
+    <div className="be-folio-root relative min-h-screen antialiased">
       <LandingNav />
 
-      {/* Main Page Landmark */}
-      <main id="main-content" tabIndex={-1} className="focus:outline-hidden">
-        {/* Hero Section with Live Executive Dashboard — Instant Frame-0 LCP (No Scroll Delay) */}
+      <main id="main-content" tabIndex={-1} className="be-landing-main focus:outline-hidden">
         <HeroSection />
-
-        {/* Capability Pills Strip */}
-        <ScrollReveal>
-          <CapabilityStrip />
-        </ScrollReveal>
-
-        {/* GST Invoicing Showcase (invoice.png) */}
-        <ScrollReveal>
-          <BillingShowcase />
-        </ScrollReveal>
-
-        {/* Multi-Batch Stock Management Showcase (inventory.png) */}
-        <ScrollReveal>
-          <InventoryShowcase />
-        </ScrollReveal>
-
-        {/* Customer Ledger & Khata Showcase (customer-ledger.png) */}
-        <ScrollReveal>
-          <CustomerShowcase />
-        </ScrollReveal>
-
-        {/* Integrated Business Lifecycle Workflow */}
-        <ScrollReveal>
-          <BusinessFlow />
-        </ScrollReveal>
-
-        {/* GST Invoicing & Tax Slabs Section */}
-        <ScrollReveal>
-          <GSTShowcase />
-        </ScrollReveal>
-
-        {/* Analytics & Procurement Telemetry Hub (analytics.png & purchases.png) */}
-        <ScrollReveal>
-          <AnalyticsShowcase />
-        </ScrollReveal>
-
-        {/* Enterprise Breadth & Feature Matrix */}
-        <ScrollReveal>
-          <FeatureGrid />
-        </ScrollReveal>
-
-        {/* Public SaaS Subscription Pricing Plans */}
-        <ScrollReveal>
-          <PricingSection />
-        </ScrollReveal>
-
-        {/* Operational FAQs Accordion */}
-        <ScrollReveal>
-          <FAQSection />
-        </ScrollReveal>
-
-        {/* High-Contrast Conversion Banner */}
-        <ScrollReveal>
-          <FinalCTA />
-        </ScrollReveal>
+        <WorkflowConduitSection />
+        <BillingPrintAtelier />
+        <BatchFifoAtelier />
+        <KhataSpreadSection />
+        <TelemetryGovernanceSection />
+        <PricingSection />
+        <FAQSection />
+        <ClosingColophon />
       </main>
 
-      {/* Footer Navigation & Legal Links */}
       <LandingFooter />
     </div>
   );

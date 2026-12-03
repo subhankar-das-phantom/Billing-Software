@@ -1,42 +1,43 @@
 /**
- * Truthful, verified operational FAQs for Bharat Enterprise.
- * Based directly on actual software capabilities, GST-ready invoicing, and SaaS setup.
+ * Factual, source-verified operational FAQs for Bharat Enterprise.
+ * Audited directly against Invoice.js, invoiceCalculator.js, inventoryService.ts,
+ * customerController.js, documentPrintFormats.js, and EmployeePermissionsEditor.jsx.
  */
 
 export const FAQS = [
   {
-    question: 'How does Bharat Enterprise calculate and display GST on invoices?',
+    question: 'How does Bharat Enterprise work out CGST and SGST from MRP or selling rates?',
     answer:
-      'Bharat Enterprise automatically calculates CGST and SGST for intra-state transactions (within the same state) or IGST for inter-state billing based on your business state and customer address. Invoices display itemized HSN codes, taxable amounts, and individual tax percentages.',
+      'Your catalog rates include GST. When billing a customer, Bharat Enterprise separates the base taxable value and splits Central GST (CGST) and State GST (SGST) line-by-line with HSN codes, item discounts, whole-rupee round-off, and rupee wording.',
   },
   {
-    question: 'Can I track batch numbers, expiry dates, and MRP for products?',
+    question: 'How does expiry-first batch selling work when new stock arrives with a different MRP?',
     answer:
-      'Yes. Every product in your catalog can maintain multiple distinct batches with individual manufacturing and expiry dates, purchase rates, and MRPs. During invoice creation, you select the specific batch to fulfill from, ensuring stock is accounted for correctly.',
+      'Every purchase lot keeps its own batch number, expiry date, purchase price, and MRP. Auto mode picks the earliest-expiring stock first so nothing spoils on the shelf. You can also choose batches manually; batches with different MRPs, selling rates, or tax rates automatically print on separate invoice lines.',
   },
   {
-    question: 'How does customer ledger and khata tracking work?',
+    question: 'How does Customer Khata keep bills, payments, and returns accurate?',
     answer:
-      'Whenever an invoice is generated, the amount is posted to that customer\'s balance. When payments are recorded (via cash, bank transfer, or UPI), receipts are issued and the customer\'s balance decreases. You can also post manual debit/credit adjustments and generate complete ledger account statements.',
+      'Credit invoices add to what a customer owes, while Cash, UPI, Bank Transfer, Cheque payments, expiry return credit notes, and adjustments reduce the balance in exact date order — ready for WhatsApp sharing or A4 ledger printing.',
   },
   {
-    question: 'Can I print both customer and transporter/office copies?',
+    question: 'Which printers and receipt sizes does Bharat Enterprise support?',
     answer:
-      'Yes. The invoice preview interface provides a "Double Copy (2x)" option, allowing you to print or export both the original recipient copy and the transporter/duplicate copy in a single unified print layout.',
+      'Print directly to standard A4 sheets, A4 2-copy half-sheets (Customer Copy & Office/Transport Copy separated along a 148.5 mm cut line with an automatic alert when a bill exceeds 12 rows), 80mm counter rolls, and compact 58mm thermal slips. You can also send customers a private invoice link with a PDF download.',
   },
   {
-    question: 'What access permissions do employees have compared to administrators?',
+    question: 'Can I restrict what staff members can see or edit?',
     answer:
-      'Administrators have complete visibility into financial analytics, employee management, system settings, and subscription controls. Employee accounts can be assigned restricted roles to create invoices and manage customer lookup without exposing sensitive overall profit or administrative telemetry.',
+      'Yes. Store owners choose from ready staff presets — Full Access, Billing Counter, Payment Collector, Storekeeper, Read-Only, or Custom permissions across 12 areas — while keeping purchase costs, profit margins, and staff activity logs protected.',
   },
   {
-    question: 'Is there a free trial period when creating an account?',
+    question: 'Can I try the software before paying for a plan?',
     answer:
-      'Yes. New tenant accounts automatically receive access to explore the platform\'s features during their initial trial period, allowing you to verify invoice formats, catalog configuration, and workflows before committing to a paid tier.',
+      'Yes. Every new shop starts with full access during the initial trial period so you can enter stock batches, test A4 or thermal bills, and try customer Khata passbooks before choosing a monthly or yearly plan.',
   },
   {
-    question: 'Can I export my data for GST filing or accounting records?',
+    question: 'Can I download GST and accounting reports for my CA?',
     answer:
-      'Yes. You can export invoice registers, product inventory summaries, and customer ledgers to standard CSV/Excel and PDF formats for tax calculation, reconciliation with your accountant, or internal auditing.',
+      'Yes. Daily bill registers, 5-slab GST tax reports (0%, 5%, 12%, 18%, 28%), stock ledgers, purchase records, and customer Khata statements all export directly to CSV and PDF.',
   },
 ];

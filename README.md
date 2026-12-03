@@ -1,10 +1,27 @@
 # Bharat Enterprise - Billing & Business Operations Platform
 
-[![GitHub Tag](https://img.shields.io/badge/version-v2.11.0-emerald.svg)](https://github.com/subhankar-das-phantom/Billing-Software/releases)
+[![GitHub Tag](https://img.shields.io/badge/version-v2.12.0-emerald.svg)](https://github.com/subhankar-das-phantom/Billing-Software/releases)
 [![CI](https://github.com/subhankar-das-phantom/Billing-Software/actions/workflows/ci.yml/badge.svg)](https://github.com/subhankar-das-phantom/Billing-Software/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-ISC-blue.svg)](LICENSE)
 
 A comprehensive, multi-tenant cloud business operations platform optimized for both high-speed desktop workflows and mobile accessibility. Evolved from an invoicing utility into an end-to-end enterprise solution featuring **inward purchasing, dual-mode inventory with automated FIFO & manual batch selection, an immutable stock movement ledger, format-aware multi-document printing, operational intelligence, granular RBAC, and tiered SaaS subscriptions**.
+
+---
+
+## 🚀 Release v2.12.0 — Editorial Landing Redesign, Auth Sheet UI & Print Format Parity
+
+Version 2.12.0 introduces a tactile archival stationery visual identity across the public landing experience and authentication pages while replacing static mockup screenshots with interactive domain demonstrations.
+
+### 💎 Key Highlights (v2.12.0)
+
+- **Intaglio Editorial Surface & Typography System**  
+  Migrated the landing experience to calibrated archival paper, linen cotton twill, and matte graphite textures accented by oxidized copper and steel blueprint rules, pairing `Bricolage Grotesque`, `Archivo`, and `JetBrains Mono` typography (`DESIGN.md`, `PRODUCT.md`).
+- **Interactive Real-Format Billing & Print Atelier**  
+  Replaced static illustrations and 28 mockup PNG/WebP screenshots with live interactive previews across `A4 Dual Copy`, `A4 Full`, `80mm POS`, and `58mm POS` presets, GST slab unpacking (`0%`–`28%`), line discounts, 1–18 item scaling, and the A5 half-sheet 12-row capacity notice.
+- **Interactive FEFO Batch, Customer Khata & Telemetry Modules**  
+  Added live interactive demonstrations for keyboard-accessible workflow stages (`01`–`05`), Auto-FEFO vs manual multi-batch splits, party Khata statement reconciliation (`Debit`, `Credit`, `Balance`), SVG GST/sales visualizations, and billing-cycle plan pricing.
+- **Centered Split Stationery Authentication Pages**  
+  Redesigned `LoginPage` and `RegisterPage` on physical ivory ledger sheets with vertically and horizontally centered responsive split framing, referral banner support, invite key toggle, Light/Dark switching, and instant Demo Mode navigation.
 
 ---
 

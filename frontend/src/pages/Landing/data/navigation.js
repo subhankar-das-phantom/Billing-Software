@@ -1,17 +1,15 @@
 /**
- * Navigation Data Configuration for Bharat Enterprise Landing Page.
- * Grounded in actual application routing and section anchors.
+ * Authoritative navigation & footer route definitions for Bharat Enterprise.
  */
 
 export const NAV_LINKS = [
-  { label: 'Product', href: '#product' },
-  { label: 'Billing & Tax', href: '#billing' },
-  { label: 'Inventory', href: '#inventory' },
-  { label: 'Ledger & Khata', href: '#ledger' },
-  { label: 'Workflows', href: '#workflows' },
-  { label: 'Analytics', href: '#analytics' },
-  { label: 'Pricing', href: '#pricing' },
-  { label: 'FAQ', href: '#faq' },
+  { label: 'How It Works', href: '#workflows', type: 'anchor', iconKey: 'workflows' },
+  { label: 'Billing & Print', href: '#billing', type: 'anchor', iconKey: 'billing' },
+  { label: 'Stock & Expiry', href: '#inventory', type: 'anchor', iconKey: 'inventory' },
+  { label: 'Customer Khata', href: '#ledger', type: 'anchor', iconKey: 'ledger' },
+  { label: 'Reports & Staff', href: '#analytics', type: 'anchor', iconKey: 'analytics' },
+  { label: 'Pricing', href: '#pricing', type: 'anchor', iconKey: 'pricing' },
+  { label: 'FAQ', href: '#faq', type: 'anchor', iconKey: 'faq' },
 ];
 
 export const AUTH_ACTIONS = {
@@ -20,44 +18,42 @@ export const AUTH_ACTIONS = {
     href: '/login',
   },
   register: {
-    label: 'Get Started',
+    label: 'Start Free Trial',
     href: '/register',
   },
 };
 
 export const FOOTER_SECTIONS = [
   {
-    title: 'Product Capabilities',
+    title: 'Everyday Work',
     links: [
-      { label: 'GST Invoicing & Billing', href: '#billing' },
-      { label: 'Multi-Batch Inventory', href: '#inventory' },
-      { label: 'Customer Ledger & Khata', href: '#ledger' },
-      { label: 'Business Intelligence', href: '#analytics' },
-      { label: 'Procurement & Suppliers', href: '#features' },
-      { label: 'Staff Role-Based Access', href: '#features' },
+      { label: 'GST Billing (CGST + SGST)', href: '#billing' },
+      { label: 'Batch & Expiry Tracking', href: '#inventory' },
+      { label: 'Customer Khata Passbook', href: '#ledger' },
+      { label: 'Monthly Sales & Tax Reports', href: '#analytics' },
+      { label: 'Staff Access Controls', href: '#features' },
     ],
   },
   {
-    title: 'Billing & Standards',
+    title: 'Printing & Sharing',
     links: [
-      { label: 'GST Invoicing & Tax Slabs', href: '#gst' },
-      { label: 'HSN Code & Tax Rates', href: '#gst' },
-      { label: 'Drug License Tracking', href: '#gst' },
-      { label: 'Dual-Copy Invoicing', href: '#billing' },
-      { label: 'Payment Receipt Vouchers', href: '#ledger' },
+      { label: 'A4 Single & 2-Copy Bills', href: '#gst' },
+      { label: '80mm & 58mm Thermal Slips', href: '#gst' },
+      { label: 'WhatsApp Invoice Link & PDF', href: '#billing' },
+      { label: 'Separate MRP Bill Lines', href: '#inventory' },
     ],
   },
   {
     title: 'Account & Plans',
     links: [
-      { label: 'SaaS Subscription Plans', href: '#pricing' },
-      { label: 'Sign In to Portal', href: '/login' },
-      { label: 'Create New Account', href: '/register' },
-      { label: 'Frequently Asked Questions', href: '#faq' },
+      { label: 'Plans & Pricing', href: '#pricing' },
+      { label: 'Sign In', href: '/login' },
+      { label: 'Create Business Account', href: '/register' },
+      { label: 'Common Questions', href: '#faq' },
     ],
   },
   {
-    title: 'Legal & Policies',
+    title: 'Company & Legal',
     links: [
       { label: 'Terms of Service', href: '/terms' },
       { label: 'Privacy Policy', href: '/privacy-policy' },

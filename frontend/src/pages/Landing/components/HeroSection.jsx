@@ -1,146 +1,361 @@
-import React from 'react';
+import React, { useState, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, BarChart3, Package } from 'lucide-react';
-import ProductWindow from './ProductWindow';
 import { AUTH_ACTIONS } from '../data/navigation';
 import { useSubscriptionPlansQuery } from '../../../features/saas/queries/useSubscriptionPlansQuery';
+import { useMotionConfig } from '../../../hooks';
+import {
+  applyPointerRakingLight,
+  resetPointerRakingLight,
+  animateSpecimenSettle,
+} from '../data/landingMotion';
+import {
+  buildSpecimenInvoiceLine,
+  calculateInvoiceTotals,
+  computeCanonicalPublicSummary,
+  formatINR,
+} from '../data/specimenLogic';
+
+const FOLIO_TABS = [
+  { id: 'invoice', label: 'Sample Bill' },
+  { id: 'batch', label: 'Expiry Batches' },
+  { id: 'khata', label: 'Customer Khata' },
+];
+
+const HERO_LINE_ITEM = buildSpecimenInvoiceLine({
+  name: 'Ofloxacin 200mg + Ornidazole 500mg',
+  hsnCode: '30049099',
+  batchNo: 'B24-1003',
+  expiry: '02/28',
+  mrp: 112.0,
+  inclusiveRate: 95.2,
+  quantity: 10,
+  gstPercentage: 12,
+});
+
+const HERO_TOTALS = calculateInvoiceTotals([HERO_LINE_ITEM]);
+const HERO_SUMMARY = computeCanonicalPublicSummary(HERO_TOTALS.netTotal, 0, false);
 
 export default function HeroSection() {
+  const [activeTab, setActiveTab] = useState('invoice');
+  const specimenBodyRef = useRef(null);
+  const tabRefs = useRef([]);
+  const { shouldAnimate, isMobile } = useMotionConfig();
   const { data: plansData, isError } = useSubscriptionPlansQuery();
-  const trialDays = plansData?.trialDays;
-  const minStartingPrice = plansData?.minStartingPrice;
-  const telemetry = plansData?.telemetry || {
-    productsCount: 50,
-    batchesCount: 112,
-    firmName: 'Bharat Healthcare & Distributors',
+
+  const trialDays = plansData?.trialDays ?? 14;
+  const minStartingPrice = plansData?.minStartingPrice ?? 299;
+
+  const selectTab = (tabId) => {
+    setActiveTab(tabId);
+    animateSpecimenSettle(specimenBodyRef.current, shouldAnimate);
+  };
+
+  const handleTabKeyDown = (e, currentIdx) => {
+    let nextIdx = null;
+    if (e.key === 'ArrowRight') nextIdx = (currentIdx + 1) % FOLIO_TABS.length;
+    else if (e.key === 'ArrowLeft')
+      nextIdx = (currentIdx - 1 + FOLIO_TABS.length) % FOLIO_TABS.length;
+    else if (e.key === 'Home') nextIdx = 0;
+    else if (e.key === 'End') nextIdx = FOLIO_TABS.length - 1;
+
+    if (nextIdx !== null) {
+      e.preventDefault();
+      selectTab(FOLIO_TABS[nextIdx].id);
+      tabRefs.current[nextIdx]?.focus();
+    }
   };
 
   return (
-    <section id="product" className="relative pt-28 pb-12 sm:pt-32 sm:pb-16 lg:pt-36 lg:pb-20 xl:pt-40 overflow-hidden">
-      {/* Background ambient lighting - fixed anchor to eliminate CLS layout shift */}
-      <div
-        className="absolute top-56 sm:top-60 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[700px] h-[350px] bg-blue-500/10 dark:bg-blue-600/15 blur-[120px] rounded-full pointer-events-none -z-10"
-        aria-hidden="true"
-      />
-
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-2 sm:pt-4 lg:pt-5">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 xl:gap-14 items-center">
-          {/* Left Column: Eyebrow, Headline, Subtitle, CTAs & Trial Info */}
-          <div className="lg:col-span-6 flex flex-col justify-center text-left">
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-3 sm:mb-4">
-              BUILT FOR INDIAN DISTRIBUTORS, WHOLESALERS & RETAIL ENTERPRISES
-            </p>
-
-            <h1 className="text-3xl sm:text-4xl md:text-5xl lg:text-[40px] xl:text-[46px] 2xl:text-[48px] font-bold text-slate-50 tracking-tight leading-[1.14]">
-              <span className="lg:block">The Operating System for </span>
-              <span>Modern Indian Distribution</span>
+    <section
+      id="product"
+      className="material-paper-laid relative pt-24 pb-12 sm:pt-28 sm:pb-16 lg:pt-28 lg:pb-20 lg:min-h-[min(100svh,760px)] lg:flex lg:items-center overflow-x-clip"
+    >
+      <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="grid grid-cols-1 lg:grid-cols-12 lg:grid-rows-[auto_auto] gap-y-8 lg:gap-y-8 lg:gap-x-10 xl:gap-x-12 lg:items-center">
+          {/* Left Headline & Lead */}
+          <div className="lg:col-span-6 xl:col-span-7 lg:col-start-1 lg:row-start-1 lg:self-end">
+            <h1 className="be-font-display text-[2.65rem] sm:text-5xl lg:text-[3.4rem] xl:text-[4.35rem] font-bold tracking-[-0.03em] leading-[1.02] text-[var(--be-text-primary)]">
+              Fast GST billing,
+              <span className="block text-[var(--be-copper)]">expiry-wise stock,</span>
+              and party Khata.
             </h1>
 
-            <p className="mt-4 sm:mt-5 text-base sm:text-lg text-slate-400 leading-relaxed max-w-xl">
-              From GST tax invoices and batch-level stock tracking to customer khata ledgers — run your distribution enterprise with complete operational clarity.
-            </p>
-
-            {/* Side-by-side action buttons matching reference mockup */}
-            <div className="mt-6 sm:mt-7 flex flex-wrap items-center gap-3 sm:gap-4">
-              <Link
-                to={AUTH_ACTIONS.register.href}
-                className="inline-flex items-center justify-center px-6 py-3.5 text-base font-medium text-white bg-blue-600 hover:bg-blue-500 rounded-xl shadow-sm transition-colors group"
-              >
-                <span>{AUTH_ACTIONS.register.label}</span>
-                <ArrowRight className="w-4 h-4 ml-2 group-hover:translate-x-0.5 transition-transform" />
-              </Link>
-
-              <a
-                href="#workflows"
-                className="inline-flex items-center justify-center px-6 py-3.5 text-base font-medium text-slate-200 hover:text-slate-50 bg-slate-900 hover:bg-slate-850 border border-slate-800 rounded-xl shadow-2xs transition-colors"
-              >
-                Explore Connected Workflow
-              </a>
-            </div>
-
-            {/* Reassurance notice */}
-            <p className="mt-6 sm:mt-7 pt-1.5 text-xs text-slate-400">
-              {!isError && trialDays && minStartingPrice ? (
-                <>
-                  {trialDays}-day full access trial • Tiered plans starting from ₹{minStartingPrice.toLocaleString('en-IN')}/month
-                </>
-              ) : (
-                'Flexible plans for growing distribution businesses'
-              )}
+            <p className="mt-5 text-base sm:text-lg xl:text-[1.22rem] text-[var(--be-text-secondary)] leading-relaxed max-w-2xl">
+              Print A4 or thermal bills in seconds, clear older stock before it expires, and keep every credit sale, UPI collection, and customer balance accurate to the rupee.
             </p>
           </div>
 
-          {/* Right Column: Hero Visual with Product Window & Floating Cards */}
-          <div className="lg:col-span-6 relative">
-            <ProductWindow
-              src="/landing/product/dashboard-v2.webp"
-              mobileSrc="/landing/product/dashboard-v2-mobile.webp"
-              mobileSmallSrc="/landing/product/dashboard-v2-sm.webp"
-              alt="Bharat Enterprise executive dashboard showing revenue, collections, receivables and inventory metrics"
-              variant="hero"
-              title="Executive Command Center"
-              status="Showcase data"
-              priority={true}
-              badges={[]}
-            />
+          {/* Right: Printed Archival Paper Bill Specimen (Real stationery surface, zero dashboard KPI boxes) */}
+          <div className="lg:col-span-6 xl:col-span-5 lg:col-start-7 xl:col-start-8 lg:row-start-1 lg:row-span-2 lg:self-center">
+            <div
+              onPointerMove={(e) => applyPointerRakingLight(e, !shouldAnimate || isMobile)}
+              onPointerLeave={resetPointerRakingLight}
+              className="be-paper-sheet be-fore-edge be-raking-stage rounded-[2px] p-5 sm:p-7 mr-2"
+            >
+              <div className="be-raking-spotlight" aria-hidden="true" />
 
-            {/* Floating Notification Cards Stacked on Right Edge with Proportional Micro-Scale */}
-            <div className="hidden xl:flex flex-col gap-2.5 absolute -right-3 xl:-right-4 2xl:-right-6 top-1/2 -translate-y-1/2 z-30 w-[204px] 2xl:w-[214px] select-none pointer-events-auto">
-              {/* Card 1: Monthly Revenue */}
-              <div className="group/card bg-slate-900/95 backdrop-blur-xl border border-slate-750/90 rounded-xl p-2.5 shadow-[0_12px_30px_rgba(0,0,0,0.5),0_0_0_1px_rgba(255,255,255,0.06)] hover:shadow-xl hover:border-blue-500/40 hover:-translate-y-0.5 transition-all duration-200">
-                <div className="flex items-center justify-between mb-1.5">
-                  <span className="text-[9px] font-semibold uppercase tracking-wider text-blue-400">
-                    Showcase metrics
-                  </span>
-                  <span className="inline-flex items-center px-1.5 py-0.2 rounded-full text-[8.5px] font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                    Sample
-                  </span>
-                </div>
-                <div className="flex items-start gap-2.5">
-                  <div className="w-7 h-7 rounded-lg bg-blue-500/15 border border-blue-500/30 flex items-center justify-center shrink-0 text-blue-400 mt-0.5">
-                    <BarChart3 className="w-3.5 h-3.5" />
+              {/* Stationery Header */}
+              <div className="flex flex-wrap items-start justify-between gap-3 pb-3.5 border-b-2 border-[var(--be-text-primary)]">
+                <div>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <span className="be-font-mono text-xs font-bold tracking-tight text-[var(--be-text-primary)]">
+                      TAX INVOICE · #INV-2026-0042
+                    </span>
+                    <span className="text-[var(--be-border-strong)]" aria-hidden="true">·</span>
+                    <span className="be-font-mono text-[11px] text-[var(--be-text-tertiary)]">
+                      Sample Record
+                    </span>
                   </div>
-                  <div className="min-w-0">
-                    <div className="text-[11px] font-semibold text-slate-200 truncate">
-                      Monthly Revenue
-                    </div>
-                    <div className="text-xs font-bold text-slate-100 tracking-tight leading-tight">
-                      ₹3,90,546 <span className="font-medium text-emerald-400 text-[10px]">(+93.4%)</span>
-                    </div>
-                    <div className="text-[9px] text-slate-400 mt-0.5">
-                      vs. last month
-                    </div>
-                  </div>
+                  <p className="text-xs text-[var(--be-text-secondary)] mt-1">
+                    Sharma Distributors · GSTIN 07AAACG8008H1Z8
+                  </p>
                 </div>
+
+                <span
+                  className="shrink-0 be-font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--be-copper)]"
+                  aria-label="CGST and SGST Billing"
+                >
+                  CGST + SGST
+                </span>
               </div>
 
-              {/* Card 2: Catalog */}
-              <div className="group/card bg-slate-900/95 backdrop-blur-xl border border-slate-750/90 rounded-xl p-2.5 shadow-[0_12px_30px_rgba(0,0,0,0.5),0_0_0_1px_rgba(255,255,255,0.06)] hover:shadow-xl hover:border-slate-650 hover:-translate-y-0.5 transition-all duration-200">
-                <div className="flex items-center justify-between mb-1.5">
-                  <span className="text-[9px] font-semibold uppercase tracking-wider text-slate-400">
-                    Showcase snapshot
-                  </span>
-                  <span className="inline-flex items-center px-1.5 py-0.2 rounded-full text-[8.5px] font-medium bg-blue-500/10 text-blue-400 border border-blue-500/20">
-                    Sample
-                  </span>
-                </div>
-                <div className="flex items-start gap-2.5">
-                  <div className="w-7 h-7 rounded-lg bg-slate-800 border border-slate-700 flex items-center justify-center shrink-0 text-slate-300 mt-0.5">
-                    <Package className="w-3.5 h-3.5" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-[11px] font-semibold text-slate-200 truncate">
-                      Active Catalog
-                    </div>
-                    <div className="text-[11px] font-bold text-slate-100 truncate leading-tight">
-                      {telemetry.productsCount} SKUs • {telemetry.batchesCount} Batches
-                    </div>
-                    <div className="text-[9px] text-slate-400 mt-0.5">
-                      Inventory overview
-                    </div>
-                  </div>
-                </div>
+              {/* Clean Underlined Index Tabs (Zero button pill clutter) */}
+              <div
+                role="tablist"
+                aria-label="Inspect sample bill, batches, and Khata"
+                className="flex flex-wrap items-center gap-5 border-b border-[var(--be-border)]"
+              >
+                {FOLIO_TABS.map((tab, idx) => {
+                  const selected = activeTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      ref={(el) => {
+                        tabRefs.current[idx] = el;
+                      }}
+                      type="button"
+                      role="tab"
+                      id={`hero-tab-${tab.id}`}
+                      aria-selected={selected}
+                      aria-controls={`hero-panel-${tab.id}`}
+                      tabIndex={selected ? 0 : -1}
+                      onClick={() => selectTab(tab.id)}
+                      onKeyDown={(e) => handleTabKeyDown(e, idx)}
+                      className={`be-focus-ring relative min-h-[44px] py-2.5 text-xs tracking-wide transition-colors duration-150 ${
+                        selected
+                          ? 'font-bold text-[var(--be-copper)]'
+                          : 'font-medium text-[var(--be-text-secondary)] hover:text-[var(--be-text-primary)]'
+                      }`}
+                    >
+                      {tab.label}
+                      {selected && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute inset-x-0 -bottom-[1px] h-[2px] bg-[var(--be-copper)]"
+                        />
+                      )}
+                    </button>
+                  );
+                })}
               </div>
+
+              {/* Tab Panel Content */}
+              <div
+                ref={specimenBodyRef}
+                role="tabpanel"
+                id={`hero-panel-${activeTab}`}
+                aria-labelledby={`hero-tab-${activeTab}`}
+                className="pt-4 min-h-[196px] sm:min-h-[214px]"
+              >
+                {activeTab === 'invoice' && (
+                  <div className="space-y-4">
+                    {/* Line Item Row */}
+                    <div data-specimen-row className="overflow-x-auto border-b border-[var(--be-border)] pb-3">
+                      <table className="w-full min-w-[380px] text-left border-collapse text-xs">
+                        <thead>
+                          <tr className="border-b border-[var(--be-border)] be-font-mono text-[10px] uppercase text-[var(--be-text-tertiary)]">
+                            <th className="pb-1.5 pr-2 font-medium">Item / Batch</th>
+                            <th className="pb-1.5 px-2 font-medium text-right">Qty</th>
+                            <th className="pb-1.5 px-2 font-medium text-right">Ex-Tax</th>
+                            <th className="pb-1.5 pl-2 font-medium text-right">Line Total</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr>
+                            <td className="pt-2.5 pr-2">
+                              <div className="font-semibold text-[var(--be-text-primary)] leading-snug">
+                                {HERO_LINE_ITEM.name}
+                              </div>
+                              <div className="be-font-mono text-[11px] text-[var(--be-text-secondary)] mt-0.5">
+                                HSN {HERO_LINE_ITEM.hsnCode} · Batch {HERO_LINE_ITEM.batchNo} · MRP {formatINR(HERO_LINE_ITEM.mrp)}
+                              </div>
+                            </td>
+                            <td className="pt-2.5 px-2 be-font-mono text-right text-[var(--be-text-primary)] align-top whitespace-nowrap">
+                              {HERO_LINE_ITEM.quantity}
+                            </td>
+                            <td className="pt-2.5 px-2 be-font-mono text-right text-[var(--be-text-primary)] align-top whitespace-nowrap">
+                              {formatINR(HERO_LINE_ITEM.exTaxRate)}
+                            </td>
+                            <td className="pt-2.5 pl-2 be-font-mono text-right font-semibold text-[var(--be-text-primary)] align-top whitespace-nowrap">
+                              {formatINR(HERO_LINE_ITEM.totalAmount)}
+                            </td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {/* Ruled Ledger Summary (Zero nested KPI boxes) */}
+                    <div
+                      data-specimen-row
+                      className="grid grid-cols-3 divide-x divide-[var(--be-border)] be-font-mono text-xs border-b border-[var(--be-border)] pb-3"
+                    >
+                      <div className="pr-3">
+                        <div className="text-[10px] uppercase text-[var(--be-text-tertiary)]">Taxable</div>
+                        <div className="font-semibold text-[var(--be-text-primary)] mt-0.5">
+                          {formatINR(HERO_TOTALS.totalTaxable)}
+                        </div>
+                      </div>
+                      <div className="px-3">
+                        <div className="text-[10px] uppercase text-[var(--be-text-tertiary)]">CGST 6%</div>
+                        <div className="font-semibold text-[var(--be-steel)] mt-0.5">
+                          {formatINR(HERO_TOTALS.totalCGST)}
+                        </div>
+                      </div>
+                      <div className="pl-3">
+                        <div className="text-[10px] uppercase text-[var(--be-text-tertiary)]">SGST 6%</div>
+                        <div className="font-semibold text-[var(--be-steel)] mt-0.5">
+                          {formatINR(HERO_TOTALS.totalSGST)}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div
+                      data-specimen-row
+                      className="flex flex-wrap items-baseline justify-between gap-2 pt-0.5"
+                    >
+                      <span className="text-xs text-[var(--be-text-secondary)] italic">
+                        {HERO_SUMMARY.amountInWords}
+                      </span>
+                      <span className="be-font-mono text-sm sm:text-base font-bold text-[var(--be-copper)] whitespace-nowrap">
+                        NET {formatINR(HERO_SUMMARY.finalTotal)}
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                {activeTab === 'batch' && (
+                  <div className="space-y-3">
+                    <div data-specimen-row className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--be-text-secondary)]">
+                      <span>Earliest-expiry stock picked first automatically</span>
+                      <span className="be-font-mono text-[11px] font-semibold text-[var(--be-steel)]">
+                        Auto Expiry Order
+                      </span>
+                    </div>
+
+                    <div data-specimen-row className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse be-font-mono text-xs">
+                        <thead>
+                          <tr className="border-b border-[var(--be-border-strong)] text-[10px] uppercase text-[var(--be-text-tertiary)]">
+                            <th className="py-1.5 pr-2 font-medium">Batch</th>
+                            <th className="py-1.5 px-2 font-medium">Expiry</th>
+                            <th className="py-1.5 px-2 font-medium text-right">MRP</th>
+                            <th className="py-1.5 pl-2 font-medium text-right">Sold Qty</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[var(--be-border)]">
+                          <tr>
+                            <td className="py-2 pr-2 font-semibold text-[var(--be-text-primary)]">B24-0918</td>
+                            <td className="py-2 px-2 text-[var(--be-copper)] font-semibold">09/26</td>
+                            <td className="py-2 px-2 text-right">₹110.00</td>
+                            <td className="py-2 pl-2 text-right font-semibold">40 sold</td>
+                          </tr>
+                          <tr>
+                            <td className="py-2 pr-2 font-semibold text-[var(--be-text-primary)]">B25-0114</td>
+                            <td className="py-2 px-2 text-[var(--be-text-secondary)]">01/27</td>
+                            <td className="py-2 px-2 text-right">₹124.00</td>
+                            <td className="py-2 pl-2 text-right font-semibold">10 sold</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+
+                    <p data-specimen-row className="text-xs text-[var(--be-text-secondary)] pt-1">
+                      Batches with different MRPs or rates print as separate invoice lines so prices never mix up.
+                    </p>
+                  </div>
+                )}
+
+                {activeTab === 'khata' && (
+                  <div className="space-y-3">
+                    <div data-specimen-row className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse be-font-mono text-xs">
+                        <thead>
+                          <tr className="border-b border-[var(--be-border-strong)] text-[10px] uppercase text-[var(--be-text-tertiary)]">
+                            <th className="py-1.5 pr-2 font-medium">Entry</th>
+                            <th className="py-1.5 px-2 font-medium text-right">Billed</th>
+                            <th className="py-1.5 px-2 font-medium text-right">Paid</th>
+                            <th className="py-1.5 pl-2 font-medium text-right">Balance Due</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[var(--be-border)]">
+                          <tr>
+                            <td className="py-2 pr-2 font-medium text-[var(--be-text-primary)]">INV-0039</td>
+                            <td className="py-2 px-2 text-right">₹18,240.00</td>
+                            <td className="py-2 px-2 text-right text-[var(--be-text-tertiary)]">-</td>
+                            <td className="py-2 pl-2 text-right font-semibold">₹18,240.00 Dr</td>
+                          </tr>
+                          <tr>
+                            <td className="py-2 pr-2 font-medium text-[var(--be-text-primary)]">UPI-8824</td>
+                            <td className="py-2 px-2 text-right text-[var(--be-text-tertiary)]">-</td>
+                            <td className="py-2 px-2 text-right text-[var(--be-steel)]">₹4,371.50</td>
+                            <td className="py-2 pl-2 text-right font-semibold">₹13,868.50 Dr</td>
+                          </tr>
+                          <tr>
+                            <td className="py-2 pr-2 font-medium text-[var(--be-text-primary)]">INV-0042</td>
+                            <td className="py-2 px-2 text-right">₹952.00</td>
+                            <td className="py-2 px-2 text-right text-[var(--be-text-tertiary)]">-</td>
+                            <td className="py-2 pl-2 text-right font-bold text-[var(--be-copper)]">₹14,820.50 Dr</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+
+                    <p data-specimen-row className="text-xs text-[var(--be-text-secondary)] pt-1">
+                      Every credit invoice, UPI receipt, and return note updates the customer balance in date order.
+                    </p>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Left Bottom: Primary Actions & Business Assurance */}
+          <div className="lg:col-span-6 xl:col-span-7 lg:col-start-1 lg:row-start-2 lg:self-start space-y-5">
+            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-3.5">
+              <Link
+                to={AUTH_ACTIONS.register.href}
+                className="be-focus-ring be-btn-copper min-h-[48px] px-5 sm:px-7 py-3 rounded-sm text-sm sm:text-base font-semibold inline-flex items-center justify-center text-center"
+              >
+                {`Start ${trialDays}-Day Free Trial`}
+              </Link>
+              <a
+                href="#workflows"
+                className="be-focus-ring be-btn-paper min-h-[48px] px-5 sm:px-7 py-3 rounded-sm text-sm sm:text-base font-semibold inline-flex items-center justify-center text-center"
+              >
+                See How It Works
+              </a>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-3.5 border-t border-[var(--be-border)] be-font-mono text-xs sm:text-[13px] text-[var(--be-text-secondary)]">
+              <span>
+                {!isError && trialDays && minStartingPrice
+                  ? `${trialDays}-day free trial · Plans from ₹${minStartingPrice.toLocaleString('en-IN')}/mo`
+                  : `${trialDays}-day free trial included`}
+              </span>
+              <span className="text-[var(--be-border-strong)]" aria-hidden="true">·</span>
+              <span>A4, A5 & Thermal POS</span>
+              <span className="text-[var(--be-border-strong)]" aria-hidden="true">·</span>
+              <span>CA-Ready GST Exports</span>
             </div>
           </div>
         </div>

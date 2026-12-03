@@ -1,0 +1,265 @@
+{
+  "title": "Choose Bharat Enterprise's Visual World",
+  "question": "Select the visual world to govern the full rebuild of / and /landing (seed 914d2fce). Image comps unavailable (server 503), so each option shows its full-surface structural schematic and material system.",
+  "options": [
+    {
+      "id": "assigned",
+      "label": "Intaglio Fiscal Folio",
+      "lineage": "Indian statutory Form 20B/21B certificates and security-printed commercial ledgers",
+      "thesis": "Bharat Enterprise framed as an engraved regulatory ledger where every tax invoice, batch lot, and Khata balance carries permanent authority.",
+      "palette": [
+        "#F3F1EB",
+        "#202326",
+        "#9B451D",
+        "#1E4E79"
+      ],
+      "materials": [
+        "laid cotton rag stock",
+        "matte carbon graphite",
+        "intaglio line engraving",
+        "oxidized copper seal"
+      ],
+      "viewport": "Bottom-left asymmetric display headline anchored below wide raking-lit cotton space, overlapped off-grid right by a tactile CGST+SGST invoice folio and Form 20B/21B copper seal.",
+      "risk": "Can feel archival or rigid if compressed type scales and raking light lose precision on compact mobile screens.",
+      "raised": [
+        {
+          "from": "challenger-darkroom",
+          "raise": "Workflow stages enforce chronological station locking (Purchase -> Invoice -> Batch Deduct -> Khata -> Receipt)."
+        },
+        {
+          "from": "challenger-ascii",
+          "raise": "GST breakdowns, HSN codes, and Khata running balances align onto one unified coordinate grid."
+        },
+        {
+          "from": "challenger-pulp",
+          "raise": "Strong diagonal spatial tension and lit circular station pins replace horizontal stacked sections."
+        },
+        {
+          "from": "challenger-punk",
+          "raise": "Interactive batch/GST controls imprint visible tactile state deltas across overlaid rag sheets."
+        },
+        {
+          "from": "challenger-alien",
+          "raise": "Zero-re-render pointer raking light illuminates paper grain and contact shadows along tactile plates."
+        }
+      ],
+      "wireframe": {
+        "cols": 12,
+        "rows": 10,
+        "regions": [
+          { "label": "Single-line editorial rail", "x": 0, "y": 0, "w": 12, "h": 1 },
+          { "label": "Raking-lit negative cotton field", "x": 0, "y": 1, "w": 7, "h": 4 },
+          { "label": "Off-grid engraved invoice + FIFO specimen", "x": 7, "y": 2, "w": 5, "h": 7, "accent": true },
+          { "label": "Bottom-left thesis headline + CTA", "x": 0, "y": 5, "w": 6, "h": 5 }
+        ]
+      }
+    },
+    {
+      "id": "model-pick",
+      "label": "The Machined Register",
+      "kicker": "IMPECCABLE'S PICK",
+      "lineage": "Precision anodized accounting hardware paired with uncoated mineral cotton tax slips",
+      "thesis": "Industrial carbon basalt hardware meeting uncoated cotton slips so wholesale accounting feels precision-machined.",
+      "palette": [
+        "#0D1013",
+        "#EFF1F3",
+        "#DD5C2F"
+      ],
+      "materials": [
+        "carbon basalt",
+        "mineral cotton stock",
+        "brushed aluminum",
+        "vermilion registration seal"
+      ],
+      "viewport": "Monumental stretched upper headline intersected off-center right by a 3D directional-lit basalt invoice register with crisp grounded contact shadow.",
+      "risk": "Stark minimalist industrial hardware restraint can feel austere for traditional family-run distributors.",
+      "wireframe": {
+        "cols": 12,
+        "rows": 10,
+        "regions": [
+          { "label": "Hairline nav rail", "x": 0, "y": 0, "w": 12, "h": 1 },
+          { "label": "Edge-to-edge compressed headline", "x": 0, "y": 1, "w": 9, "h": 4 },
+          { "label": "3D lit basalt folio instrument", "x": 6, "y": 3, "w": 6, "h": 6, "accent": true },
+          { "label": "Pinned tabular specs + Seal CTA", "x": 0, "y": 6, "w": 5, "h": 3 }
+        ]
+      }
+    },
+    {
+      "id": "challenger-sewing",
+      "label": "Pattern Cutting Table",
+      "verdict": "competitive",
+      "lineage": "Folded dressmaker pattern envelopes, size-graded cut lines, and notched piece indexes",
+      "thesis": "Nested format templates turn A4 2x half-sheet cuts (148.5mm), 80mm, and 58mm receipts plus batch keys into grain-locked pattern plans.",
+      "palette": [
+        "#E6D3B3",
+        "#1A1917",
+        "#C63D2F",
+        "#6B8E9B"
+      ],
+      "materials": [
+        "manila drafting tissue",
+        "dashed size-grading ink",
+        "solid cut marks",
+        "steel pins"
+      ],
+      "viewport": "Center-top thesis above nested A4/A5 half-cut (148.5mm), 80mm, and 58mm drafting templates pinned to live batch split rules.",
+      "case": "Fuses cleanly on print-format geometry and batch grouping keys; narrowly trails on native wholesale pharmacy/FMCG identity.",
+      "risk": "Tailoring visual cues can confuse wholesale distributors unless invoice specimens anchor every fold immediately.",
+      "wireframe": {
+        "cols": 12,
+        "rows": 10,
+        "regions": [
+          { "label": "Drafting header bar", "x": 0, "y": 0, "w": 12, "h": 1 },
+          { "label": "Top-left concise thesis + action", "x": 0, "y": 1, "w": 12, "h": 2 },
+          { "label": "Nested A4 / 148.5mm / 80mm / 58mm templates", "x": 1, "y": 3, "w": 10, "h": 7, "accent": true }
+        ]
+      },
+      "hero": "https://impeccable.style/worlds/cards/fashion-folded-worlds-sewing-pattern-envelope-hero.webp",
+      "board": "https://impeccable.style/worlds/cards/fashion-folded-worlds-sewing-pattern-envelope.webp"
+    },
+    {
+      "id": "challenger-darkroom",
+      "label": "Safelight Enlarger Bay",
+      "verdict": "declined",
+      "lineage": "Analog photographic printing darkrooms with timed chemical development trays",
+      "palette": [
+        "#2A1308",
+        "#C8641E",
+        "#D8D4CC"
+      ],
+      "materials": [
+        "amber safelight wash",
+        "enamel tray rim",
+        "wet silver grain"
+      ],
+      "viewport": "Timed exposure stations transforming raw invoice data through develop-and-fix trays under amber light.",
+      "case": "Timed chemical staging clarifies irreversible actions, yet darkroom wet chemistry fails distributor identification.",
+      "kept": "Chronological multi-station staging with preview-before-commit checks.",
+      "risk": "Extreme amber wash harms daytime legibility for field counters and GST compliance tables.",
+      "hero": "https://impeccable.style/worlds/cards/signals-instruments-darkroom-safelight-bay-hero.webp",
+      "board": "https://impeccable.style/worlds/cards/signals-instruments-darkroom-safelight-bay.webp"
+    },
+    {
+      "id": "challenger-ascii",
+      "label": "Live Glyph Terminal",
+      "verdict": "declined",
+      "lineage": "Real-time monospace ASCII canvas rendering where character density equals light",
+      "palette": [
+        "#0A0D0A",
+        "#D99B26"
+      ],
+      "materials": [
+        "phosphor character matrix",
+        "CRT aperture mask"
+      ],
+      "viewport": "Full-screen amber character grid morphing between tabular GST totals and batch quantities.",
+      "case": "Monospace discipline enforces ledger column rigor, but glyph shading destroys readable invoice decimals and buyer confidence.",
+      "kept": "Single-grid alignment locking HSN, batch, qty, tax, and Khata rupees vertically.",
+      "risk": "Reads as a novelty hacker experiment rather than reliable statutory GST accounting.",
+      "hero": "https://impeccable.style/worlds/cards/medium-native-ascii-live-scene-render-hero.webp",
+      "board": "https://impeccable.style/worlds/cards/medium-native-ascii-live-scene-render.webp"
+    },
+    {
+      "id": "challenger-pulp",
+      "label": "Pulp Flight Plate",
+      "verdict": "declined",
+      "lineage": "Mid-century airbrushed sci-fi magazine plates on aged newsprint stock",
+      "palette": [
+        "#C43E29",
+        "#1D3557",
+        "#EAE0C8"
+      ],
+      "materials": [
+        "yellowed pulp paper",
+        "airbrush halftone",
+        "porthole gauges"
+      ],
+      "viewport": "Diagonal flight path carrying product steps across lit circular porthole checkpoints.",
+      "case": "Diagonal rhythm breaks card-grid fatigue effectively, while retro rocket imagery fights commercial B2B software credibility.",
+      "kept": "Bold diagonal movement and high-clarity circular lit active-state indicators.",
+      "risk": "Fictional sci-fi aesthetic undermines trust in tax & credit-ledger accuracy.",
+      "hero": "https://impeccable.style/worlds/cards/pop-culture-shelf-pulp-rocketship-plate-hero.webp",
+      "board": "https://impeccable.style/worlds/cards/pop-culture-shelf-pulp-rocketship-plate.webp"
+    },
+    {
+      "id": "challenger-punk",
+      "label": "Xerox Paste-Up Spread",
+      "verdict": "declined",
+      "lineage": "Photocopied indie gig flyers with pasted newspaper columns and halftone grain",
+      "palette": [
+        "#F5F5F4",
+        "#18181B",
+        "#E11D48"
+      ],
+      "materials": [
+        "xerox toner streaks",
+        "torn newsprint edges",
+        "biro ink rules"
+      ],
+      "viewport": "Overlapping crooked photocopied invoice scraps stapled across raw paper.",
+      "case": "Physical paper stacking resonates tactilely, yet distorted xerox typography ruins ledger clarity for accountants.",
+      "kept": "Unmistakable layered physical paper interactions reacting directly to state mutations.",
+      "risk": "Distressed crooked layout signals disorder instead of atomic financial reconciliation.",
+      "hero": "https://impeccable.style/worlds/cards/design-canon-punk-pasteup-table-hero.webp",
+      "board": "https://impeccable.style/worlds/cards/design-canon-punk-pasteup-table.webp"
+    },
+    {
+      "id": "challenger-alien",
+      "label": "Bioluminescent Understory",
+      "verdict": "declined",
+      "lineage": "Nightfall surreal forest canopy illuminated by glowing root filaments",
+      "palette": [
+        "#0A0C0E",
+        "#22D3EE",
+        "#A78BFA"
+      ],
+      "materials": [
+        "dark organic loam",
+        "proximity light fields",
+        "luminous filaments"
+      ],
+      "viewport": "Organic branching filaments awakening softly toward cursor proximity across a near-black field.",
+      "case": "Proximity light-response technique is compelling technically, yet alien neon biology clashes completely with Indian wholesale trade.",
+      "kept": "Restrained cursor-coupled raking surface light without idle glowing bloat.",
+      "risk": "Purple/cyan glow looks identical to generic AI-SaaS templates the redesign rejects.",
+      "hero": "https://impeccable.style/worlds/cards/dream-surreal-impossible-worlds-luminescent-alien-understory-hero.webp",
+      "board": "https://impeccable.style/worlds/cards/dream-surreal-impossible-worlds-luminescent-alien-understory.webp"
+    }
+  ],
+  "reroll": {
+    "registers": [
+      "safer",
+      "bolder"
+    ]
+  },
+  "buildPath": {
+    "value": "code",
+    "toggle": false
+  },
+  "canon": true,
+  "canonCard": {
+    "label": "Clean Distributor Standard",
+    "thesis": "Conventional modern Indian B2B SaaS hierarchy executed with clean contrast and restrained cards.",
+    "palette": [
+      "#FFFFFF",
+      "#0F172A",
+      "#2563EB"
+    ],
+    "materials": [
+      "crisp white paper UI",
+      "clean vector diagrams"
+    ],
+    "viewport": "Balanced centered headline above a clear interactive product canvas and concise feature list.",
+    "risk": "Feels familiar and safe, trading memorability for instant convention.",
+    "wireframe": {
+      "cols": 12,
+      "rows": 10,
+      "regions": [
+        { "label": "Standard SaaS nav", "x": 0, "y": 0, "w": 12, "h": 1 },
+        { "label": "Centered H1 + CTA pair", "x": 2, "y": 1, "w": 8, "h": 3 },
+        { "label": "Wide interactive invoice preview", "x": 1, "y": 4, "w": 10, "h": 6, "accent": true }
+      ]
+    }
+  },
+  "steer": true
+}
