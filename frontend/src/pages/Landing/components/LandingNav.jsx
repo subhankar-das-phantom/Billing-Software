@@ -1,18 +1,15 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Menu,
   X,
-  ArrowRight,
   Sun,
   Moon,
   ChevronRight,
-  Sparkles,
-  Layers,
+  GitMerge,
   Receipt,
   Boxes,
   BookOpen,
-  GitMerge,
   BarChart3,
   CreditCard,
   HelpCircle,
@@ -21,59 +18,138 @@ import { useTheme } from '../../../contexts/ThemeContext';
 import { useAuth } from '../../../contexts/AuthContext';
 import { NAV_LINKS, AUTH_ACTIONS } from '../data/navigation';
 import { useTrialDaysQuery } from '../../../features/saas/queries/useSubscriptionPlansQuery';
+import BharatBrandMark from './BharatBrandMark';
 
-// Icon map for mobile drawer links
 const NAV_ICONS = {
-  '#product': Layers,
-  '#billing': Receipt,
-  '#inventory': Boxes,
-  '#ledger': BookOpen,
-  '#workflows': GitMerge,
-  '#analytics': BarChart3,
-  '#pricing': CreditCard,
-  '#faq': HelpCircle,
+  workflows: GitMerge,
+  billing: Receipt,
+  inventory: Boxes,
+  ledger: BookOpen,
+  analytics: BarChart3,
+  pricing: CreditCard,
+  faq: HelpCircle,
 };
 
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 export default function LandingNav() {
-  const [isScrolled, setIsScrolled] = useState(false);
+  const [scrollState, setScrollState] = useState({ scrolled: false, progress: 0 });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const { isDark, toggleTheme } = useTheme();
   const { user, admin, isAuthRestored } = useAuth();
   const isAuthenticated = Boolean(user || admin);
   const trialDays = useTrialDaysQuery();
 
-  // Handle scroll state for header elevation
+  const menuButtonRef = useRef(null);
+  const drawerRef = useRef(null);
+  const drawerCloseRef = useRef(null);
+  const wasOpenRef = useRef(false);
+  const suppressFocusRestoreRef = useRef(false);
+
+  // Passive header morph + thin copper reading progress rail along bottom rule
   useEffect(() => {
-    const handleScroll = () => {
-      setIsScrolled(window.scrollY > 20);
+    let raf = 0;
+    const update = () => {
+      raf = 0;
+      const y = window.scrollY || 0;
+      const docHeight = Math.max(
+        1,
+        document.documentElement.scrollHeight - window.innerHeight
+      );
+      setScrollState({
+        scrolled: y > 14,
+        progress: Math.min(1, Math.max(0, y / docHeight)),
+      });
     };
-    window.addEventListener('scroll', handleScroll, { passive: true });
-    return () => window.removeEventListener('scroll', handleScroll);
+
+    const onScroll = () => {
+      if (!raf) raf = requestAnimationFrame(update);
+    };
+
+    update();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+      window.removeEventListener('scroll', onScroll);
+    };
   }, []);
 
-  // Lock body scroll when mobile menu is open
+  // Scroll lock + deterministic initial focus inside mobile drawer + close focus restore
   useEffect(() => {
     if (mobileMenuOpen) {
-      const originalStyle = window.getComputedStyle(document.body).overflow;
+      wasOpenRef.current = true;
+      suppressFocusRestoreRef.current = false;
+      const prevOverflow = document.body.style.overflow;
       document.body.style.overflow = 'hidden';
+
+      const rafId = requestAnimationFrame(() => {
+        if (drawerCloseRef.current) {
+          drawerCloseRef.current.focus();
+          return;
+        }
+        const firstFocusable = drawerRef.current?.querySelector(FOCUSABLE_SELECTOR);
+        if (firstFocusable instanceof HTMLElement) {
+          firstFocusable.focus();
+        }
+      });
+
       return () => {
-        document.body.style.overflow = originalStyle;
+        cancelAnimationFrame(rafId);
+        document.body.style.overflow = prevOverflow;
       };
-    } else {
-      document.body.style.overflow = '';
     }
+
+    document.body.style.overflow = '';
+    if (wasOpenRef.current) {
+      wasOpenRef.current = false;
+      if (
+        !suppressFocusRestoreRef.current &&
+        menuButtonRef.current &&
+        menuButtonRef.current.offsetParent !== null
+      ) {
+        menuButtonRef.current.focus();
+      }
+      suppressFocusRestoreRef.current = false;
+    }
+    return undefined;
   }, [mobileMenuOpen]);
 
-  // Close mobile menu on Escape key press or window resize >= 1024px (lg)
+  // Modal focus trap + Escape close + desktop resize dismiss
   useEffect(() => {
+    if (!mobileMenuOpen) return undefined;
+
     const handleKeyDown = (e) => {
-      if (e.key === 'Escape' && mobileMenuOpen) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        suppressFocusRestoreRef.current = false;
         setMobileMenuOpen(false);
+        return;
+      }
+
+      if (e.key === 'Tab' && drawerRef.current) {
+        const focusables = Array.from(
+          drawerRef.current.querySelectorAll(FOCUSABLE_SELECTOR)
+        ).filter((el) => el instanceof HTMLElement && el.offsetParent !== null);
+
+        if (!focusables.length) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement;
+
+        if (e.shiftKey && (active === first || !drawerRef.current.contains(active))) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && (active === last || !drawerRef.current.contains(active))) {
+          e.preventDefault();
+          first.focus();
+        }
       }
     };
 
     const handleResize = () => {
-      if (window.innerWidth >= 1024 && mobileMenuOpen) {
+      if (window.innerWidth >= 1024) {
+        suppressFocusRestoreRef.current = true;
         setMobileMenuOpen(false);
       }
     };
@@ -86,226 +162,253 @@ export default function LandingNav() {
     };
   }, [mobileMenuOpen]);
 
-  // Smooth scroll handler for anchor links that safely unlocks body overflow first
-  const handleNavClick = useCallback((e, href) => {
+  const closeDrawerWithoutRestore = useCallback(() => {
+    suppressFocusRestoreRef.current = true;
     setMobileMenuOpen(false);
-    if (href.startsWith('#')) {
-      e.preventDefault();
-      const targetId = href.substring(1);
-
-      // Restore body scroll immediately
-      document.body.style.overflow = '';
-
-      requestAnimationFrame(() => {
-        const targetEl = document.getElementById(targetId);
-        if (targetEl) {
-          const navHeight = window.innerWidth >= 640 ? 80 : 64;
-          const targetTop =
-            targetEl.getBoundingClientRect().top + window.pageYOffset - navHeight;
-          window.scrollTo({
-            top: targetTop,
-            behavior: 'smooth',
-          });
-          window.history.pushState(null, '', href);
-        }
-      });
-    }
   }, []);
+
+  const handleAnchorOrRouteClick = useCallback(
+    (e, link) => {
+      if (mobileMenuOpen) {
+        closeDrawerWithoutRestore();
+      }
+
+      if (link.href.startsWith('#')) {
+        e.preventDefault();
+        const targetId = link.href.slice(1);
+        document.body.style.overflow = '';
+
+        requestAnimationFrame(() => {
+          const targetEl = document.getElementById(targetId);
+          if (targetEl) {
+            const navHeight = window.innerWidth >= 640 ? 64 : 56;
+            const targetTop =
+              targetEl.getBoundingClientRect().top + window.pageYOffset - navHeight;
+            const prefersReduced =
+              window.matchMedia &&
+              window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            window.scrollTo({
+              top: Math.max(0, targetTop),
+              behavior: prefersReduced ? 'auto' : 'smooth',
+            });
+            window.history.pushState(null, '', link.href);
+          }
+        });
+      }
+    },
+    [mobileMenuOpen, closeDrawerWithoutRestore]
+  );
 
   return (
     <header
-      className={`fixed top-0 left-0 right-0 z-50 transition-all duration-200 ${
-        mobileMenuOpen
-          ? 'bg-slate-900 border-b border-slate-800 shadow-xs'
-          : isScrolled
-          ? 'bg-slate-900/95 backdrop-blur-md border-b border-slate-800/80 shadow-xs'
-          : 'bg-slate-900/70 backdrop-blur-md border-b border-slate-800/40'
+      className={`fixed top-0 left-0 right-0 z-50 border-b border-[var(--be-border)] bg-[var(--be-bg)] transition-[background-color,box-shadow] duration-150 ${
+        scrollState.scrolled && !mobileMenuOpen ? 'shadow-[var(--be-shadow-hairline)]' : ''
       }`}
     >
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-16 sm:h-20">
-          {/* Brand Logo & Tagline */}
+      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
+        <div
+          className={`flex items-center justify-between gap-2 transition-[height] duration-150 ${
+            scrollState.scrolled ? 'h-14 sm:h-16' : 'h-16 sm:h-[72px]'
+          }`}
+        >
           <Link
             to="/"
-            onClick={() => setMobileMenuOpen(false)}
-            className="flex items-center space-x-3 group focus:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg"
+            onClick={closeDrawerWithoutRestore}
+            className="be-focus-ring shrink-0 py-1 rounded-sm"
+            aria-label="Bharat Enterprise Home"
           >
-            <div className="w-10 h-10 rounded-lg bg-blue-600 flex items-center justify-center text-white font-bold text-lg shadow-md shadow-blue-600/30 group-hover:bg-blue-500 transition-colors shrink-0">
-              B
-            </div>
-            <div className="flex flex-col">
-              <span className="text-base font-bold tracking-tight text-slate-50 group-hover:text-blue-500 transition-colors">
-                Bharat
-              </span>
-              <span className="text-[10px] font-semibold tracking-widest text-slate-400 uppercase -mt-1">
-                Enterprise
-              </span>
-            </div>
+            <BharatBrandMark size="sm" />
           </Link>
 
-          {/* Desktop Navigation Links (Visible on lg+) */}
-          <nav className="hidden lg:flex items-center space-x-1" aria-label="Main Navigation">
-            {NAV_LINKS.map((link) => (
-              <a
-                key={link.href}
-                href={link.href}
-                onClick={(e) => handleNavClick(e, link.href)}
-                className="px-3.5 py-2 text-sm font-medium text-slate-400 hover:text-slate-50 hover:bg-slate-800/60 rounded-lg transition-colors"
-              >
-                {link.label}
-              </a>
-            ))}
+          <nav className="hidden lg:flex items-center gap-0.5 xl:gap-1" aria-label="Primary Navigation">
+            {NAV_LINKS.map((link) => {
+              const classes =
+                'be-focus-ring whitespace-nowrap shrink-0 px-2.5 xl:px-3 py-2 rounded-sm text-[13px] xl:text-sm font-medium text-[var(--be-text-secondary)] hover:text-[var(--be-text-primary)] hover:bg-[var(--be-surface-muted)] transition-colors duration-150';
+
+              if (link.type === 'route') {
+                return (
+                  <Link key={link.href} to={link.href} onClick={closeDrawerWithoutRestore} className={classes}>
+                    {link.label}
+                  </Link>
+                );
+              }
+
+              return (
+                <a
+                  key={link.href}
+                  href={link.href}
+                  onClick={(e) => handleAnchorOrRouteClick(e, link)}
+                  className={classes}
+                >
+                  {link.label}
+                </a>
+              );
+            })}
           </nav>
 
-          {/* Desktop Actions & Theme Toggle (Visible on lg+) */}
-          <div className="hidden lg:flex items-center space-x-3">
-            {/* Theme Toggle Button */}
+          <div className="hidden lg:flex items-center gap-2 xl:gap-3 shrink-0">
             <button
               type="button"
               onClick={toggleTheme}
-              className="p-2 text-slate-400 hover:text-slate-100 hover:bg-slate-850 rounded-lg transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-500"
-              title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-              aria-label={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              className="be-focus-ring be-btn-paper inline-flex items-center justify-center w-10 h-10 rounded-sm"
+              title={isDark ? 'Switch to Light Paper Mode' : 'Switch to Dark Graphite Mode'}
+              aria-label={isDark ? 'Switch to Light Paper Mode' : 'Switch to Dark Graphite Mode'}
             >
               {isDark ? (
-                <Sun className="w-5 h-5 text-amber-400 transition-transform duration-200 hover:rotate-45 pointer-events-none" />
+                <Sun className="w-4 h-4 text-[var(--be-copper)] pointer-events-none" />
               ) : (
-                <Moon className="w-5 h-5 text-slate-400 hover:text-slate-200 transition-transform duration-200 hover:-rotate-12 pointer-events-none" />
+                <Moon className="w-4 h-4 text-[var(--be-text-primary)] pointer-events-none" />
               )}
             </button>
 
             {isAuthRestored && isAuthenticated ? (
               <Link
                 to="/dashboard"
-                className="inline-flex items-center space-x-2 px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-500 rounded-lg shadow-xs hover:shadow-blue-600/25 transition-all duration-150"
+                className="be-focus-ring be-btn-copper inline-flex items-center justify-center px-4 py-2 rounded-sm text-sm font-semibold whitespace-nowrap"
               >
-                <span>Go to Dashboard</span>
-                <ArrowRight className="w-4 h-4" />
+                Open Workspace
               </Link>
             ) : (
               <>
                 <Link
                   to={AUTH_ACTIONS.login.href}
-                  className="px-4 py-2 text-sm font-medium text-slate-300 hover:text-slate-50 hover:bg-slate-850 rounded-lg transition-colors"
+                  className="be-focus-ring whitespace-nowrap px-3.5 py-2 rounded-sm text-sm font-medium text-[var(--be-text-primary)] hover:bg-[var(--be-surface-muted)] transition-colors duration-150"
                 >
                   {AUTH_ACTIONS.login.label}
                 </Link>
                 <Link
                   to={AUTH_ACTIONS.register.href}
-                  className="inline-flex items-center space-x-2 px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-500 rounded-lg shadow-xs hover:shadow-blue-600/25 transition-all duration-150"
+                  className="be-focus-ring be-btn-copper inline-flex items-center justify-center px-4 py-2 rounded-sm text-sm font-semibold whitespace-nowrap"
                 >
-                  <span>{AUTH_ACTIONS.register.label}</span>
-                  <ArrowRight className="w-4 h-4" />
+                  {AUTH_ACTIONS.register.label}
                 </Link>
               </>
             )}
           </div>
 
-          {/* Mobile & Tablet Controls (Visible below lg) */}
-          <div className="flex lg:hidden items-center space-x-2">
-            {/* Theme Toggle */}
+          {/* Mobile Controls (strict >= 44px touch targets) */}
+          <div className="flex lg:hidden items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={toggleTheme}
-              className="p-2.5 rounded-xl text-slate-400 hover:text-slate-100 hover:bg-slate-850 border border-transparent hover:border-slate-800 transition-colors focus:outline-hidden"
-              aria-label="Toggle theme"
-              title="Toggle theme"
+              className="be-focus-ring be-btn-paper inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-sm select-none"
+              aria-label={isDark ? 'Switch to Light Paper Mode' : 'Switch to Dark Graphite Mode'}
+              title={isDark ? 'Switch to Light Paper Mode' : 'Switch to Dark Graphite Mode'}
             >
               {isDark ? (
-                <Sun className="w-5 h-5 text-amber-400 pointer-events-none" />
+                <Sun className="w-5 h-5 text-[var(--be-copper)] pointer-events-none" />
               ) : (
-                <Moon className="w-5 h-5 text-slate-400 hover:text-slate-200 pointer-events-none" />
+                <Moon className="w-5 h-5 text-[var(--be-text-primary)] pointer-events-none" />
               )}
             </button>
 
-            {/* Hamburger / Close Toggle Button */}
             <button
+              ref={menuButtonRef}
               type="button"
-              onClick={() => setMobileMenuOpen((open) => !open)}
-              className="p-2.5 rounded-xl text-slate-200 bg-slate-850 hover:bg-slate-800 border border-slate-800 shadow-2xs transition-all focus:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-500 active:scale-95 touch-manipulation select-none"
+              onClick={() => {
+                suppressFocusRestoreRef.current = false;
+                setMobileMenuOpen((open) => !open);
+              }}
+              className="be-focus-ring be-btn-paper inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-sm select-none"
               aria-expanded={mobileMenuOpen}
+              aria-controls="landing-mobile-drawer"
               aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
             >
               {mobileMenuOpen ? (
-                <X className="w-5 h-5 text-slate-100 pointer-events-none" />
+                <X className="w-5 h-5 text-[var(--be-text-primary)] pointer-events-none" />
               ) : (
-                <Menu className="w-5 h-5 text-slate-100 pointer-events-none" />
+                <Menu className="w-5 h-5 text-[var(--be-text-primary)] pointer-events-none" />
               )}
             </button>
           </div>
         </div>
       </div>
 
-      {/* Mobile Drawer Navigation (Full screen overlay with pinned footer) */}
+      {/* Subtle copper scroll progress hairline */}
+      <div
+        className="h-[1.5px] bg-[var(--be-copper)] origin-left transition-transform duration-75"
+        style={{ transform: `scaleX(${scrollState.progress})` }}
+        aria-hidden="true"
+      />
+
+      {/* Accessible Focus-Trapped Mobile Drawer */}
       {mobileMenuOpen && (
         <div
-          className="lg:hidden fixed inset-x-0 top-16 sm:top-20 bottom-0 bg-slate-900 border-t border-slate-800 shadow-2xl flex flex-col z-50 overflow-hidden transition-colors"
+          id="landing-mobile-drawer"
+          ref={drawerRef}
+          className="lg:hidden fixed inset-x-0 top-16 bottom-0 z-50 flex flex-col border-t border-[var(--be-border)] bg-[var(--be-bg)] overflow-hidden"
           role="dialog"
           aria-modal="true"
-          aria-label="Mobile Navigation Drawer"
+          aria-label="Mobile Navigation"
         >
-          {/* Scrollable Navigation Links */}
-          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-6 py-4 space-y-1">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 px-3 py-1">
-              Platform Sections
-            </p>
+          <div className="shrink-0 flex items-center justify-between px-4 sm:px-6 py-3 border-b border-[var(--be-border)] bg-[var(--be-surface)]">
+            <span className="be-font-mono text-[11px] uppercase tracking-[0.16em] text-[var(--be-text-secondary)]">
+              Navigation Index
+            </span>
+            <button
+              ref={drawerCloseRef}
+              type="button"
+              onClick={() => {
+                suppressFocusRestoreRef.current = false;
+                setMobileMenuOpen(false);
+              }}
+              className="be-focus-ring be-btn-paper inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3 rounded-sm text-xs font-semibold"
+              aria-label="Close navigation menu"
+            >
+              <span>Close</span>
+              <X className="w-4 h-4 pointer-events-none" />
+            </button>
+          </div>
 
-            <nav className="space-y-1" aria-label="Mobile Navigation Links">
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-6 py-3">
+            <nav className="divide-y divide-[var(--be-border)] border-y border-[var(--be-border)]" aria-label="Mobile Navigation Links">
               {NAV_LINKS.map((link) => {
-                const IconComponent = NAV_ICONS[link.href] || Layers;
+                const IconComponent = NAV_ICONS[link.iconKey] || GitMerge;
                 return (
                   <a
                     key={link.href}
                     href={link.href}
-                    onClick={(e) => handleNavClick(e, link.href)}
-                    className="flex items-center justify-between px-3.5 py-3 rounded-xl text-sm font-semibold text-slate-200 hover:text-slate-50 bg-slate-900 hover:bg-slate-850 border border-transparent hover:border-slate-800 active:bg-slate-800 transition-all group"
+                    onClick={(e) => handleAnchorOrRouteClick(e, link)}
+                    className="be-focus-ring flex items-center justify-between w-full min-h-[44px] py-3 px-2 hover:bg-[var(--be-surface-muted)] text-sm font-medium text-[var(--be-text-primary)] transition-colors duration-150 group"
                   >
-                    <div className="flex items-center space-x-3">
-                      <div className="p-2 rounded-lg bg-slate-850 border border-slate-800 text-blue-400 group-hover:border-slate-700 transition-colors shrink-0">
-                        <IconComponent className="w-4 h-4" />
-                      </div>
-                      <span className="tracking-tight">{link.label}</span>
-                    </div>
-                    <ChevronRight className="w-4 h-4 text-slate-500 group-hover:text-slate-300 group-hover:translate-x-0.5 transition-all" />
+                    <span className="flex items-center gap-3 min-w-0">
+                      <IconComponent className="w-4 h-4 text-[var(--be-copper)] shrink-0 pointer-events-none" />
+                      <span className="truncate">{link.label}</span>
+                    </span>
+                    <ChevronRight className="w-4 h-4 text-[var(--be-text-tertiary)] group-hover:text-[var(--be-text-primary)] shrink-0 pointer-events-none" />
                   </a>
                 );
               })}
             </nav>
           </div>
 
-          {/* Pinned Bottom Actions Bar */}
-          <div className="shrink-0 px-4 sm:px-6 pt-3 sm:pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-slate-800 bg-slate-900/95 backdrop-blur-md space-y-2.5">
+          <div className="shrink-0 px-4 sm:px-6 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-[var(--be-border)] bg-[var(--be-surface)] space-y-2.5">
             {isAuthRestored && isAuthenticated ? (
               <Link
                 to="/dashboard"
-                onClick={() => setMobileMenuOpen(false)}
-                className="w-full flex items-center justify-center space-x-2 py-3 px-4 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-500 rounded-xl shadow-lg shadow-blue-600/30 transition-all active:scale-[0.99]"
+                onClick={closeDrawerWithoutRestore}
+                className="be-focus-ring be-btn-copper w-full min-h-[44px] flex items-center justify-center px-4 py-2.5 rounded-sm text-sm font-semibold"
               >
-                <span>Go to Dashboard</span>
-                <ArrowRight className="w-4 h-4" />
+                Open Workspace
               </Link>
             ) : (
               <>
                 <Link
                   to={AUTH_ACTIONS.login.href}
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="w-full flex items-center justify-center py-2.5 px-4 text-sm font-semibold text-slate-200 hover:text-slate-50 bg-slate-850 hover:bg-slate-800 border border-slate-800 rounded-xl transition-colors active:scale-[0.99]"
+                  onClick={closeDrawerWithoutRestore}
+                  className="be-focus-ring be-btn-paper w-full min-h-[44px] flex items-center justify-center px-4 py-2.5 rounded-sm text-sm font-semibold"
                 >
                   {AUTH_ACTIONS.login.label}
                 </Link>
-
                 <Link
                   to={AUTH_ACTIONS.register.href}
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="w-full flex items-center justify-center space-x-2 py-2.5 px-4 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-500 rounded-xl shadow-lg shadow-blue-600/30 transition-all active:scale-[0.99]"
+                  onClick={closeDrawerWithoutRestore}
+                  className="be-focus-ring be-btn-copper w-full min-h-[44px] flex items-center justify-center px-4 py-2.5 rounded-sm text-sm font-semibold"
                 >
-                  <Sparkles className="w-4 h-4" />
-                  <span>{AUTH_ACTIONS.register.label}</span>
-                  <ArrowRight className="w-4 h-4" />
+                  {AUTH_ACTIONS.register.label}
                 </Link>
-
-                <p className="text-center text-[11px] text-slate-400">
-                  {trialDays}-day full access trial • No credit card required
+                <p className="text-center text-xs text-[var(--be-text-secondary)] pt-0.5">
+                  {trialDays}-day full access trial, no card required
                 </p>
               </>
             )}

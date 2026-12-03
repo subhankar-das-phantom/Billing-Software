@@ -1,119 +1,89 @@
 /**
- * Structured feature definitions for the Bharat Enterprise landing page.
- * Strictly aligned with backend/saas/shared/features.ts and real application functionality.
+ * Authoritative capability and pricing fallback data for Bharat Enterprise.
+ * Grounded in backend/saas/shared/features.ts, Invoice.js, inventoryService.ts,
+ * customerController.js, documentPrintFormats.js, and activityTracker.js.
  */
 
-export const CORE_CAPABILITIES = [
+export const WORKFLOW_STAGES = [
   {
-    id: 'gst-billing',
-    title: 'GST-Ready Invoicing',
-    badge: 'Billing & Sales',
-    description:
-      'Generate clear invoices with itemized HSN details, CGST/SGST/IGST tax breakdowns, dual-copy printing, and credit/cash bill types.',
-    highlights: [
-      'HSN code and GST rate catalog mapping',
-      'Intra-state and inter-state tax split computation',
-      'Dual-copy printing (Customer and Business/Transport copies)',
-      'Direct credit note generation and return processing',
+    id: 'inward',
+    stepNo: '01',
+    title: 'Purchase & Batch Entry',
+    trigger: 'Stock Arrives',
+    dbEffect: 'Logs batch number, expiry date, purchase cost, and selling MRP ready for billing.',
+    detail:
+      'Enter supplier purchase bills with batch codes, expiry dates, purchase rates, and MRPs so your godown and billing counter always stay in sync.',
+    specTag: 'Batch B24-1003 · Expiry 02/28 · MRP ₹112',
+    exampleLabel: 'Supplier inward · Sharma Distributors',
+    exampleRows: [
+      ['Batch Entered', 'B24-1003 (120 packs)'],
+      ['Expiry & MRP', '02/2028 · ₹112.00'],
+      ['Counter Status', 'Ready for sale'],
     ],
   },
   {
-    id: 'batch-inventory',
-    title: 'Multi-Batch Stock Management',
-    badge: 'Inventory & Warehousing',
-    description:
-      'Track stock at the individual batch level with expiry horizons, MRP, purchase cost, and selling rates. Receive proactive warnings for low stock.',
-    highlights: [
-      'Batch-level stock tracking with manufacturing & expiry dates',
-      'Proactive low-stock and near-expiry status indicators',
-      'Unit of measure customization (bottles, boxes, rolls, strips)',
-      'Complete inventory movement ledger for auditing stock deltas',
+    id: 'billing',
+    stepNo: '02',
+    title: 'GST Billing at MRP or Rate',
+    trigger: 'Counter Sale',
+    dbEffect: 'Separates taxable base, equal CGST + SGST shares, and clean whole-rupee round-off.',
+    detail:
+      'Pick products at tax-inclusive selling rates with HSN codes and discounts. Bharat Enterprise automatically works out taxable value, CGST, SGST, and bill totals in words.',
+    specTag: 'Taxable ₹850.00 + CGST ₹51.00 + SGST ₹51.00',
+    exampleLabel: 'Tax break-up · ₹952.00 bill',
+    exampleRows: [
+      ['Taxable Value', '₹850.00 (Ex-Tax @ ₹85.00)'],
+      ['CGST + SGST (6% + 6%)', '₹51.00 + ₹51.00'],
+      ['Rounded Payable', '₹952.00 only'],
     ],
   },
   {
-    id: 'customer-ledger',
-    title: 'B2B Customer Khata & Ledgers',
-    badge: 'Receivables & Accounting',
-    description:
-      'Maintain running customer balances across invoices, payments, manual journal entries, and credit notes with full statement histories.',
-    highlights: [
-      'Running outstanding balance tracking per account',
-      'Record full or partial payments with mode and reference notes',
-      'Manual debit/credit entries for adjustments and discounts',
-      'Exportable account statements and ledger summaries',
+    id: 'fifo',
+    stepNo: '03',
+    title: 'Oldest Expiry Goes First',
+    trigger: 'Auto Batch Pick',
+    dbEffect: 'Sells earlier-expiry stock first and puts differing MRPs onto separate invoice lines.',
+    detail:
+      'When two shipments have different expiry dates or MRPs, Bharat Enterprise automatically clears the earlier-expiry batch first and prints differing MRPs on separate bill lines.',
+    specTag: 'Oldest batch picked first · Zero MRP mix-up',
+    exampleLabel: 'Selling 55 units across two shipments',
+    exampleRows: [
+      ['Line 1 · Batch B24-0918', '40 units · Exp 09/26 · MRP ₹110'],
+      ['Line 2 · Batch B25-0114', '15 units · Exp 01/27 · MRP ₹124'],
+      ['Stock Remaining', 'B25-0114: 50 left'],
     ],
   },
   {
-    id: 'procurement-suppliers',
-    title: 'Supplier & Purchase Tracking',
-    badge: 'Procurement',
-    description:
-      'Record purchase orders from registered suppliers, update batch inventories upon receipt, and monitor cumulative procurement expenditures.',
-    highlights: [
-      'Supplier directory with GSTIN, contact details, and terms',
-      'Purchase entry with batch creation and stock incrementation',
-      'Procurement spend telemetry and monthly purchase analysis',
-      'Status tracking across draft, ordered, and completed purchases',
+    id: 'khata',
+    stepNo: '04',
+    title: 'Party Khata & Collections',
+    trigger: 'Payments & Returns',
+    dbEffect: 'Updates customer balance after every credit bill, Cash/UPI collection, or return note.',
+    detail:
+      'Credit invoices add to party dues while Cash, UPI, bank transfers, and return credit notes reduce balances in date order — always tallying down to the exact paisa.',
+    specTag: '₹18,240 billed - ₹4,371.50 UPI = ₹13,868.50 due',
+    exampleLabel: 'Party passbook · Verma Chemists',
+    exampleRows: [
+      ['03 Oct · Credit Bill', '+ ₹18,240.00 Dr'],
+      ['08 Oct · UPI Received', '- ₹4,371.50 Cr'],
+      ['Net Balance Due', '₹13,868.50 Dr'],
     ],
   },
   {
-    id: 'business-intelligence',
-    title: 'Executive Intelligence & Analytics',
-    badge: 'Telemetry & Reports',
-    description:
-      'Monitor business velocity with daily sales curves, cash collection ratios, receivables aging, and product velocity reports.',
-    highlights: [
-      'Daily and monthly sales vs collection comparative trends',
-      'Cash flow breakdown donut (collected cash vs active dues)',
-      'Average invoice value and volume metrics across date filters',
-      'Exportable GST sales registers and purchase reports',
+    id: 'registers',
+    stepNo: '05',
+    title: 'GST Filing & Staff Control',
+    trigger: 'Reports & Team',
+    dbEffect: 'Exports 0%–28% GST totals for your CA and locks sensitive margins per staff role.',
+    detail:
+      'Download tax registers split cleanly across 0%, 5%, 12%, 18%, and 28% slabs alongside Cash/UPI closeouts, while deciding which screens each staff member can use.',
+    specTag: 'Slabs 0/5/12/18/28% · Custom Staff Roles',
+    exampleLabel: 'Month-end closeout & team lock',
+    exampleRows: [
+      ['GST Register Export', 'CSV & PDF ready for CA'],
+      ['Counter Billing Staff', 'Bills only (margins hidden)'],
+      ['Payment Collector', 'Receipts & party due views'],
     ],
-  },
-  {
-    id: 'rbac-security',
-    title: 'Role-Based Access & Audit Logs',
-    badge: 'Team & Governance',
-    description:
-      'Delegate day-to-day operations to staff with granular permission controls while tracking key administrative events.',
-    highlights: [
-      'Admin and Employee role segregation',
-      'SaaS plan entitlement gating on sensitive features',
-      'Detailed activity logs with user, timestamp, and action context',
-      'Secure session management and authentication guards',
-    ],
-  },
-];
-
-export const WORKFLOW_STEPS = [
-  {
-    step: '01',
-    title: 'Stock Inward & Batches',
-    description: 'Procure goods from suppliers, record purchase invoices, and automatically assign batch numbers with expiry dates.',
-  },
-  {
-    step: '02',
-    title: 'Tax Invoice Generation',
-    description: 'Select customer, pick items from available batches, and apply automatic GST tax calculations.',
-  },
-  {
-    step: '03',
-    title: 'Stock Deduction',
-    description: 'Inventory levels and batch allocations are decremented atomically with stock movement logs.',
-  },
-  {
-    step: '04',
-    title: 'Ledger Posting',
-    description: 'The invoice amount is posted to the customer account ledger, updating running receivables.',
-  },
-  {
-    step: '05',
-    title: 'Payment Reconciliation',
-    description: 'Collect cash, UPI, or bank transfer payments and record receipts to settle outstanding balances.',
-  },
-  {
-    step: '06',
-    title: 'Reports & GST Registers',
-    description: 'Review monthly sales registers, tax breakdowns, and cash flow telemetry for accounting.',
   },
 ];
 
@@ -123,14 +93,14 @@ export const CANONICAL_PLANS = [
     code: 'STARTER',
     name: 'Starter',
     baseMonthlyPrice: 299,
-    description: 'Essential billing and customer management for single-location operations.',
+    description: 'Essential GST billing and customer accounts for single-counter shops.',
     features: [
-      'Dashboard & Overview',
+      'Dashboard & Daily Summary',
       'Customer Directory',
       'Product Catalog',
       'Create & Print Invoices',
       'Invoice History & Downloads',
-      'Basic Business Reports',
+      'Core Sales Reports',
     ],
     popular: false,
     ctaText: 'Start with Starter',
@@ -140,17 +110,17 @@ export const CANONICAL_PLANS = [
     code: 'BUSINESS',
     name: 'Business',
     baseMonthlyPrice: 499,
-    description: 'Comprehensive workflow suite including ledger khata, collections, and purchasing.',
+    description: 'Complete wholesale flow with suppliers, expiry batches, payments, and Khata.',
     features: [
-      'All Starter capabilities',
-      'Supplier Management',
-      'Purchase Entries & Tracking',
-      'Inventory Movement Ledger',
-      'Collections & Payment Receipts',
-      'Credit Notes & Returns',
-      'Customer Khata & Ledgers',
-      'Manual Journal Entries',
-      'Outstanding Balance Tracking',
+      'Everything in Starter, plus:',
+      'Supplier Directory',
+      'Purchase Bills & Cost Tracking',
+      'Stock In/Out History Ledger',
+      'Cash & UPI Collections',
+      'Credit Notes & Expiry Returns',
+      'Customer Khata Passbooks',
+      'Manual Balance Adjustments',
+      'Party Outstanding Follow-ups',
     ],
     popular: true,
     ctaText: 'Choose Business',
@@ -160,15 +130,15 @@ export const CANONICAL_PLANS = [
     code: 'PROFESSIONAL',
     name: 'Professional',
     baseMonthlyPrice: 699,
-    description: 'Full enterprise suite with team access, GST-ready invoicing, and intelligence.',
+    description: 'Multi-staff permissions, CA-ready GST tax reports, and expiry/stock insights.',
     features: [
-      'All Business capabilities',
-      'Employee Management & RBAC',
-      'Employee Activity Analytics',
-      'Administrative Activity Logs',
-      'GST Reports & Tax Ledger Data',
-      'Advanced Business Reporting',
-      'Inventory Intelligence Engine',
+      'Everything in Business, plus:',
+      'Staff Logins & Permission Roles',
+      'Staff Activity & Work Logs',
+      'Bill & Receipt Audit History',
+      'Slab-Wise GST Tax Reports',
+      'Detailed Profit & Margin Reports',
+      'Near-Expiry & Fast-Mover Insights',
     ],
     popular: false,
     ctaText: 'Choose Professional',
@@ -177,7 +147,34 @@ export const CANONICAL_PLANS = [
 
 export const DURATION_DISCOUNTS = [
   { durationMonths: 1, label: 'Monthly', discountPercent: 0 },
-  { durationMonths: 3, label: 'Quarterly (3 Mo)', discountPercent: 5 },
-  { durationMonths: 6, label: 'Half-Yearly (6 Mo)', discountPercent: 10 },
-  { durationMonths: 12, label: 'Annual (12 Mo)', discountPercent: 20 },
+  { durationMonths: 3, label: '3 Months', discountPercent: 5 },
+  { durationMonths: 6, label: '6 Months', discountPercent: 10 },
+  { durationMonths: 12, label: 'Annual', discountPercent: 20 },
+];
+
+export const RBAC_SPECS = [
+  {
+    title: 'Separate Staff Roles for Every Counter',
+    meta: '6 Ready Presets + Custom',
+    detail:
+      'Give counter staff fast billing access or limit collectors to receipts, while keeping purchase prices, profit reports, and bill deletions strictly for owners.',
+  },
+  {
+    title: 'Private Shop Data & Protected Logins',
+    meta: 'Isolated Shop Workspace',
+    detail:
+      'Each store stays cleanly separated on encrypted login sessions so shared billing PCs never expose raw account credentials.',
+  },
+  {
+    title: 'Daily Staff Activity & Cash Accountability',
+    meta: 'Full Audit Trail',
+    detail:
+      'Track how many bills each employee generated, payments collected via Cash vs UPI, and stock adjustments made across every shift.',
+  },
+  {
+    title: 'Quick Search (Ctrl+K) & Accountant Exports',
+    meta: 'One-Click PDF & CSV',
+    detail:
+      'Jump straight to any party, bill, or batch with a keystroke, and download formatted GST summaries or customer statements whenever your CA asks.',
+  },
 ];

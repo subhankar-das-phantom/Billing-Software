@@ -1,57 +1,46 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { FOOTER_SECTIONS } from '../data/navigation';
+import BharatBrandMark from './BharatBrandMark';
 
 export default function LandingFooter() {
   return (
-    <footer className="border-t border-slate-800/80 bg-slate-900/60 text-slate-400 text-xs transition-colors">
+    <footer className="material-paper-laid text-[var(--be-text-secondary)] text-xs">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-16">
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-8 lg:gap-12">
-          {/* Brand Column */}
+        <div className="grid grid-cols-2 md:grid-cols-6 gap-8 lg:gap-10">
           <div className="col-span-2 flex flex-col space-y-4">
-            <Link to="/landing" className="flex items-center space-x-3 w-fit">
-              <div className="w-9 h-9 rounded-lg bg-blue-600 flex items-center justify-center text-white font-bold text-base shadow-md shadow-blue-600/30">
-                B
-              </div>
-              <div className="flex flex-col">
-                <span className="text-base font-bold tracking-tight text-slate-100">
-                  Bharat
-                </span>
-                <span className="text-[10px] font-semibold tracking-widest text-slate-400 uppercase -mt-1">
-                  Enterprise
-                </span>
-              </div>
+            <Link to="/landing" className="be-focus-ring w-fit rounded-sm py-0.5">
+              <BharatBrandMark size="sm" />
             </Link>
 
-            <p className="text-slate-400 text-xs max-w-sm leading-relaxed">
-              Professional billing, multi-batch inventory tracking, customer ledger accounting, and GST-ready invoicing for distributors, wholesalers, and retail enterprises.
+            <p className="text-[var(--be-text-secondary)] text-xs max-w-sm leading-relaxed">
+              GST billing, expiry-tracked inventory, customer Khata passbooks, and thermal or A4 printing built for Indian distributors, wholesalers, and retail stores.
             </p>
 
-            <div className="pt-2 text-[11px] text-slate-400">
-              Operating System for Indian Distribution
-            </div>
+            <p className="be-font-mono text-[11px] text-[var(--be-text-tertiary)] pt-1">
+              GST Billing · Batch Expiry · Party Khata
+            </p>
           </div>
 
-          {/* Navigation Columns */}
-          {FOOTER_SECTIONS.map((section, idx) => (
-            <div key={idx} className="flex flex-col space-y-3">
-              <span className="text-xs font-semibold text-slate-200 uppercase tracking-wider">
+          {FOOTER_SECTIONS.map((section) => (
+            <div key={section.title} className="flex flex-col space-y-3">
+              <span className="be-font-mono text-[11px] font-semibold text-[var(--be-text-primary)] uppercase tracking-wider">
                 {section.title}
               </span>
               <ul className="space-y-2">
-                {section.links.map((link, lIdx) => (
-                  <li key={lIdx}>
+                {section.links.map((link) => (
+                  <li key={`${section.title}-${link.label}`}>
                     {link.href.startsWith('/') ? (
                       <Link
                         to={link.href}
-                        className="text-slate-400 hover:text-slate-100 transition-colors"
+                        className="be-focus-ring text-[var(--be-text-secondary)] hover:text-[var(--be-text-primary)] transition-colors"
                       >
                         {link.label}
                       </Link>
                     ) : (
                       <a
                         href={link.href}
-                        className="text-slate-400 hover:text-slate-100 transition-colors"
+                        className="be-focus-ring text-[var(--be-text-secondary)] hover:text-[var(--be-text-primary)] transition-colors"
                       >
                         {link.label}
                       </a>
@@ -63,17 +52,20 @@ export default function LandingFooter() {
           ))}
         </div>
 
-        {/* Bottom Bar with Copyright */}
-        <div className="mt-12 pt-8 border-t border-slate-800 flex flex-col sm:flex-row items-center justify-between text-[11px] text-slate-400 gap-4">
-          <p>
-            &copy; {new Date().getFullYear()} Bharat Enterprise Billing System. All rights reserved.
-          </p>
+        <div className="mt-12 pt-6 border-t border-[var(--be-border)] flex flex-col sm:flex-row items-center justify-between text-[11px] text-[var(--be-text-secondary)] gap-4">
+          <p>&copy; {new Date().getFullYear()} Bharat Enterprise Billing System. All rights reserved.</p>
 
-          <div className="flex items-center space-x-6">
-            <Link to="/terms" className="text-slate-400 hover:text-slate-100 transition-colors">
+          <div className="flex items-center gap-6">
+            <Link
+              to="/terms"
+              className="be-focus-ring hover:text-[var(--be-text-primary)] transition-colors"
+            >
               Terms of Service
             </Link>
-            <Link to="/privacy-policy" className="text-slate-400 hover:text-slate-100 transition-colors">
+            <Link
+              to="/privacy-policy"
+              className="be-focus-ring hover:text-[var(--be-text-primary)] transition-colors"
+            >
               Privacy Policy
             </Link>
           </div>
