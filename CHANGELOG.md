@@ -4,6 +4,29 @@ All notable changes to **Bharat Enterprise Billing System** are documented here.
 
 For full release notes with implementation details, see [GitHub Releases](https://github.com/subhankar-das-phantom/Billing-Software/releases).
 
+## [v2.12.0](https://github.com/subhankar-das-phantom/Billing-Software/releases/tag/v2.12.0) — 2026-12-03 — Editorial Landing Redesign, Auth Sheet UI & Print Format Parity
+
+### Design Architecture & Tactile UI Overhaul
+- **Intaglio Editorial Surface System (`DESIGN.md`, `PRODUCT.md`, `frontend/src/pages/Landing/landing-editorial.css`)**: Replaced legacy dark/gradient landing templates with physical paper (`#F3F1EB`, `#F8F6F1`), twill cotton (`#EAE7DF`), and matte graphite (`#202326`) grounds accented by oxidized copper (`#9B451D`) and steel blueprint (`#1E4E79`) rules using `Bricolage Grotesque`, `Archivo`, and `JetBrains Mono` typography (`frontend/index.html`, `frontend/public/textures/*.webp`).
+- **Typography & Specimen Scaling (`frontend/src/pages/Landing/components/HeroSection.jsx`)**: Upgraded Hero display headline typography (`clamp(2.15rem, 4.9vw, 3.5rem)` reaching ~70px on desktop) paired with an interactive Tabbed Folio (`Sample Bill`, `Expiry Batches`, `Customer Khata`) powered by `specimenLogic.js` calculations and subtle GPU motion transitions (`gsap` in `frontend/package.json`, `landingMotion.js`).
+- **Interactive Billing & Real Document Preview (`frontend/src/pages/Landing/components/BillingPrintAtelier.jsx`, `frontend/src/pages/Landing/data/specimenLogic.js`)**: Replaced abstract cards with an interactive preview replicating the production `InvoiceDocument` structure across `A4 Dual Copy`, `A4 Full`, `80mm POS`, and `58mm POS` presets, GST slab splits (`0%`–`28%`), line discount controls, 1–18 item scaling, and the A5 half-sheet 12-row capacity notice.
+- **Batch Expiry FEFO, Khata Ledger & Governance Sections**:
+  - `WorkflowConduitSection.jsx`: Keyboard-navigable interactive workflow stages (`01`–`05`).
+  - `BatchFifoAtelier.jsx`: Interactive Auto-FEFO vs Manual batch split simulator across 3 expiring batches.
+  - `KhataSpreadSection.jsx` & `TelemetryGovernanceSection.jsx`: Interactive party Khata statement reconciliation (`Debit`, `Credit`, `Balance`) and responsive SVG sales vs collections & 5-slab GST breakdown preview.
+  - `PricingSection.jsx`, `FAQSection.jsx`, `ClosingColophon.jsx`, `LandingNav.jsx`, `LandingFooter.jsx`, and `BharatBrandMark.jsx`: Responsive header/footer, billing cycle duration selector, CSS-grid disclosures, and engraved seal monogram.
+- **Removed Obsolete Landing Showcase Screenshots (`frontend/public/landing/product/*`)**: Removed 28 redundant static product screenshot assets and legacy showcase components (`*Showcase.jsx`, `BusinessFlow.jsx`, `CapabilityStrip.jsx`, `FeatureGrid.jsx`, `FinalCTA.jsx`, `ProductWindow.jsx`).
+
+### Auth Experience Redesign & Layout Alignment
+- **Centered Split Stationery Pages (`frontend/src/pages/Auth/LoginPage.jsx`, `frontend/src/pages/Auth/RegisterPage.jsx`)**: Rebuilt Login and Registration screens atop `.be-folio-root` and `.be-paper-sheet.be-fore-edge` layered ledger cards while preserving 100% of existing authentication handlers, validation logic, referral tracking (`?ref=`), registration key reveal, Demo Mode instant preview, and Light/Dark theme switching.
+- **Vertical & Horizontal Centering Polish**: Aligned both `LoginPage` and `RegisterPage` within compact `max-w-5xl` flex-centered grids (`items-center`) so headers, feature summaries, and registration forms sit centered across desktop (`1440×900`), tablet (`768×1024`), and mobile (`360×800`) viewports without clipping or overflow.
+
+### Static Snapshots & Verification
+- Re-generated SEO pre-rendered static HTML snapshots (`frontend/snapshots/index.html`, `landing/index.html`, `privacy-policy/index.html`, `terms/index.html`).
+- Verified clean `eslint`, `npx tsc --noEmit`, Vite build + prerender (`3/3` routes), zero `impeccable detect` findings, and end-to-end headless Puppeteer functional assertions across `/landing`, `/login`, Demo Mode -> `/dashboard`, and `/register`.
+
+---
+
 ## [v2.11.0](https://github.com/subhankar-das-phantom/Billing-Software/releases/tag/v2.11.0) — 2026-10-28 — Enterprise Security Hardening & Session Protection
 
 ### 🔒 JWT Double-Exposure Elimination & Cookie-Only Session Architecture
