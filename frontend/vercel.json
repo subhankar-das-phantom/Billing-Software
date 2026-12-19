@@ -187,12 +187,27 @@
       "destination": "/landing.md"
     },
     {
+      "source": "/landing/",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*([gG][pP][tT][bB][oO][tT]|[oO][aA][iI]-[sS][eE][aA][rR][cC][hH][bB][oO][tT]|[cC][hH][aA][tT][gG][pP][tT]-[uU][sS][eE][rR]|[cC][lL][aA][uU][dD][eE][bB][oO][tT]|[cC][lL][aA][uU][dD][eE]-[wW][eE][bB]|[cC][lL][aA][uU][dD][eE]-[sS][eE][aA][rR][cC][hH][bB][oO][tT]|[pP][eE][rR][pP][lL][eE][xX][iI][tT][yY][bB][oO][tT]|[pP][eE][rR][pP][lL][eE][xX][iI][tT][yY]-[uU][sS][eE][rR]|[aA][nN][tT][hH][rR][oO][pP][iI][cC]|[gG][oO][oO][gG][lL][eE]-[eE][xX][tT][eE][nN][dD][eE][dD]|[gG][oO][oO][gG][lL][eE][oO][tT][hH][eE][rR]|[gG][eE][mM][iI][nN][iI]|[bB][yY][tT][eE][sS][pP][iI][dD][eE][rR]|[cC][oO][hH][eE][rR][eE]|[aA][pP][pP][lL][eE][bB][oO][tT]-).*"
+        }
+      ],
+      "destination": "/landing.md"
+    },
+    {
       "source": "/",
-      "destination": "/index.html"
+      "destination": "/_root.html"
     },
     {
       "source": "/landing",
-      "destination": "/landing/index.html"
+      "destination": "/_landing.html"
+    },
+    {
+      "source": "/landing/",
+      "destination": "/_landing.html"
     },
     {
       "source": "/privacy-policy",
@@ -203,7 +218,7 @@
       "destination": "/terms/index.html"
     },
     {
-      "source": "/((?!api/|assets/|docs/).*)",
+      "source": "/((?!api/|assets/|docs/|_root\\.html|_landing\\.html).*)",
       "destination": "/app.html"
     }
   ]
