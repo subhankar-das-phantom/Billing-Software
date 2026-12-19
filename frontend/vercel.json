@@ -170,7 +170,7 @@
         {
           "type": "header",
           "key": "user-agent",
-          "value": ".*([gG][pP][tT][bB][oO][tT]|[cC][lL][aA][uU][dD][eE][bB][oO][tT]|[pP][eE][rR][pP][lL][eE][xX][iI][tT][yY][bB][oO][tT]|[aA][nN][tT][hH][rR][oO][pP][iI][cC]|[gG][oO][oO][gG][lL][eE]-[eE][xX][tT][eE][nN][dD][eE][dD]|[bB][yY][tT][eE][sS][pP][iI][dD][eE][rR]|[cC][oO][hH][eE][rR][eE]|[aA][pP][pP][lL][eE][bB][oO][tT]-).*"
+          "value": ".*([gG][pP][tT][bB][oO][tT]|[oO][aA][iI]-[sS][eE][aA][rR][cC][hH][bB][oO][tT]|[cC][hH][aA][tT][gG][pP][tT]-[uU][sS][eE][rR]|[cC][lL][aA][uU][dD][eE][bB][oO][tT]|[cC][lL][aA][uU][dD][eE]-[wW][eE][bB]|[cC][lL][aA][uU][dD][eE]-[sS][eE][aA][rR][cC][hH][bB][oO][tT]|[pP][eE][rR][pP][lL][eE][xX][iI][tT][yY][bB][oO][tT]|[pP][eE][rR][pP][lL][eE][xX][iI][tT][yY]-[uU][sS][eE][rR]|[aA][nN][tT][hH][rR][oO][pP][iI][cC]|[gG][oO][oO][gG][lL][eE]-[eE][xX][tT][eE][nN][dD][eE][dD]|[gG][oO][oO][gG][lL][eE][oO][tT][hH][eE][rR]|[gG][eE][mM][iI][nN][iI]|[bB][yY][tT][eE][sS][pP][iI][dD][eE][rR]|[cC][oO][hH][eE][rR][eE]|[aA][pP][pP][lL][eE][bB][oO][tT]-).*"
         }
       ],
       "destination": "/landing.md"
@@ -181,7 +181,7 @@
         {
           "type": "header",
           "key": "user-agent",
-          "value": ".*([gG][pP][tT][bB][oO][tT]|[cC][lL][aA][uU][dD][eE][bB][oO][tT]|[pP][eE][rR][pP][lL][eE][xX][iI][tT][yY][bB][oO][tT]|[aA][nN][tT][hH][rR][oO][pP][iI][cC]|[gG][oO][oO][gG][lL][eE]-[eE][xX][tT][eE][nN][dD][eE][dD]|[bB][yY][tT][eE][sS][pP][iI][dD][eE][rR]|[cC][oO][hH][eE][rR][eE]|[aA][pP][pP][lL][eE][bB][oO][tT]-).*"
+          "value": ".*([gG][pP][tT][bB][oO][tT]|[oO][aA][iI]-[sS][eE][aA][rR][cC][hH][bB][oO][tT]|[cC][hH][aA][tT][gG][pP][tT]-[uU][sS][eE][rR]|[cC][lL][aA][uU][dD][eE][bB][oO][tT]|[cC][lL][aA][uU][dD][eE]-[wW][eE][bB]|[cC][lL][aA][uU][dD][eE]-[sS][eE][aA][rR][cC][hH][bB][oO][tT]|[pP][eE][rR][pP][lL][eE][xX][iI][tT][yY][bB][oO][tT]|[pP][eE][rR][pP][lL][eE][xX][iI][tT][yY]-[uU][sS][eE][rR]|[aA][nN][tT][hH][rR][oO][pP][iI][cC]|[gG][oO][oO][gG][lL][eE]-[eE][xX][tT][eE][nN][dD][eE][dD]|[gG][oO][oO][gG][lL][eE][oO][tT][hH][eE][rR]|[gG][eE][mM][iI][nN][iI]|[bB][yY][tT][eE][sS][pP][iI][dD][eE][rR]|[cC][oO][hH][eE][rR][eE]|[aA][pP][pP][lL][eE][bB][oO][tT]-).*"
         }
       ],
       "destination": "/landing.md"

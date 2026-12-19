@@ -18,10 +18,17 @@ function dynamicSeoPlugin(env) {
     name: 'dynamic-seo',
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
-        if (req.url === '/llms.txt' || req.url === '/llms-full.txt') {
-          const filePath = path.resolve(__dirname, 'public', req.url.slice(1))
+        const cleanUrl = (req.url || '').split('?')[0]
+        const isPublicMarkdown =
+          cleanUrl === '/llms.txt' ||
+          cleanUrl === '/llms-full.txt' ||
+          cleanUrl === '/landing.md' ||
+          (cleanUrl.startsWith('/docs/') && cleanUrl.endsWith('.md'))
+
+        if (isPublicMarkdown) {
+          const filePath = path.resolve(__dirname, 'public', cleanUrl.slice(1))
           if (fs.existsSync(filePath)) {
-            const domain = env.VITE_FRONTEND_URL || 'http://localhost:3000'
+            const domain = (env.VITE_FRONTEND_URL || 'http://localhost:3000').replace(/\/+$/, '')
             const content = fs.readFileSync(filePath, 'utf8').replace(/%DOMAIN%/g, domain)
             res.setHeader('Content-Type', 'text/markdown; charset=utf-8')
             res.setHeader('Access-Control-Allow-Origin', '*')
@@ -50,10 +57,19 @@ function dynamicSeoPlugin(env) {
       fs.writeFileSync(path.join(outDir, 'sitemap.xml'), sitemap)
       fs.writeFileSync(path.join(outDir, 'robots.txt'), robots)
 
-      // Replace %DOMAIN% placeholder in copied llms.txt and llms-full.txt
-      const llmsFiles = ['llms.txt', 'llms-full.txt']
-      for (const file of llmsFiles) {
-        const filePath = path.join(outDir, file)
+      // Replace %DOMAIN% placeholder across all public AI/Markdown artifacts in dist/
+      const markdownTargets = ['llms.txt', 'llms-full.txt', 'landing.md']
+      const docsOutDir = path.join(outDir, 'docs')
+      if (fs.existsSync(docsOutDir)) {
+        for (const entry of fs.readdirSync(docsOutDir)) {
+          if (entry.endsWith('.md')) {
+            markdownTargets.push(path.join('docs', entry))
+          }
+        }
+      }
+
+      for (const relPath of markdownTargets) {
+        const filePath = path.join(outDir, relPath)
         if (fs.existsSync(filePath)) {
           const content = fs.readFileSync(filePath, 'utf8')
           fs.writeFileSync(filePath, content.replace(/%DOMAIN%/g, domain))
