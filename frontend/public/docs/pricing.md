@@ -1,40 +1,46 @@
-# Bharat Enterprise — Subscription Plans & Pricing
+# Bharat Enterprise — Subscription Plans & Pricing (v2.13.0)
 
-> Commercial tiers, feature entitlement matrix, duration discounts, and enterprise limits.
+> Feature-gated SaaS tiers, transparent billing cycle discounts, and 14-day evaluation access.
 
-Bharat Enterprise offers straightforward, tiered SaaS plans tailored for different operational scales.
+Bharat Enterprise uses transparent, **module-based feature tiers**—without artificial monthly per-invoice or per-customer row caps.
 
 ---
 
-## 1. Plan Overview
+## 1. Plan Pricing & Duration Matrix
 
-| Feature / Limit | **Starter** | **Business** | **Professional** |
+| Billing Cycle | Discount | **Starter** | **Business** *(Popular)* | **Professional** |
+| :--- | :---: | :---: | :---: | :---: |
+| **Monthly (1 Month)** | 0% | ₹299 / mo | ₹499 / mo | ₹699 / mo |
+| **Quarterly (3 Months)** | 5% | ₹852 *(₹284/mo)* | ₹1,422 *(₹474/mo)* | ₹1,992 *(₹664/mo)* |
+| **Half-Yearly (6 Months)** | 10% | ₹1,615 *(₹269/mo)* | ₹2,695 *(₹449/mo)* | ₹3,775 *(₹629/mo)* |
+| **Annual (12 Months)** | 20% | **₹2,870 *(₹239/mo)*** | **₹4,790 *(₹399/mo)*** | **₹6,710 *(₹559/mo)*** |
+
+---
+
+## 2. Feature Entitlement Matrix (`backend/saas/shared/features.ts`)
+
+| Platform Capability | **Starter** | **Business** | **Professional** |
 | :--- | :---: | :---: | :---: |
-| **Target Scale** | Small retail & single-trader shops | Mid-size wholesale distributors | Large trading houses & multi-warehouse enterprises |
-| **Monthly Invoices** | Up to 300 / month | Up to 1,500 / month | Unlimited |
-| **Products & Catalog** | Up to 500 items | Up to 3,000 items | Unlimited |
-| **Customer Ledgers (Khata)** | Up to 150 accounts | Up to 1,000 accounts | Unlimited |
-| **Employee Logins** | 1 Admin | 1 Admin + 3 Staff | 1 Admin + Unlimited Staff |
-| **GST Tax Invoices & Dual Print** | Yes | Yes | Yes |
-| **Real-Time Stock Ledger** | Core | Advanced | Enterprise-grade with Telemetry |
-| **Supplier & Purchase Orders** | Basic | Complete | Complete with Multi-location |
-| **Custom Firm Header & DL/GSTIN**| Yes | Yes | Yes |
-| **Export Formats (PDF / Excel)** | PDF | PDF + Excel (XLSX) | PDF + Excel + Automated Backups |
-| **Priority Telephonic Support** | Standard | Priority | Dedicated Account Manager |
-
----
-
-## 2. Billing Durations & Volume Discounts
-
-Tenants can subscribe across flexible billing horizons with compounding discounts:
-* **Monthly**: Standard flexible billing for emerging businesses.
-* **Quarterly (3 Months)**: 5% duration incentive.
-* **Semi-Annual (6 Months)**: 10% duration incentive.
-* **Annual (12 Months)**: Best value (approx. 2 months free equivalent).
+| Dashboard & Daily Summary | ✅ | ✅ | ✅ |
+| Customer Directory & Product Catalog | ✅ | ✅ | ✅ |
+| Create/Edit Invoices (CGST+SGST & IGST) | ✅ | ✅ | ✅ |
+| Multi-Format Printing (A4 / Half-Sheet / 80mm / 58mm) | ✅ | ✅ | ✅ |
+| Encrypted Public Share Links & A4 PDF / CSV / Excel | ✅ | ✅ | ✅ |
+| Dual-Mode Multi-Batch + Expiry & FEFO Allocation | ✅ | ✅ | ✅ |
+| Payments & Daily Collections | — | ✅ | ✅ |
+| Credit Notes (w/ IGST Inheritance) & Customer Notes | — | ✅ | ✅ |
+| Customer Khata Ledgers, Outstanding & Manual Entries | — | ✅ | ✅ |
+| Suppliers, Inward Purchases & Purchase Reports | — | ✅ | ✅ |
+| Immutable Inventory Movement Ledger | — | ✅ | ✅ |
+| Employee Accounts & Granular RBAC Permissions | — | — | ✅ |
+| Employee Analytics & Administrative Activity Logs | — | — | ✅ |
+| Exact Slab-Wise GST Tax Reports (`CGST/SGST/IGST`) | — | — | ✅ |
+| Advanced Business Reports & Inventory Intelligence | — | — | ✅ |
 
 ---
 
 ## 3. Evaluation & Onboarding
 
-* **14-Day Free Trial**: Full access to all business tier capabilities with zero credit card required upfront.
-* **Seamless Transition**: Subscribing converts the trial tenant directly into an active paid subscription with zero data loss or re-configuration.
+* **14-Day Free Trial**: Every new tenant receives full evaluation access with zero credit card required upfront.
+* **Zero Data Loss Transition**: Subscribing or upgrading preserves all existing invoices, batch lots, suppliers, and customer ledgers cleanly.
+* **Referral Rewards**: Share tenant referral codes from **Subscription → Referrals** to earn bonus free days when qualified businesses subscribe.

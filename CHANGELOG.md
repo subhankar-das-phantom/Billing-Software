@@ -26,8 +26,16 @@ For full release notes with implementation details, see [GitHub Releases](https:
 - **Credit Note IGST Inheritance (`backend/models/CreditNote.js`, `backend/controllers/creditNoteController.js`, `frontend/src/pages/CreditNotes/CreditNoteCreatePage.jsx`, `CreditNoteViewPage.jsx`, `CreditNoteDocument.jsx`)**: Credit Notes automatically inherit `isIGST` from their parent invoice, store `igstAmount` / `totals.totalIGST`, and display `IGST` across UI cards, sheet prints, and thermal receipts.
 - **Exact DB-Aggregated GST Report (`backend/controllers/gstReportController.js`, `frontend/src/pages/Reports/GstReportPage.jsx`)**: Replaced the estimated 50/50 CGST/SGST split with exact item-level MongoDB aggregations (`taxable`, `cgst`, `sgst`, `igst`, `totalGst`, plus `interStateInvoices` count) and updated desktop/mobile breakdown tables with zero-CLS GPU transitions.
 
+### PDF Rendering, Public Share Layout & Documentation Sync
+- **Single-Invoice & Public Share PDFKit Layout Fix (`backend/controllers/invoice/invoiceExportController.ts`)**:
+  - Replaced hardcoded header (`60pt`), party card (`64pt`), and summary left-box (`110pt`) heights in `drawSingleInvoicePDF` with pre-measured dynamic PDFKit text heights (`measureTextHeight`), fixing multi-line `\n` buyer address overlap over `Ph / GSTIN` metadata and card spillover onto the table header.
+  - Replaced WinAnsi-incompatible `-₹` / `+₹` literals on `Total Discount` and `Round Off` rows with ASCII `-Rs. ` / `+Rs. ` matching `formatCurrency` (`- ¹469.33` glyph glitch eliminated).
+  - Temporarily cleared bottom margin bounds around footer rendering with `{ lineBreak: false }` and pre-checked summary + signatory clearance (`ensureSpace`) to prevent spurious blank trailing pages on both public share (`/api/public/invoice/:token/pdf`) and authenticated PDF downloads.
+- **Public AI Docs & Crawler Sync (`frontend/public/llms.txt`, `llms-full.txt`, `landing.md`, `frontend/public/docs/*.md`, `frontend/vite.config.js`, `frontend/vercel.json`)**: Aligned all AI-accessible Markdown references, bot User-Agent rules (`OAI-SearchBot`, `ChatGPT-User`, `Claude-Web`, `Claude-SearchBot`, `Perplexity-User`, `GoogleOther`), `%DOMAIN%` substitution, SaaS feature matrices, cookie-only auth security, Dual-Mode batch/FEFO inventory, and IGST billing documentation.
+
 ### Automated Verification
-- Added `backend/scripts/testInvoiceIGST.ts` (`13 PASSED, 0 FAILED`), extended `backend/scripts/testInvoiceSharing.ts` (`67 PASSED, 0 FAILED`), ran `backend/scripts/testInvoicePrintingRegression.ts` (`51 PASSED, 0 FAILED`), and verified clean `npx tsc --noEmit` and `npm run build` (`3/3` prerendered snapshots).
+- Expanded `backend/scripts/testInvoicePrintingRegression.ts` (`58 PASSED, 0 FAILED`) covering the public sharing DTO (`serializePublicInvoice` → `adaptPublicDTOToPDFInvoice` → `drawSingleInvoicePDF`) multi-line UP address layout, `-Rs.` currency formatting, 1-page `/Count 1` fitting, IGST long-words scaling, and 32-item multi-page boundary without blank Page 3.
+- Verified `backend/scripts/testInvoiceIGST.ts` (`13 PASSED, 0 FAILED`), `backend/scripts/testInvoiceSharing.ts` (`67 PASSED, 0 FAILED`), `npx tsc --noEmit` (0 errors), and `npm run build` (`vite` + `prerender`).
 
 ---
 

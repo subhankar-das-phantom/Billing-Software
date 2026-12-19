@@ -1,51 +1,49 @@
-# Bharat Enterprise — Product Overview
+# Bharat Enterprise — Product Overview (v2.13.0)
 
-> The Cloud Operating System for Modern Indian Distribution, Wholesale Commerce, and Retail Enterprises.
+> The Operating System for Modern Indian Distribution, Wholesale Commerce, and Pharmaceutical/FMCG Trade.
 
-Bharat Enterprise is a high-performance, multi-tenant cloud operations platform built specifically for Indian businesses—including wholesale distributors, pharmaceutical stockists, FMCG traders, hardware dealers, and manufacturers. It replaces disconnected offline spreadsheets and legacy desktop accounting tools with a unified, real-time operating system covering GST-compliant invoicing, live stock management, B2B customer khata ledgers, purchase workflows, and financial business intelligence.
+Bharat Enterprise is a multi-tenant cloud business operations platform engineered for Indian wholesale distributors, pharmaceutical stockists, FMCG traders, and retail enterprises. It unifies GST/IGST billing, dual-mode batch and expiry inventory, B2B customer khata ledgers, inward purchasing, multi-format printing, and operational telemetry in a single browser-accessible system.
 
 ---
 
 ## Target Audience & Industry Verticals
 
-* **FMCG & Consumer Goods Distributors**: High-volume, rapid-turnover trading businesses requiring sub-second invoice generation, scheme discount calculations, and immediate stock synchronization.
-* **Pharmaceutical & Medical Stockists**: Regulated distributors managing HSN/SAC codes, drug license numbers (DL), and statutory GST compliance.
-* **Wholesale & Building Material Traders**: Enterprises managing multi-tier customer credit, running khata ledgers, outstanding debt tracking, and partial settlement workflows.
-* **Manufacturers & Assemblers**: Operations tracking raw procurement, supplier invoices, sales returns, and central inventory audit logs.
+* **Pharmaceutical & Medical Stockists**: Regulated distributors managing batch lot numbers, expiration dates (`MM/YY`), multiple MRPs per SKU, FEFO dispatch, Drug License numbers (DL Forms 20B/21B), and HSN/GST compliance.
+* **FMCG & Consumer Goods Distributors**: High-volume trading workflows with free scheme quantities (`Qty + Fr`), line discounts, UPI/Cash/bank collections, and running customer passbooks.
+* **Inter-State & Wholesale B2B Traders**: Businesses billing both intra-state (**CGST + SGST**) and out-of-state (**IGST**) buyers with multi-tier credit and receivable aging audits.
 
 ---
 
 ## Core Operational Modules
 
-1. **Statutory GST Billing & Invoicing**:
-   * Fully compliant tax invoices with automatic CGST, SGST, and IGST breakdowns.
-   * Standard HSN/SAC code classification, reverse charge flags, and rate-per-unit calculations.
-   * Dual-copy and triplicate print layouts (Original for Recipient, Duplicate for Transporter, Triplicate for Supplier).
-   * Idempotent invoice creation with client-side deduplication keys.
+1. **Statutory GST & Inter-State IGST Billing**:
+   * Itemized invoices (`INV-YYYY-XXXX`) with intra-state `CGST + SGST` (50/50 split) and 1-click **"Out-of-State Bill (IGST)"** support across Create, Edit, and View (`PUT /api/invoices/:id/tax-type`).
+   * Return Credit Notes with automatic `isIGST` inheritance and Section 34 toggle protection.
+   * Encrypted public invoice share links (`PublicInvoicePage`) and single-page A4 PDF / Excel (`.xlsx`) / CSV exports.
+   * Idempotent creation with client-side deduplication keys (`createRequestId`).
 
-2. **Real-Time Inventory Control**:
-   * Single source of truth for stock quantities via `Product.currentStockQty`.
-   * Complete, immutable audit log of all stock movements (`StockMovement`) tracking sales deductions, purchase additions, and physical reconciliations.
-   * Real-time low-stock alerts and inventory intelligence metrics.
+2. **Format-Aware Document Printing**:
+   * Built-in sheet and POS roll renderers for `A4 1x Full Page`, `A4 2x Half Sheet` (with cut divider), `A4 1x Half Sheet`, `Thermal 80mm`, and `Thermal 58mm`.
+   * Canonical 12-column toggle customization (`Qty`, `Fr`, `Product Name`, `HSN`, `Batch`, `Expiry`, `MRP`, `Rate`, `Net`, `Disc%`, `GST%`, `Amount`) and account-wide default preferences (**Settings → Printing**).
 
-3. **B2B Customer Khata & Accounts Receivable**:
-   * Digital running ledger for every customer with exact visual parity down to the paisa (`decimals={2}`).
-   * Real-time outstanding debt tracking, credit limits, and aging receivables audits.
-   * Linked invoice settlements, credit notes, and manual balance adjustments.
+3. **Dual-Mode Multi-Batch / FEFO Inventory & Purchasing**:
+   * Supports both standard pooled stock (`Batch OFF`) and lot-tracked expiry inventory (`Batch ON`) with automated **FEFO/FIFO** picking and manual multi-batch split modals.
+   * Full inward Supplier & Purchase Bill lifecycle (`DRAFT → COMPLETED → CANCELLED`).
+   * Complete, immutable `StockMovement` ledger tracking sales, purchases, returns, cancellations, and manual reconciliations.
+   * Proactive Inventory Intelligence flagging 30/60/90-day expiring batches, low stock, and dormant items.
 
-4. **Procurement & Supplier Management**:
-   * Comprehensive vendor registries with GSTIN, PAN, DL, and state codes.
-   * Purchase order tracking, stock intake receipts, and supplier payment balances.
+4. **B2B Customer Khata & Collections**:
+   * Real-time customer ledger tracking credit invoices, Cash/UPI/NEFT/RTGS/Cheque settlements, credit notes, and manual adjustments with 2-decimal precision (`'en-IN'`).
+   * Daily collection breakdowns and receivables aging analysis.
 
-5. **Operational Telemetry & Business Intelligence**:
-   * Real-time sales velocity, collection efficiency ratios, gross margins, and customer acquisition indicators.
-   * Daily and monthly GST summary reports ready for GSTR-1 and GSTR-3B filings.
+5. **Role-Based Access Control (RBAC) & Exact GST Telemetry**:
+   * Admin vs Staff role isolation, granular module permissions, activity audit trails, and exact slab-wise GST aggregation (`0%`, `5%`, `12%`, `18%`, `28%`) splitting CGST, SGST, and IGST accurately for CA exports.
 
 ---
 
 ## Key Technical Characteristics
 
-* **Multi-Tenant SaaS Architecture**: Strict data isolation enforced at the database query level via `tenantId` indexed fields.
-* **Stateless API Backend**: Node.js and Express REST services designed for horizontal scalability.
-* **Fast Single-Page Application (SPA)**: Built with React 19, Vite, Tailwind CSS, and TanStack React Query for instantaneous local navigation.
-* **Zero Financial Truncation**: All monetary values are processed and displayed with 2 decimal places using Indian numbering formatting (`en-IN`).
+* **Multi-Tenant Isolation**: Every domain collection enforces scoped `tenantId` checks derived from verified sessions.
+* **Cookie-Only Client Authentication**: `httpOnly` secure cookies (`withCredentials: true`), zero `localStorage` tokens, and `verifyRequestOrigin` CSRF guards.
+* **Stateless API & ACID Guarantees**: Express REST services backed by MongoDB multi-document transactions (`session.withTransaction`) and atomic `$inc` operators.
+* **Fast React 19 SPA**: Instant UI responsiveness via Vite, Tailwind CSS, TanStack React Query, `useSWR` pre-seeding, debounced search, and list virtualization (`@tanstack/react-virtual`).

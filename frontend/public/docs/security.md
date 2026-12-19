@@ -1,46 +1,36 @@
-# Bharat Enterprise — Security, Architecture & Data Protection
+# Bharat Enterprise — Security, Architecture & Data Protection (v2.13.0)
 
-> Multi-tenant defense, authentication, cryptographic hashing, role-based access control (RBAC), and network security.
+> Cookie-only `httpOnly` JWT sessions, strict `tenantId` isolation, granular RBAC, anti-abuse guards, and encrypted public invoice sharing.
 
-Bharat Enterprise is engineered to meet strict data isolation and enterprise-grade security standards.
-
----
-
-## 1. Authentication & Session Security
-
-* **JWT (JSON Web Tokens)**: Cryptographically signed tokens using `HS256` algorithms with configurable expiry lifetimes.
-* **Dual-Mode Token Transport**: For high-throughput cross-origin SPA requests, offline demo mode, and SSE stream compatibility, tokens are delivered via `httpOnly` secure cookies while the client SPA includes the token in `Authorization: Bearer <token>` headers. Backend middleware evaluates cookies first with Authorization header fallback. (A dedicated transition roadmap to pure `httpOnly` cookie authentication is maintained in `AUTH_MIGRATION_ROADMAP.md`).
-* **Password Hashing**: User passwords are encrypted using `bcryptjs` with high work factors (10+ salt rounds). Plaintext passwords are never logged or stored.
+Bharat Enterprise is engineered with defense-in-depth protections covering session credentials, multi-tenant boundaries, input sanitization, and customer-shared documents.
 
 ---
 
-## 2. Multi-Tenant Boundary Enforcement
+## 1. Cookie-Only Client Authentication & Session Security (v2.11.0+)
 
-* **Logical Data Separation**: Multi-tenancy is enforced directly through foreign key references (`tenantId`).
-* **Cross-Tenant Attack Immunization**: Every controller and service method resolves `tenantId` strictly from the authenticated JWT session (`req.user.tenantId` or `req.admin._id`), never from client-controlled request parameters or query bodies. Any attempt to query or update an entity belonging to another tenant yields a `404 Not Found` or `403 Forbidden` response.
-
----
-
-## 3. Role-Based Access Control (RBAC)
-
-The platform distinguishes between administrative owners and operational staff:
-* **Admin Role**: Complete governance over subscription settings, firm branding, financial reporting, employee creation, and ledger reversals.
-* **Employee Role**: Granular permission switches (`invoices.create`, `invoices.view`, `customers.edit`, `products.view`). Staff cannot alter master firm preferences or subscription tiers.
-* **Activity Audit Trail**: Sensitive operations (e.g. price modifications, manual balance reconciliations, invoice cancellations) log the acting user ID and user type (`Admin` vs `Employee`).
+* **HTTP-Only Cookie Transport**: Authentication endpoints (`/api/auth/login`, `/api/auth/register`, `/api/auth/employee/login`) issue signed JWTs exclusively inside `httpOnly`, `secure`, `sameSite` cookies transmitted automatically via `withCredentials: true`.
+* **Zero Client Token Exposure**: API JSON login responses omit raw token strings, the React SPA persists zero JWT tokens in `localStorage` or `Authorization` headers, and real-time Server-Sent Events (`/api/stock-events`) authenticate natively via cookies without exposing `?token=` query parameters.
+* **Password Standards**: Passwords are hashed using `bcryptjs` (10+ salt rounds) and enforce an 8-character minimum alphanumeric complexity requirement (`/^(?=.*[a-zA-Z])(?=.*\d)/`). Plaintext passwords are never logged or returned.
 
 ---
 
-## 4. Network & Application Defense
+## 2. CSRF Defense, Request Limits & Signup Protection
 
-* **Helmet Security Headers**: Strict Content-Security-Policy (CSP), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, and `Strict-Transport-Security` (HSTS).
-* **Rate Limiting**: Express middleware enforces tiered IP-based and user-based request throttling (`authLimiter`, `generalLimiter`) to prevent brute-force attacks and denial-of-service attempts.
-* **Input Sanitization**: All inbound parameters pass through schema-driven validators (`express-validator`) enforcing strict types, positive numeric boundaries, and string lengths before reaching domain logic.
+* **Origin & Custom Header Verification**: Mutating routes enforce `verifyRequestOrigin` validation alongside browser Same-Origin policies and `X-Requested-With: XMLHttpRequest` request headers.
+* **Anti-Abuse Registration Controls**: Signup routes enforce a strict `registerLimiter` (5 req/hr prod), an off-screen honeypot trap field, $O(1)$ disposable/burner email domain blocking, `ALLOW_PUBLIC_REGISTRATION` operational toggle, and optional `REGISTRATION_SECRET` invite validation.
+* **DoS Payload & Query Bounds**: Request bodies are capped at `1mb` (HTTP 413 on excess), all list endpoints clamp pagination bounds (`Math.min(100, Math.max(1, limit))`), and production error handlers redact raw stack traces.
 
 ---
 
-## 5. Public Capability Tokens & Share Security
+## 3. Multi-Tenant Boundary & Granular RBAC
 
-* **Dedicated Cryptographic Secret**: Share token encryption uses AES-256-GCM authenticated encryption derived strictly from `SHARE_TOKEN_SECRET` (never reusing `JWT_SECRET`).
-* **Search Engine Indexing Prevention**: Public share routes are protected with `X-Robots-Tag: noindex, nofollow, noarchive` and dynamically injected `<meta name="robots" content="noindex,nofollow,noarchive">` in document heads.
-* **Explicit Caching Policy**: Customer-facing share endpoints enforce `Cache-Control: private, no-store` to prevent caching by public proxies or shared intermediate caches.
-* **Public Data Minimization Contract**: Public invoice views and PDF rendering strictly consume sanitized DTO payloads (`adaptPublicDTOToPDFInvoice`), mathematically preventing internal database IDs, tenant details, and profit margins from reaching public representations.
+* **Server-Derived `tenantId` Enforcement**: Every query, update, aggregation, and export scopes strictly by `tenantId` extracted from the authenticated user/session context—never from request params or bodies.
+* **Admin vs. Employee RBAC**: Destructive hard-deletes (`DELETE /api/payments/:id`, `/api/customers/:id`, `/api/products/:id`), subscription governance, and employee provisioning are locked to `adminOnly`, while staff accounts operate strictly within assigned module switches (`invoices.create`, `invoices.edit`, `customers.view`, etc.) logged to immutable activity audits.
+
+---
+
+## 4. Network Headers & Public Share Cryptographic Hygiene
+
+* **Security Headers**: Strict `Content-Security-Policy` (CSP), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Strict-Transport-Security` (HSTS), and CORS protections.
+* **Encrypted Public Share Tokens**: Invoice sharing uses AES-256-GCM authenticated encryption driven by a dedicated `SHARE_TOKEN_SECRET` and indexed by unique SHA-256 token hashes.
+* **Public Privacy & Crawler Isolation**: Customer share routes enforce `X-Robots-Tag: noindex, nofollow, noarchive`, `Cache-Control: private, no-store`, and sanitized DTO projections (`serializePublicInvoice` + `adaptPublicDTOToPDFInvoice`) so internal IDs, tenant refs, and purchase costs never leave the server.

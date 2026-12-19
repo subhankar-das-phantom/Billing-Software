@@ -182,14 +182,24 @@ html.dark .invoice-copy {
 
 ---
 
+## 📑 Server-Side Single-Invoice & Public Share PDF (`drawSingleInvoicePDF`)
+
+Both authenticated single-invoice PDF exports (`backend/controllers/invoice/invoiceExportController.ts`) and public shared link PDFs (`publicShareController.ts` via `adaptPublicDTOToPDFInvoice`) render in **A4 Portrait (`595.28 × 841.89 pt`, `margin: 30 pt`)** using `PDFKit`:
+- **Pre-Measured Card Heights (`measureTextHeight`)**: Header firm/UPI blocks, dual party cards (supporting multi-line `\n` buyer delivery addresses), and left summary boxes (`Amount in Words` + `Terms & Conditions`) calculate wrapped heights *before* drawing background fills so child lines never overlap `Ph/GSTIN` rows or spill onto the table header.
+- **WinAnsi Currency Safety**: All monetary figures—including negative discounts (`-Rs. ...`) and signed `Round Off` (`+Rs. ` / `-Rs. `)—use ASCII `Rs. ` instead of Unicode `₹` to avoid WinAnsi glyph corruption (`¹`) and horizontal text clipping.
+- **Margin-Safe Bottom Footer**: The bottom footer rule and caption temporarily reset `doc.page.margins.bottom` inside `{ lineBreak: false }` after checking `ensureSpace(...)` for summary + signatory heights so PDFKit never triggers spurious blank trailing pages.
+
+---
+
 ## 🔧 Quick Adjustment Reference
 
 | To Change... | Edit File | Property / Setting |
 |-------------|-----------|--------------------|
-| **Default page margins** | `PrintTransport.js` | `@page { size: A4 portrait; margin: 0; }` |
+| **Default page margins** | `PrintTransport.js` | `@page { size: A4 portrait; margin: 6mm; }` (sheet) / `2mm` (thermal) |
 | **Full-page invoice height** | `InvoiceDocument.jsx` | `min-h-[265mm]` on `.invoice-copy` |
 | **Half-sheet cut height** | `InvoiceDocument.jsx` & `index.css` | `min-h-[140.5mm] h-[140.5mm]` on `.invoice-copy` |
-| **Thermal 80mm roll width** | `index.css` & `PrintTransport.js` | `74mm` in CSS, `80mm auto; margin: 0;` in `@page` |
-| **Thermal 58mm roll width** | `index.css` & `PrintTransport.js` | `52mm` in CSS, `58mm auto; margin: 0;` in `@page` |
+| **Thermal 80mm roll width** | `index.css` & `PrintTransport.js` | `74mm` in CSS, `80mm auto; margin: 2mm;` in `@page` |
+| **Thermal 58mm roll width** | `index.css` & `PrintTransport.js` | `52mm` in CSS, `58mm auto; margin: 2mm;` in `@page` |
 | **Table filler row style** | `InvoiceDocument.jsx` | `<tr className="filler-row" style={{ height: 'auto' }}>` |
 | **Ledger font size** | `LedgerDocument.jsx` | `fontSize: isA5 ? '8px' : '9px'` |
+| **Single / Public A4 PDF** | `invoiceExportController.ts` | `drawSingleInvoicePDF` (`measureTextHeight`, `formatCurrency`) |

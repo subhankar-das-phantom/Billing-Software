@@ -87,11 +87,11 @@ Pure cookie transport exposes mutating state endpoints (e.g. `POST /api/invoices
 
 ## 4. Phase-by-Phase Execution Plan
 
-| Phase | Milestone | Scope | Breaking? |
+| Phase | Milestone | Scope | Status |
 | :--- | :--- | :--- | :---: |
-| **Phase 1 (v2.9.2)** | **Documentation & Safety Alignment** | Accurately document dual-mode auth. Remove premature claims of pure cookie auth from public docs. Validate CSP and Helmet headers. | No |
-| **Phase 2 (v3.0.0-rc)** | **Unified Domain & CSRF Layer** | Map apex custom domain. Implement CSRF protection middleware and header validation. | No |
-| **Phase 3 (v3.0.0)** | **Pure Cookie Cutover** | Remove token string from login response. Deprecate `localStorage.getItem('token')` in frontend. Enforce `__Host-token` cookie. | Yes (Clean Session Re-login) |
+| **Phase 1 (v2.9.2)** | **Documentation & Safety Alignment** | Document dual-mode baseline & CSP/Helmet guardrails. | Completed |
+| **Phase 2 (v2.11.0)** | **Cookie-Only Client & CSRF Layer** | Removed JWT strings from auth JSON responses and `localStorage`; migrated API/SSE requests to `withCredentials: true`; enforced `verifyRequestOrigin` CSRF origin verification and custom header checks. | **Completed** |
+| **Phase 3 (Future Apex Domain)** | **Apex Domain `__Host-token` Lock** | Enforce single apex domain (`app.` / `api.`) to upgrade cookies from `SameSite=None` to first-party `__Host-token` (`SameSite=Lax/Strict`) and retire legacy `Authorization` fallback completely. | Pending Apex Domain |
 
 ---
 

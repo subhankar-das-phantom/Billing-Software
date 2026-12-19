@@ -1,41 +1,48 @@
 # Bharat Enterprise — Privacy Policy
 
-> Authoritative Privacy Policy for Bharat Enterprise Billing System detailing data collection, processing, isolation, and user controls. Effective Date: September 2, 2026 (Version 2.0.0).
+> Authoritative Privacy Policy summary for Bharat Enterprise Billing System detailing data collection, HTTP-only cookie isolation, tenant separation, and user export controls. Effective Date: September 2, 2026 (Version 2.0.0).
 
 ---
 
 ## 1. Introduction
 
-Welcome to **Bharat Enterprise Billing System** ("Platform", "we", "us", or "our"). We are a cloud-based, multi-tenant billing, inventory, purchasing, and business management platform designed for wholesale distributors, retailers, stockists, and enterprises across India.
+Welcome to **Bharat Enterprise Billing System** ("Platform", "we", "us", or "our"). We are a cloud-based, multi-tenant billing, dual-mode batch inventory, purchasing, and khata management platform built for Indian wholesale distributors, medical stockists, retailers, and commercial enterprises.
 
-We are dedicated to safeguarding the privacy and security of your commercial and personal data. This Privacy Policy explains what information we process, why we process it, how we protect it, and the controls you have over your data.
+This Privacy Policy explains what operational and personal information we collect, how it is protected inside isolated tenant workspaces, and what rights Administrators hold over their business data.
 
 ---
 
 ## 2. Information We Collect & Process
 
-We collect and process only the information necessary to provide you with a reliable billing, invoicing, purchasing, inventory management, and operational reporting experience:
+We process only information required to deliver invoicing, stock control, customer ledgers, and SaaS account security:
 
-* **Account & Authentication Information**: Full name, official email address, contact phone number, registered firm name, commercial address, and encrypted account credentials (passwords hashed using `bcryptjs`; never stored in plaintext).
-* **Customer & Ledger Data**: Customer business names, billing/shipping addresses, phone numbers, email addresses, GSTIN, running ledger entries, and outstanding debt balances.
-* **Supplier & Procurement Data**: Vendor business names, contact persons, billing addresses, GSTIN numbers, state codes, payment terms, and inward purchase records.
-* **Inventory & Movement Data**: Product catalog configurations, real-time stock quantities (`currentStockQty`), and immutable `StockMovement` ledger entries recording sales, purchases, and reconciliations.
-* **Invoice & Payment Data**: Tax invoices, proforma bills, credit notes, itemized rates, discounts, GST breakdowns, and customer payment receipts.
-* **Employee & RBAC Data**: Staff user profiles, assigned system roles, and activity logs documenting administrative actions.
-* **Subscription & Billing Data**: Active subscription tier (Starter, Business, or Professional), billing frequency, validity period, and support correspondence records.
-
----
-
-## 3. Data Protection & Tenant Isolation
-
-* **Strict Multi-Tenant Separation**: All data records are partitioned logically by tenant (`tenantId`). Data belonging to your enterprise is inaccessible to any other tenant on the platform.
-* **Zero Commercial Exploitation**: We do **not** sell, rent, monetize, or broker your business data, customer ledgers, invoices, or supplier registries to third-party advertisers or data brokers.
-* **Encryption in Transit**: All communication between your browser and our backend infrastructure is encrypted using Transport Layer Security (TLS 1.2 / TLS 1.3).
-* **Financial Data Security**: We do not store credit/debit card numbers or bank account credentials on our servers. All subscription invoices and renewals are coordinated through official business channels.
+* **Account & Authentication Data**: Full name, email address, phone number, registered firm name/address, and cryptographically hashed passwords (`bcryptjs`; never stored in plaintext).
+* **Customer & Ledger Records**: Party names, delivery/billing addresses, phone/email contact data, GSTIN, Drug License (`DL`) metadata, running receivable balances, and manual adjustments.
+* **Supplier, Batch & Procurement Data**: Vendor identities, GSTIN, state codes, inward purchase bills, SKU catalogs, batch lot numbers, expiration dates, MRPs, and immutable `StockMovement` logs.
+* **Invoices, Tax & Payment Records**: Intra-state CGST/SGST and inter-state IGST tax invoices, Credit Notes, itemized rates/discounts, customer payment receipt logs (Cash, UPI, Bank, Cheque reference metadata), and encrypted share tokens.
+* **Staff & Audit Logs**: Staff usernames, RBAC permissions, and activity audit trails attributing create/edit/cancel actions.
+* **Subscription & Referral Data**: Active tier (`Starter`, `Business`, `Professional`), billing cycle, referral attribution/bonus days, and support/payment verification metadata.
 
 ---
 
-## 4. Your Rights & Data Portability
+## 3. Authentication Cookies & Browser Storage Handling
 
-* **Complete Exportability**: You retain full ownership of your commercial data. You may export customer directories, product lists, invoice registries, and GST reports in standard formats (PDF, Excel/CSV) at any time.
-* **Account Deletion & Rectification**: Organization Admins can request complete termination and purging of their tenant account and associated databases by contacting platform support.
+* **HTTP-Only Session Cookies**: Authenticated sessions store signed credentials inside strictly sandboxed `httpOnly`, `secure`, `sameSite` browser cookies isolated from JavaScript access to prevent XSS credential extraction.
+* **Client UI Preferences**: Non-sensitive UI preferences (such as dark/light mode, print defaults, and Frame-0 display hydration) may be persisted cleanly in browser storage without storing raw secret tokens.
+* **Zero Ad Trackers**: We do **not** deploy third-party advertising cookies, retargeting pixels, or behavioral trackers.
+
+---
+
+## 4. Data Protection & Strict Tenant Isolation
+
+* **Logical `tenantId` Separation**: Every tenant's invoices, batches, customers, and financial records are isolated by indexed `tenantId` keys and inaccessible across organizations.
+* **Zero Commercial Sale**: We never sell, rent, or broker tenant data, customer registries, or transaction volumes to advertisers or data brokers.
+* **Public Shared Links**: Shared customer invoice URLs use encrypted non-indexed links (`noindex, nofollow, noarchive`, `private, no-store`) and strip internal costs, margins, and database IDs.
+* **Transport Encryption**: Traffic between browsers, APIs, and database clusters is encrypted via TLS 1.2 / TLS 1.3.
+
+---
+
+## 5. Data Ownership, Exports & Account Deletion
+
+* **100% Data Ownership & Portability**: Tenants retain complete ownership of their commercial data and can export invoices, GST reports, inventory books, and ledger statements in PDF, Excel (`.xlsx`), and CSV formats at any time.
+* **Rectification & Purging**: Organization Administrators may update tenant records in-app or request permanent tenant deletion by contacting `support.bharatenterprise@gmail.com`.

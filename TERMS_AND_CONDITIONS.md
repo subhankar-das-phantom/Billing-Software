@@ -2,7 +2,7 @@
 
 **Bharat Enterprise Billing System**
 
-*Last Updated: May 17, 2026*
+*Last Updated: September 2, 2026 (Version 2.0.0)*
 
 ---
 
@@ -144,9 +144,9 @@ Violations may result in immediate account suspension or termination.
 
 ## 14. Third-Party Services
 
-- The Platform relies on **MongoDB Atlas**, **Vercel**, and **Render** for infrastructure.
+- The Platform relies on **MongoDB Atlas**, **Vercel**, **Render**, and **Razorpay** (for optional subscription gateway processing) for cloud infrastructure and billing operations.
 - We are not responsible for availability or security of third-party services.
-- No current integration with payment gateways, social logins, or ad networks.
+- No integration with social media logins or third-party ad networks.
 - Future integrations will be reflected in updated Terms.
 
 ---
@@ -187,13 +187,12 @@ Violations may result in immediate account suspension or termination.
 
 ---
 
-## 18. Future Subscription & Billing Terms
+## 18. Subscription Tiers & Billing Terms
 
-- The Platform is currently offered **free of charge** during its launch phase.
-- **Paid plans** or premium features may be introduced in the future.
-- Existing users will receive advance notice of pricing changes.
-- Early adopters may receive preferential pricing.
-- We will never charge without explicit consent and prior notification.
+- New tenant accounts receive a **14-day evaluation trial** followed by feature-gated commercial tiers (**Starter**, **Business**, and **Professional**) across monthly, quarterly, half-yearly, and annual billing cycles.
+- Accounts past grace validity enter read-only mode where historical records remain viewable and exportable while new write operations are suspended until renewal.
+- Subscription fees exclude applicable Indian taxes (GST) unless stated otherwise and are handled through approved gateway flows or official support coordination (`support.bharatenterprise@gmail.com`).
+- Any pricing updates for future renewals are communicated with advance notice.
 
 ---
 
@@ -226,17 +225,17 @@ Violations may result in immediate account suspension or termination.
 | Employee Access | Admin-managed; employees don't own data |
 | Financial Data | Users responsible for accuracy |
 | GST Compliance | Users must verify compliance |
-| Payment Data | No card/UPI data stored |
+| Payment Processing | Customer bills record business references only; subscription checkout uses Razorpay / support coordination |
 | Service Availability | Best effort; no 100% uptime guarantee |
 | Backups | For disaster recovery; may persist temporarily |
 | Acceptable Use | No abuse, reverse engineering, or resale |
 | Intellectual Property | Platform IP belongs to Bharat Enterprise |
-| Future Pricing | Paid plans may come with advance notice |
+| SaaS Subscriptions | 14-day trial followed by Starter, Business, and Professional tiers |
 | Governing Law | Indian law; Indian courts |
 | Target Market | Indian businesses |
 
 ---
 
-*These Terms & Conditions are effective as of May 17, 2026.*
+*These Terms & Conditions are effective as of September 2, 2026 (Version 2.0.0).*
 
 *© 2026 Bharat Enterprise Billing System. All rights reserved.*
