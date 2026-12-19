@@ -75,9 +75,10 @@ export function buildSpecimenInvoiceLine({
   quantity,
   gstPercentage,
   schemeDiscount = 0,
+  isIGST = false,
 }) {
   const exTaxRate = removeGST(inclusiveRate, gstPercentage);
-  const amounts = calculateItemAmounts(quantity, exTaxRate, gstPercentage, schemeDiscount);
+  const amounts = calculateItemAmounts(quantity, exTaxRate, gstPercentage, schemeDiscount, isIGST);
   return {
     name,
     hsnCode,
@@ -87,6 +88,7 @@ export function buildSpecimenInvoiceLine({
     inclusiveRate,
     exTaxRate,
     schemeDiscount,
+    isIGST,
     ...amounts,
   };
 }

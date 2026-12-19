@@ -27,7 +27,7 @@ export const FOOTER_SECTIONS = [
   {
     title: 'Everyday Work',
     links: [
-      { label: 'GST Billing (CGST + SGST)', href: '#billing' },
+      { label: 'GST & IGST Billing', href: '#billing' },
       { label: 'Batch & Expiry Tracking', href: '#inventory' },
       { label: 'Customer Khata Passbook', href: '#ledger' },
       { label: 'Monthly Sales & Tax Reports', href: '#analytics' },
@@ -39,7 +39,7 @@ export const FOOTER_SECTIONS = [
     links: [
       { label: 'A4 Single & 2-Copy Bills', href: '#gst' },
       { label: '80mm & 58mm Thermal Slips', href: '#gst' },
-      { label: 'WhatsApp Invoice Link & PDF', href: '#billing' },
+      { label: 'Public Invoice Link & PDF', href: '#billing' },
       { label: 'Separate MRP Bill Lines', href: '#inventory' },
     ],
   },
@@ -57,6 +57,18 @@ export const FOOTER_SECTIONS = [
     links: [
       { label: 'Terms of Service', href: '/terms' },
       { label: 'Privacy Policy', href: '/privacy-policy' },
+      { label: 'Product Docs', href: '/docs/overview.md', staticDoc: true },
+      { label: 'GST & IGST Spec', href: '/docs/gst-billing.md', staticDoc: true },
     ],
   },
+];
+
+export const AI_DOC_LINKS = [
+  { label: 'Documentation Overview', href: '/docs/overview.md' },
+  { label: 'GST & IGST Specification', href: '/docs/gst-billing.md' },
+  { label: 'Batch & Inventory Guide', href: '/docs/inventory.md' },
+  { label: 'Plans & Pricing Docs', href: '/docs/pricing.md' },
+  { label: 'Security Architecture', href: '/docs/security.md' },
+  { label: 'llms.txt', href: '/llms.txt' },
+  { label: 'llms-full.txt', href: '/llms-full.txt' },
 ];

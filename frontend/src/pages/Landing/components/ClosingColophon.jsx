@@ -38,7 +38,7 @@ export default function ClosingColophon() {
           <div className="pt-4 border-t border-[var(--be-border)] flex flex-wrap items-center gap-x-3 gap-y-2 be-font-mono text-xs text-[var(--be-text-secondary)]">
             <span>{!isError && trialDays ? `${trialDays}-day free trial` : 'Free trial included'}</span>
             <span className="text-[var(--be-border-strong)]" aria-hidden="true">·</span>
-            <span>GST-ready CGST & SGST bills</span>
+            <span>GST-ready CGST, SGST & IGST bills</span>
             <span className="text-[var(--be-border-strong)]" aria-hidden="true">·</span>
             <span>
               {!isError && minStartingPrice
