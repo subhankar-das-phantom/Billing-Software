@@ -6,14 +6,19 @@
 
 export const FAQS = [
   {
-    question: 'How does Bharat Enterprise work out CGST and SGST from MRP or selling rates?',
+    question: 'Does Bharat Enterprise support both CGST/SGST and out-of-state IGST billing?',
     answer:
-      'Your catalog rates include GST. When billing a customer, Bharat Enterprise separates the base taxable value and splits Central GST (CGST) and State GST (SGST) line-by-line with HSN codes, item discounts, whole-rupee round-off, and rupee wording.',
+      'Yes. Catalog rates automatically calculate base taxable value line-by-line with HSN codes, item discounts, whole-rupee round-off, and rupee wording. Invoices default to intra-state CGST + SGST (50/50 split), and a built-in Out-of-State Bill (IGST) toggle on Invoice Create, Edit, and View switches 100% of GST to IGST across prints, A4 PDFs, Excel/CSV exports, Credit Notes, and GST Reports.',
+  },
+  {
+    question: 'Do Credit Notes inherit IGST from the original invoice?',
+    answer:
+      'Yes. Return Credit Notes automatically inherit whether the parent bill used CGST+SGST or IGST, ensuring stock restoral, customer Khata credits, and GST Section 34 tax returns match cleanly. Once a Credit Note is issued, toggling the parent invoice tax regime is safely locked.',
   },
   {
     question: 'How does expiry-first batch selling work when new stock arrives with a different MRP?',
     answer:
-      'Every purchase lot keeps its own batch number, expiry date, purchase price, and MRP. Auto mode picks the earliest-expiring stock first so nothing spoils on the shelf. You can also choose batches manually; batches with different MRPs, selling rates, or tax rates automatically print on separate invoice lines.',
+      'Every purchase lot keeps its own batch number, expiry date, purchase price, and MRP. Auto FEFO/FIFO mode picks the earliest-expiring stock first so nothing spoils on the shelf, or you can run in pooled Batch OFF mode. You can also choose batches manually; batches with different MRPs, selling rates, or tax rates automatically print on separate invoice lines.',
   },
   {
     question: 'How does Customer Khata keep bills, payments, and returns accurate?',
@@ -23,7 +28,7 @@ export const FAQS = [
   {
     question: 'Which printers and receipt sizes does Bharat Enterprise support?',
     answer:
-      'Print directly to standard A4 sheets, A4 2-copy half-sheets (Customer Copy & Office/Transport Copy separated along a 148.5 mm cut line with an automatic alert when a bill exceeds 12 rows), 80mm counter rolls, and compact 58mm thermal slips. You can also send customers a private invoice link with a PDF download.',
+      'Print directly to A4 Full sheets, A4 2-copy half-sheets (Customer Copy & Office/Transport Copy separated along a 148.5 mm cut line with an automatic alert above 12 rows), 1x Half-Sheet, 80mm counter rolls, and compact 58mm thermal slips. You can also send customers a private encrypted invoice link with an A4 Portrait PDF download.',
   },
   {
     question: 'Can I restrict what staff members can see or edit?',
@@ -38,6 +43,6 @@ export const FAQS = [
   {
     question: 'Can I download GST and accounting reports for my CA?',
     answer:
-      'Yes. Daily bill registers, 5-slab GST tax reports (0%, 5%, 12%, 18%, 28%), stock ledgers, purchase records, and customer Khata statements all export directly to CSV and PDF.',
+      'Yes. Daily bill registers, exact 5-slab GST tax reports (0%, 5%, 12%, 18%, 28% with CGST, SGST, IGST, and inter-state counts), stock ledgers, purchase records, and customer Khata statements all export directly to Excel, CSV, and PDF.',
   },
 ];

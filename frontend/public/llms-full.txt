@@ -1,121 +1,112 @@
-# Bharat Enterprise — Consolidated Product Documentation & System Reference
+# Bharat Enterprise — Consolidated Product Documentation & AI System Reference (v2.13.0)
 
-> The Cloud Operating System for Modern Indian Distribution: Itemized GST Billing, Real-Time Inventory Ledger, Customer Khata, and SaaS Operations.
+> The Operating System for Modern Indian Distribution: Itemized GST & Inter-State IGST Billing, Dual-Mode Multi-Batch/FEFO Inventory, Customer Khata Ledgers, Format-Aware Printing, and Multi-Tenant SaaS Controls.
 
-This single-file document aggregates the complete technical, operational, architectural, and legal documentation for the Bharat Enterprise Billing System platform.
+**Landing & Docs:** %DOMAIN%/landing  
+**Sign In:** %DOMAIN%/login  
+**Register (14-Day Free Trial):** %DOMAIN%/register
 
----
-
-# Section 1: Product Overview
-
-Bharat Enterprise is a high-performance, multi-tenant cloud operations platform built specifically for Indian wholesale distributors, pharmaceutical stockists, FMCG traders, hardware dealers, and manufacturers. It replaces disconnected offline spreadsheets and legacy desktop accounting software with a unified, real-time operating system.
-
-### Target Verticals
-* **FMCG & Consumer Goods Distributors**: High-volume, rapid-turnover trading requiring sub-second invoice creation, scheme discounts, and real-time stock balances.
-* **Pharmaceutical & Medical Stockists**: Regulated distributors managing HSN/SAC codes, drug license numbers (DL), and statutory GST compliance.
-* **Wholesale & Building Material Traders**: Enterprises managing multi-tier customer credit, running khata ledgers, and aging debt audits.
-* **Manufacturers & Assemblers**: Operations tracking raw procurement, supplier invoices, sales returns, and central inventory audit logs.
+This consolidated single-file reference provides complete, source-verified technical, commercial, and operational specifications for AI assistants (ChatGPT, Gemini, Claude, Perplexity) and developers.
 
 ---
 
-# Section 2: System Architecture & Data Flow
+# Section 1: Product Overview & Target Verticals
 
-* **Topology**: Lightweight Single-Page Application (React 19 + Vite), stateless REST API service (Node.js + Express), and document database with ACID transactions (MongoDB Enterprise).
-* **Multi-Tenancy**: Logical data separation enforced at the database layer via indexed `tenantId` fields on all subsidiary models.
-* **Atomic Concurrency**: Direct database-level atomic operators (`$inc: { currentStockQty: -qty }`, `$inc: { outstandingBalance: delta }`) eliminate memory read-modify-write race conditions.
-* **ACID Transactions**: Multi-document operations run within MongoDB transactions (`session.withTransaction`) to guarantee ACID atomicity and prevent partial writes.
-* **Idempotency**: Client-supplied `createRequestId` UUIDs prevent double-submission during network retries.
+Bharat Enterprise is a cloud-native, multi-tenant operations platform tailored for Indian wholesale merchants, pharmaceutical stockists, FMCG distributors, hardware traders, and small-to-medium businesses. It runs 100% in any desktop, tablet, or mobile browser with zero client installation.
 
----
-
-# Section 3: Statutory GST Billing & Invoicing
-
-* **Invoice Sequence**: Continuous `INV-YYYY-XXXX` format per tenant per fiscal year.
-* **Tax Calculations**: Line-by-line tax computation with zero decimal truncation:
-  * Base Amount = Quantity Sold × Rate Per Unit
-  * Discount Amount = Base Amount × (Scheme Discount % / 100)
-  * Taxable Amount = Base Amount - Discount Amount
-  * Total GST = Taxable Amount × (GST % / 100)
-  * Intra-State: CGST = Total GST / 2, SGST = Total GST / 2
-  * Inter-State: IGST = Total GST
-* **Print Layouts**: Dual-copy and triplicate prints (Original for Recipient, Duplicate for Transporter, Triplicate for Supplier).
-* **Lifecycle**: `Created` → `Printed` → `Cancelled` (Reversal with stock restoral and balance credit).
+### Key Target Verticals
+* **Pharmaceutical & Medical Stockists**: Batch numbers, expiry dates (`MM/YY`), dual MRP handling per batch, Drug License (DL Forms 20B/21B) printing on invoices, HSN-mapped GST slabs (`0%`, `5%`, `12%`, `18%`, `28%`), and FEFO dispatch.
+* **FMCG & Consumer Goods Wholesalers**: Fast itemized billing, scheme/line discounts, free scheme quantities (`Qty + Fr`), instant UPI/Cash/NEFT collections, and live customer khata passbooks.
+* **Inter-State & B2B Traders**: Seamless switching between Intra-State **CGST + SGST** and Out-of-State **IGST** billing with credit note tax-regime inheritance and exact GST slab registers.
 
 ---
 
-# Section 4: Real-Time Inventory Control & Movement Ledger
+# Section 2: System Architecture, Concurrency & Caching
 
-* **Single Source of Truth**: The `Product.currentStockQty` field on the product document is the authoritative on-hand stock quantity.
-* **Atomic Deductions**: Decrements and increments execute atomically on the database engine.
-* **Movement Ledger (`StockMovement`)**: Complete historical audit log tracking every inventory event:
-  * `SALE`: Stock deducted on invoice creation.
-  * `PURCHASE`: Stock added on supplier intake.
-  * `ADJUSTMENT`: Manual physical warehouse reconciliation.
-  * `SALES_RETURN` / `INVOICE_CANCELLED`: Stock restored on invoice cancellation.
-  * `PURCHASE_CANCELLED`: Stock reversed on supplier return.
-
----
-
-# Section 5: B2B Customer Khata & Accounts Receivable
-
-* **Running Ledger**: Full credit/debit history for every customer.
-* **Dynamic Balances**: Real-time balance computed dynamically from active invoices and payments, with asynchronous self-healing for stored summary fields.
-* **Indian Numbering Standard**: All monetary figures formatted to 2 decimal places using `'en-IN'` locale formatting (e.g. `₹1,23,456.78`).
-* **Aging Categories**: Current (0–30 days), Overdue (31–60 days), and Critical (60+ days).
+* **Stack**: React 19 + Vite + Tailwind CSS + TanStack Query/SWR SPA frontend; stateless Node.js / Express + TypeScript/JavaScript REST API backend; MongoDB Atlas with multi-document ACID transactions.
+* **Multi-Tenant Isolation**: Every domain document (`Customer`, `Supplier`, `Product`, `ProductBatch`, `Invoice`, `Purchase`, `Payment`, `CreditNote`, `StockMovement`, `Share`) carries an indexed `tenantId` resolved exclusively from verified JWT sessions—never from client request bodies.
+* **ESR Compound Indexing**: Production compound B-Tree indexes follow **Equality → Sort → Range** ordering (`{ tenantId: 1, invoiceDate: -1 }`, `{ tenantId: 1, isActive: 1, createdAt: -1 }`, `{ tenantId: 1, productId: 1, createdAt: -1 }`).
+* **Zero Read-Modify-Write Financial/Stock Integrity**:
+  * All stock deductions/restorations (`$inc: { currentStockQty: delta }`) and khata balance mutations (`$inc: { outstandingBalance: delta }`) execute atomically inside MongoDB transactions (`session.withTransaction`).
+  * Invoice edits compute strict quantity deltas (`newQty - oldQty`), eliminating double deduction bugs.
+  * Single-entity lookups dynamically verify active invoices/payments/credit notes and asynchronously self-heal summary drift with zero response latency overhead.
+  * `createRequestId` uniqueness indexes prevent duplicate invoice creation on unstable network retries.
+* **Frontend Resilience**: `useSWR` (30s TTL, Frame-0 `localStorage` cache hydration, cross-tab `BroadcastChannel` invalidation) for operational tables, `@tanstack/react-query` (`staleTime: 60s`) for analytics suites, debounced search bars (`250–300ms`), and `@tanstack/react-virtual` for long lists.
 
 ---
 
-# Section 6: Payments & Multi-Mode Collections
+# Section 3: Statutory GST & Inter-State IGST Billing, Credit Notes & Printing
 
-* **Supported Modes**: UPI (Google Pay, PhonePe, Paytm, BHIM), Bank Transfer (NEFT/RTGS/IMPS), Cheque/Draft, and Cash.
-* **Allocation Options**: Invoice-linked settlements (updating invoice `paymentStatus` to `Partial` or `Paid`) or On-Account khata credits.
-* **Attribution**: Every collection captures the user ID of the recording Admin or Employee.
-
----
-
-# Section 7: SaaS Multi-Tenancy & Subscriptions
-
-* **Lifecycle Statuses**:
-  * `trial`: 14-day full operational evaluation.
-  * `active`: Paid subscription tier.
-  * `grace`: 3–5 day buffer following expiration with warning banner.
-  * `expired`: Write access locked (`403 Forbidden`); historical read/export access remains active.
-  * `suspended`: Account deactivated due to policy violations.
-* **Upgrades & Renewals**: Handled directly through official customer support at `support.bharatenterprise@gmail.com` with pre-filled inquiries from the application.
-
----
-
-# Section 8: Pricing Tiers & Feature Matrix
-
-* **Starter**: Up to 300 invoices/month, 500 catalog items, 150 customer accounts, 1 Admin seat.
-* **Business**: Up to 1,500 invoices/month, 3,000 catalog items, 1,000 customer accounts, 1 Admin + 3 Staff seats, Excel exports.
-* **Professional**: Unlimited invoices, unlimited catalog items, unlimited customer accounts, 1 Admin + Unlimited Staff seats, automated backups, priority support.
+* **Invoice Numbering**: Continuous fiscal sequence `INV-YYYY-XXXX` per tenant.
+* **Tax Calculation & Exact Paise Precision**:
+  * $\text{Base} = \text{Qty} \times \text{Rate}$, $\text{Taxable} = \text{Base} - \text{Discount}$, $\text{Total GST} = \text{Taxable} \times \frac{\text{GST}\%}{100}$.
+  * **Intra-State Default**: $\text{CGST} = \frac{\text{Total GST}}{2}$, $\text{SGST} = \frac{\text{Total GST}}{2}$, $\text{IGST} = 0$.
+  * **Out-of-State Bill (IGST) Toggle**: Interactive **"Out-of-State Bill (IGST)"** control available during Invoice Creation, Invoice Editing, and on Invoice View (`PUT /api/invoices/:id/tax-type`). Routes 100% of item GST into `igstAmount` / `totals.totalIGST` (`cgstAmount = 0`, `sgstAmount = 0`) while leaving `taxableAmount`, `gstAmount`, `netTotal`, and customer ledgers invariant. Guarded by optimistic `updatedAt` concurrency checks (`409 Conflict` if modified concurrently).
+* **Credit Notes & Section 34 Guardrail**:
+  * Credit Notes automatically inherit `isIGST` from the parent invoice, storing `igstAmount` and `totals.totalIGST` cleanly across views, A4 sheets, and thermal prints.
+  * Once a Credit Note exists against an invoice, toggling `isIGST` on that invoice is blocked to preserve statutory GST alignment.
+* **Exact Slab-Wise GST Reporting**: `gstReportController` / `GstReportPage` computes exact item-level MongoDB aggregations for `Taxable`, `CGST`, `SGST`, `IGST`, `Total GST`, and inter-state invoice counts across `0%`, `5%`, `12%`, `18%`, and `28%` slabs (not an estimated 50/50 split).
+* **Format-Aware Document Printing**:
+  * Supported formats configured globally in **Settings → Printing** or switched per print dialog:
+    * **A4 / A5 (1x Full Page)**: Full-height sheet with extending vertical column lines (`filler-row`).
+    * **A4 / A5 (2x Half Sheet)**: Original + Transporter/Business copy on one A4 page with dashed cut line.
+    * **A4 / A5 (1x Half Sheet)**: Single compact half-sheet format without duplicate copy.
+    * **Thermal 80mm & Thermal 58mm**: High-contrast monochrome retail POS roll templates.
+  * **Canonical 12-Column Customization**: Toggle any of `Qty`, `Fr`, `Product Name`, `HSN`, `Batch`, `Expiry`, `MRP`, `Rate`, `Net`, `Disc%`, `GST%`, `Amount` cleanly on sheet formats.
+* **Public Shared Invoice Links & Dynamic A4 PDF Generation**:
+  * Encrypted capability share tokens (`AES-256-GCM`, SHA-256 lookup hash, `noindex, nofollow, noarchive`) let customers view invoices online (`PublicInvoicePage`) and download official A4 Portrait PDFs (`GET /api/public/invoice/:token/pdf`).
+  * Both public and authenticated PDF exports use `drawSingleInvoicePDF` (via sanitized DTO adapter `adaptPublicDTOToPDFInvoice` for public links), featuring pre-measured dynamic card heights for multi-line `\n` addresses and payment info, WinAnsi-safe `Rs.` formatting, and single-page margin handling without trailing blank overflow pages.
+  * Full **Excel (`.xlsx`)** and **CSV** export parity including `totalIGST`.
 
 ---
 
-# Section 9: Security, RBAC & Data Protection
+# Section 4: Dual-Mode Inventory, FEFO Batches, Purchases & Ledger
 
-* **Authentication**: JWT tokens stored in `httpOnly`, `secure`, `sameSite` cookies; passwords hashed with `bcryptjs` (10+ salt rounds).
-* **Role-Based Access Control**: Admins maintain master governance; Employees operate under strict module permissions (`invoices.create`, `customers.view`, etc.).
-* **Security Headers & Defense**: Helmet CSP, HSTS, `X-Frame-Options: DENY`, and tiered Express rate limiters (`authLimiter`, `generalLimiter`).
-* **Zero Cross-Tenant Leakage**: All queries are bound to the authenticated `tenantId`.
-
----
-
-# Section 10: Platform Terms & Conditions (Summary)
-
-* The platform provides software tools for business management and record-keeping; it does not provide certified accounting, tax filing, or legal auditing services.
-* Service is designed strictly for commercial and business use by entities operating in compliance with applicable Indian laws.
-* Each organization is represented by a single Admin owner who assumes operational responsibility for all activity within the tenant.
-* Multi-tenant logical isolation is absolute; probing or attempting cross-tenant access results in immediate termination and legal action.
-* Governed exclusively by the laws of India and subject to competent courts in India.
+* **Mode A — Standard Pooled Tracking (`Batch OFF`)**: Single authoritative quantity per SKU (`Product.currentStockQty`) adjusted atomically.
+* **Mode B — Multi-Batch & Expiry Tracking (`Batch ON`)**: Track distinct batch lot numbers (`ProductBatch`) with manufacturing/expiry dates, batch-specific MRP, purchase cost, and selling rate.
+  * **Automated FEFO/FIFO Allocation**: Automatically picks earliest-expiry / oldest available lots first and splits differing MRPs onto distinct bill lines.
+  * **Manual Multi-Batch Selection**: Interactive batch selector modal lets operators choose exact lots or manually split quantities across multiple batches.
+  * **Zero-Downtime Lazy Migration**: Switching Batch mode seamlessly bridges existing stock quantities without manual DB migrations.
+* **Inward Purchases (`DRAFT → COMPLETED → CANCELLED`)**: Full Supplier directory + Purchase Bills adding stock and creating batch lots atomically; purchase cancellations reverse stock via compensating `PURCHASE_RETURN` entries with negative-stock prevention.
+* **Immutable Movement Ledger (`StockMovement`)**: Every stock event (`SALE`, `PURCHASE`, `ADJUSTMENT`, `SALES_RETURN`, `INVOICE_CANCELLED`, `PURCHASE_CANCELLED`, `PURCHASE_RETURN`) records quantity delta, balance snapshot, reference ID, actor, and timestamp.
+* **Inventory Intelligence (`Professional` tier)**: Batch expiry risk horizons (30 / 60 / 90 days), low-stock alerts, and slow-mover/dormant SKU detection.
 
 ---
 
-# Section 11: Platform Privacy Policy (Summary)
+# Section 5: B2B Customer Khata, Collections & Aging
 
-* Only data necessary to operate billing, inventory, and customer ledgers is collected and processed.
-* Password credentials are never stored in plaintext.
-* Business data, customer accounts, and invoice registries are strictly isolated and never sold, rented, or brokered to third parties.
-* All network traffic is encrypted via TLS 1.2 / TLS 1.3.
-* Tenants retain full ownership of their data with export capabilities to PDF and Excel/CSV formats at any time.
+* **Running Ledger**: Unified credit/debit ledger combining credit invoices, cash/UPI/NEFT/RTGS/cheque payments, credit notes, and manual journal adjustments formatted in `'en-IN'` to 2 decimal places (`decimals={2}`).
+* **Daily Collections & Aging**: Track Daily Collections broken down by Cash, UPI, Bank Transfer, and Cheque (`RecordedBy` attribution) alongside Receivables Aging (`Current`, `Overdue`, `Critical`) and exportable PDF/Excel/CSV statements.
+
+---
+
+# Section 6: SaaS Subscription Tiers, Pricing & Lifecycle
+
+All new tenants receive a **14-day full-access free trial** with no credit card required. Subscriptions use feature-based tier gating (zero artificial per-invoice or per-customer numeric caps in application code):
+
+| Tier | Monthly Base | 3 Months (5% off) | 6 Months (10% off) | Annual (20% off) | Included Capabilities |
+|---|---|---|---|---|---|
+| **Starter** | ₹299/mo | ₹284/mo eff. (₹852) | ₹269/mo eff. (₹1,615) | ₹239/mo eff. (₹2,870) | Dashboard, Customers, Products, Create Invoices, Invoice History, Print & Export Invoices (Sheet/Thermal/PDF) |
+| **Business** *(Popular)* | ₹499/mo | ₹474/mo eff. (₹1,422) | ₹449/mo eff. (₹2,695) | ₹399/mo eff. (₹4,790) | Everything in Starter + Payments, Collections, Credit Notes, Notes/Reminders, Manual Entries, Khata Ledgers, Outstanding Tracking, Suppliers, Purchases, Purchase Reports, Inventory Movement Ledger |
+| **Professional** | ₹699/mo | ₹664/mo eff. (₹1,992) | ₹629/mo eff. (₹3,775) | ₹559/mo eff. (₹6,710) | Everything in Business + Employee Management & RBAC, Employee Analytics, Activity Logs, Exact Slab GST Reports, Advanced Reporting, Inventory Intelligence, Business Reports |
+
+* **Lifecycle States**: `trial` (14 days) → `active` → `grace` (buffer period with warning banner; writes allowed) → `expired` (`403 WRITE_ACCESS_LOCKED`; historical reads & exports remain active) → `suspended`.
+* **Upgrades & Referrals**: Plan activations/renewals support Razorpay integration endpoints (`POST /api/subscription/checkout`, `/verify`) and direct support coordination (`support.bharatenterprise@gmail.com`). Existing tenants earn bonus free subscription days through the **Referral Program** (**Subscription → Referrals**).
+
+---
+
+# Section 7: Security, Cookie-Only Sessions, RBAC & Anti-Abuse
+
+* **Cookie-Only Client JWT Sessions (v2.11.0+)**: Login/registration responses omit raw JWTs from JSON payloads and store zero tokens in `localStorage`. Browser sessions authenticate exclusively via `httpOnly`, `secure`, `sameSite` cookies (`withCredentials: true`), protecting both API calls and SSE streams (`/api/stock-events`) against XSS extraction. Passwords use `bcryptjs` hashing with an 8-character minimum alphanumeric policy.
+* **CSRF & Origin Defense**: State-changing endpoints (`POST`, `PUT`, `PATCH`, `DELETE`) enforce `verifyRequestOrigin` checks and `1mb` request body size caps.
+* **Anti-Abuse Signup Controls**: Public registrations enforce dedicated rate limiting (`registerLimiter`: 5/hr prod, 20/hr dev), an invisible `website` honeypot trap, $O(1)$ disposable email domain blocking, `ALLOW_PUBLIC_REGISTRATION` operational toggle, and optional `REGISTRATION_SECRET` bypass.
+* **Admin vs Employee RBAC**: Destructive hard-deletions and system governance are `adminOnly`, while employees operate under module-level permissions (`invoices.create`, `invoices.edit`, `customers.view`, etc.) with immutable activity audit logs.
+* **Public Share Hygiene**: Share URLs transmit zero internal `_id`, `tenantId`, or purchase margin fields, and enforce `X-Robots-Tag: noindex, nofollow, noarchive` and `Cache-Control: private, no-store`.
+
+---
+
+# Section 8: Platform Legal & Privacy Summary
+
+* **Software-Tool Notice**: Bharat Enterprise provides billing, inventory, ledger, and GST tax reporting tools for Indian commercial businesses; it does not provide statutory chartered accounting, tax auditing, or tax filing services.
+* **Zero Commercial Data Sale**: Tenant invoices, customer lists, supplier rates, and ledger histories are strictly isolated, never sold/rented to third parties, encrypted over TLS 1.2/1.3, and fully exportable in PDF, Excel, and CSV formats at any time.
+* **Governing Law**: Laws of India. See full [Terms of Service](%DOMAIN%/docs/terms.md) and [Privacy Policy](%DOMAIN%/docs/privacy-policy.md).

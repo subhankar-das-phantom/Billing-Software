@@ -388,6 +388,7 @@ export const demoMockAdapter = async (config) => {
       invoiceNumber: firstInvoice.invoiceNumber || 'INV-2026-001',
       invoiceDate: firstInvoice.invoiceDate || new Date(),
       paymentType: firstInvoice.paymentType || 'Credit',
+      isIGST: Boolean(firstInvoice.isIGST),
       status: firstInvoice.status || 'Created',
       distributor: {
         firmName: DEMO_ADMIN.firmName || 'BHARAT ENTERPRISES',
@@ -437,6 +438,7 @@ export const demoMockAdapter = async (config) => {
           taxableAmount: it.taxableAmount ?? 0,
           cgstAmount: it.cgstAmount ?? 0,
           sgstAmount: it.sgstAmount ?? 0,
+          igstAmount: it.igstAmount ?? 0,
           totalAmount: it.totalAmount ?? 0
         };
       }),
@@ -446,6 +448,7 @@ export const demoMockAdapter = async (config) => {
         totalTaxable: firstInvoice.totals?.totalTaxable || 0,
         totalCGST: firstInvoice.totals?.totalCGST || 0,
         totalSGST: firstInvoice.totals?.totalSGST || 0,
+        totalIGST: firstInvoice.totals?.totalIGST || 0,
         roundOff: 0,
         netTotal: firstInvoice.totals?.netTotal || 0,
         amountInWords: firstInvoice.totals?.amountInWords || ''

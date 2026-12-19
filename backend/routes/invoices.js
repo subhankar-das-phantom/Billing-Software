@@ -8,6 +8,7 @@ const {
   updateInvoice,
   getCustomerInvoices,
   updateInvoiceStatus,
+  updateInvoiceTaxType,
   exportInvoices,
   generateSingleInvoicePDF
 } = require('../controllers/invoice');
@@ -15,6 +16,7 @@ const { protect, requirePermission } = require('../middleware/auth');
 const { 
   createInvoiceValidator, 
   updateInvoiceStatusValidator,
+  updateInvoiceTaxTypeValidator,
   mongoIdParam,
   paginationQuery
 } = require('../middleware/validators');
@@ -42,6 +44,7 @@ router.route('/:id')
   .put(checkWriteAccess, requirePermission('invoices', 'edit'), mongoIdParam, updateInvoice);
 
 router.put('/:id/status', checkWriteAccess, requirePermission('invoices', 'cancel'), updateInvoiceStatusValidator, updateInvoiceStatus);
+router.put('/:id/tax-type', checkWriteAccess, requirePermission('invoices', 'edit'), updateInvoiceTaxTypeValidator, updateInvoiceTaxType);
 
 module.exports = router;
 

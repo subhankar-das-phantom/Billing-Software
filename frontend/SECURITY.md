@@ -49,11 +49,11 @@ These packages enable React Server Components and should **never** be added:
 
 ## Authentication Transport & Session Security
 
-**Current Model (v2.9.2):** Dual-mode token transport.
-- The backend sets an `httpOnly` secure cookie upon authentication and also returns the signed JWT in the response payload.
-- The frontend SPA caches the JWT in `localStorage` for immediate client route guarding and attaches `Authorization: Bearer <token>` on API requests.
-- Backend middleware evaluates cookies first with Authorization header fallback.
-- **Future Migration:** See `docs/AUTH_MIGRATION_ROADMAP.md` for the planned cutover to pure `__Host-` prefixed `httpOnly` cookies under a unified custom apex domain.
+**Current Model (v2.11.0+ — Implemented):** Cookie-Only Client JWT Session Architecture.
+- The backend sets an `httpOnly`, `secure`, `sameSite` cookie upon login/registration and **never returns raw JWTs in JSON response bodies**.
+- The frontend SPA stores **zero credentials in `localStorage`** (`authService.js`, `api.js`), sends requests via `withCredentials: true`, and connects EventSource SSE streams natively via cookies without exposing `?token=` URL parameters.
+- Mutating endpoints validate browser origin and custom headers (`verifyRequestOrigin`, `X-Requested-With: XMLHttpRequest`).
+- See [docs/AUTH_MIGRATION_ROADMAP.md](../docs/AUTH_MIGRATION_ROADMAP.md) for status of the optional future custom apex-domain `__Host-token` cookie prefix hardening.
 
 ---
 

@@ -27,7 +27,7 @@ export default function LandingPage() {
   usePageMetadata({
     title: 'Bharat Enterprise — Billing, Multi-Batch Inventory & Customer Khata Suite',
     description:
-      'Enterprise billing, multi-batch inventory tracking, customer ledger accounting, and GST-ready invoicing for distributors, wholesalers, and retail enterprises.',
+      'Enterprise GST & IGST billing, dual-mode multi-batch/FEFO inventory tracking, customer Khata ledger accounting, public invoice PDFs, and thermal/A4 printing for Indian distributors, wholesalers, and retail enterprises.',
     canonicalPath,
     robots: 'index, follow',
   });

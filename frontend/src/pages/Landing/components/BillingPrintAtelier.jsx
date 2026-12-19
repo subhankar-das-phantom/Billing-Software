@@ -44,6 +44,7 @@ const SAMPLE_CATALOG_ITEMS = [
 
 export default function BillingPrintAtelier() {
   const [gstRate, setGstRate] = useState(12);
+  const [isIGST, setIsIGST] = useState(false);
   const [discountPct, setDiscountPct] = useState(2);
   const [rowCount, setRowCount] = useState(13);
   const [presetId, setPresetId] = useState('double');
@@ -59,6 +60,7 @@ export default function BillingPrintAtelier() {
         ...item,
         gstPercentage: gstRate,
         schemeDiscount: discountPct,
+        isIGST,
       })
     );
 
@@ -74,7 +76,7 @@ export default function BillingPrintAtelier() {
       summary: canonical,
       exceedsA5: a5Check,
     };
-  }, [gstRate, discountPct, rowCount, activePreset]);
+  }, [gstRate, discountPct, rowCount, activePreset, isIGST]);
 
   const handleControlChange = (setter, val) => {
     setter(val);
@@ -95,7 +97,7 @@ export default function BillingPrintAtelier() {
                 Print thermal slips or A4 double-copy bills with exact GST.
               </h2>
               <p className="mt-3 text-sm sm:text-base text-[var(--be-text-secondary)] leading-relaxed">
-                Enter your inclusive selling rate once — Bharat Enterprise calculates taxable value, CGST, SGST, and rupee round-off cleanly across every paper size.
+                Enter your inclusive selling rate once — Bharat Enterprise calculates taxable value, intra-state CGST + SGST or Out-of-State Bill (IGST), and rupee round-off cleanly across every paper size.
               </p>
             </div>
 
@@ -106,7 +108,9 @@ export default function BillingPrintAtelier() {
                 <div className="flex items-center justify-between text-xs mb-2">
                   <span className="font-semibold text-[var(--be-text-primary)]">GST Tax Slab</span>
                   <span className="be-font-mono text-[var(--be-steel)] font-semibold">
-                    {gstRate / 2}% CGST + {gstRate / 2}% SGST
+                    {isIGST
+                      ? `${gstRate}% IGST (Out-of-State)`
+                      : `${gstRate / 2}% CGST + ${gstRate / 2}% SGST`}
                   </span>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
@@ -124,6 +128,39 @@ export default function BillingPrintAtelier() {
                       {rate}%
                     </button>
                   ))}
+                </div>
+              </div>
+
+              {/* Tax Regime Selector (Intra-State CGST+SGST vs Out-of-State IGST) */}
+              <div>
+                <span className="block text-xs font-semibold text-[var(--be-text-primary)] mb-2">
+                  GST Tax Mode
+                </span>
+                <div className="grid grid-cols-2 gap-2" role="group" aria-label="GST tax regime">
+                  <button
+                    type="button"
+                    aria-pressed={!isIGST}
+                    onClick={() => handleControlChange(setIsIGST, false)}
+                    className={`be-focus-ring min-h-[44px] sm:min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-sm border text-left transition-colors ${
+                      !isIGST
+                        ? 'bg-[var(--be-copper)] text-[var(--be-copper-ink)] border-[var(--be-copper)] font-semibold'
+                        : 'bg-[var(--be-surface)] text-[var(--be-text-primary)] border-[var(--be-border-strong)] hover:bg-[var(--be-surface-muted)]'
+                    }`}
+                  >
+                    Intra-State (CGST + SGST)
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={isIGST}
+                    onClick={() => handleControlChange(setIsIGST, true)}
+                    className={`be-focus-ring min-h-[44px] sm:min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-sm border text-left transition-colors ${
+                      isIGST
+                        ? 'bg-[var(--be-copper)] text-[var(--be-copper-ink)] border-[var(--be-copper)] font-semibold'
+                        : 'bg-[var(--be-surface)] text-[var(--be-text-primary)] border-[var(--be-border-strong)] hover:bg-[var(--be-surface-muted)]'
+                    }`}
+                  >
+                    Out-of-State Bill (IGST)
+                  </button>
                 </div>
               </div>
 
@@ -352,8 +389,13 @@ export default function BillingPrintAtelier() {
                         )}
                         {isThermal58 ? (
                           <div className="flex justify-between">
-                            <span>Taxes:</span>
-                            <span>₹{(totals.totalCGST + totals.totalSGST).toFixed(2)}</span>
+                            <span>{isIGST ? 'IGST:' : 'Taxes:'}</span>
+                            <span>₹{(isIGST ? totals.totalIGST : totals.totalCGST + totals.totalSGST).toFixed(2)}</span>
+                          </div>
+                        ) : isIGST ? (
+                          <div className="flex justify-between">
+                            <span>IGST ({gstRate}%):</span>
+                            <span>₹{totals.totalIGST.toFixed(2)}</span>
                           </div>
                         ) : (
                           <>
@@ -414,12 +456,14 @@ export default function BillingPrintAtelier() {
                       <div className="grid grid-cols-3 gap-2 text-[9.5px] mb-1.5">
                         <div>
                           <p className="font-bold">M/s Sharma Medicals</p>
-                          <p className="text-neutral-800 leading-tight">Shop 9, Gandhi Bazar</p>
+                          <p className="text-neutral-800 leading-tight">
+                            {isIGST ? 'MI Road, Jaipur (RJ)' : 'Shop 9, Gandhi Bazar'}
+                          </p>
                           <p>Ph: 98120-55410</p>
                         </div>
                         <div className="border-l border-black pl-2">
-                          <p>GSTIN: 07AAACG8008H1Z8</p>
-                          <p>DL No: HR-21B-2204</p>
+                          <p>{isIGST ? 'GSTIN: 08AAACG8008H1Z1' : 'GSTIN: 07AAACG8008H1Z8'}</p>
+                          <p>{isIGST ? 'DL No: RJ-21B-2204' : 'DL No: HR-21B-2204'}</p>
                         </div>
                         <div className="text-right">
                           <p className="font-bold">Invoice No: INV-2026-0042</p>
@@ -427,7 +471,7 @@ export default function BillingPrintAtelier() {
                             <span className="font-bold">Date:</span> 18/10/2026
                           </p>
                           <p>
-                            <span className="font-bold">Bill Type:</span> CREDIT
+                            <span className="font-bold">Bill Type:</span> CREDIT{isIGST ? ' · IGST' : ''}
                           </p>
                           {isDouble && (
                             <p className="font-bold text-[9px] text-neutral-700 uppercase mt-0.5 tracking-wider">
@@ -507,7 +551,7 @@ export default function BillingPrintAtelier() {
                           <table className="w-full be-font-mono text-[9.5px]">
                             <tbody>
                               <tr>
-                                <td className="py-0">Taxable:</td>
+                                <td className="py-0">Taxable Amount:</td>
                                 <td className="text-right font-semibold">₹{totals.totalTaxable.toFixed(2)}</td>
                               </tr>
                               {totals.totalDiscount > 0 && (
@@ -516,14 +560,23 @@ export default function BillingPrintAtelier() {
                                   <td className="text-right text-red-600">-₹{totals.totalDiscount.toFixed(2)}</td>
                                 </tr>
                               )}
-                              <tr>
-                                <td className="py-0">CGST:</td>
-                                <td className="text-right">₹{totals.totalCGST.toFixed(2)}</td>
-                              </tr>
-                              <tr>
-                                <td className="py-0">SGST:</td>
-                                <td className="text-right">₹{totals.totalSGST.toFixed(2)}</td>
-                              </tr>
+                              {isIGST ? (
+                                <tr>
+                                  <td className="py-0">IGST ({gstRate}%):</td>
+                                  <td className="text-right">₹{totals.totalIGST.toFixed(2)}</td>
+                                </tr>
+                              ) : (
+                                <>
+                                  <tr>
+                                    <td className="py-0">CGST ({gstRate / 2}%):</td>
+                                    <td className="text-right">₹{totals.totalCGST.toFixed(2)}</td>
+                                  </tr>
+                                  <tr>
+                                    <td className="py-0">SGST ({gstRate / 2}%):</td>
+                                    <td className="text-right">₹{totals.totalSGST.toFixed(2)}</td>
+                                  </tr>
+                                </>
+                              )}
                               <tr>
                                 <td className="py-0">Round Off:</td>
                                 <td className="text-right">{roundSign}</td>

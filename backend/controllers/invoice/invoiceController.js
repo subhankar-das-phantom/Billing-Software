@@ -71,13 +71,15 @@ const buildInvoiceItem = ({
   expiryDate,
   schemeDiscount = 0,
   batchAllocations,
-  allocationMode
+  allocationMode,
+  isIGST = false
 }) => {
   const amounts = calculateItemAmounts(
     quantitySold,
     ratePerUnit,
     gstPercentage,
-    schemeDiscount
+    schemeDiscount,
+    isIGST
   );
 
   return {
@@ -101,7 +103,7 @@ const buildInvoiceItem = ({
   };
 };
 
-const splitInvoiceItemByBatchAllocations = ({ product, item, allocations, allocationMode }) => {
+const splitInvoiceItemByBatchAllocations = ({ product, item, allocations, allocationMode, isIGST = false }) => {
   let remainingSold = Number(item.quantitySold) || 0;
   const splitItemsByKey = new Map();
 
@@ -140,7 +142,8 @@ const splitInvoiceItemByBatchAllocations = ({ product, item, allocations, alloca
         existing.quantitySold,
         existing.ratePerUnit,
         existing.product.gstPercentage,
-        existing.schemeDiscount
+        existing.schemeDiscount,
+        isIGST
       ));
       continue;
     }
@@ -156,7 +159,8 @@ const splitInvoiceItemByBatchAllocations = ({ product, item, allocations, alloca
       expiryDate: allocation.expiryDate,
       schemeDiscount: item.schemeDiscount || 0,
       batchAllocations: [allocation],
-      allocationMode
+      allocationMode,
+      isIGST
     }));
   }
 
@@ -547,6 +551,7 @@ exports.createInvoice = async (req, res, next) => {
   try {
     const { customerId, items, paymentType, notes, isBatchTrackingEnabled } = req.body;
     const paymentTypeToUse = paymentType || 'Credit';
+    const isIGST = Boolean(req.body?.isIGST);
 
     // Validate customer
     const customer = await Customer.findOne({
@@ -691,7 +696,8 @@ exports.createInvoice = async (req, res, next) => {
         gstPercentage: product.gstPercentage,
         batchNo: product.batchNo || '',
         expiryDate: product.expiryDate || null,
-        schemeDiscount: item.schemeDiscount || 0
+        schemeDiscount: item.schemeDiscount || 0,
+        isIGST
       }));
     }
 
@@ -723,6 +729,7 @@ exports.createInvoice = async (req, res, next) => {
       items: processedItems,
       totals,
       paymentType: paymentTypeToUse,
+      isIGST,
       notes,
       createRequestId: createRequestId || undefined,
       createdBy: getAttribution(req)
@@ -849,7 +856,8 @@ exports.createInvoice = async (req, res, next) => {
           product,
           item: originalItem,
           allocations,
-          allocationMode: originalItem.allocationMode || 'AUTO'
+          allocationMode: originalItem.allocationMode || 'AUTO',
+          isIGST
         }));
       }
 
@@ -1189,6 +1197,10 @@ exports.updateInvoice = async (req, res, next) => {
     //   Same product + same rate + same discount → merge into one line
     //   Same product + different rate or discount → keep separate lines
     //
+    const resolvedIsIGST = req.body?.isIGST !== undefined
+      ? Boolean(req.body.isIGST)
+      : Boolean(existingInvoice.isIGST);
+
     const mergeKey = (item, index) => {
       const rate = item.ratePerUnit || productMap[item.productId.toString()]?.rate || productMap[item.productId.toString()]?.newMRP;
       return `${item.productId}_${rate}_${item.schemeDiscount || 0}`;
@@ -1240,7 +1252,8 @@ exports.updateInvoice = async (req, res, next) => {
         gstPercentage: product.gstPercentage,
         batchNo: product.batchNo || '',
         expiryDate: product.expiryDate || null,
-        schemeDiscount: item.schemeDiscount || 0
+        schemeDiscount: item.schemeDiscount || 0,
+        isIGST: resolvedIsIGST
       });
 
       const totalQty = item.quantitySold + (item.freeQuantity || 0);
@@ -1270,7 +1283,8 @@ exports.updateInvoice = async (req, res, next) => {
           product,
           item,
           allocations,
-          allocationMode: isManualMode ? 'MANUAL' : 'AUTO'
+          allocationMode: isManualMode ? 'MANUAL' : 'AUTO',
+          isIGST: resolvedIsIGST
         }));
         continue;
       } else if (batchManagedProducts.has(product._id.toString())) {
@@ -1373,6 +1387,7 @@ exports.updateInvoice = async (req, res, next) => {
         items: processedItems,
         totals,
         paymentType: newPaymentType,
+        isIGST: resolvedIsIGST,
         paymentStatus: newPaymentStatus,
         notes: notes !== undefined ? notes : existingInvoice.notes,
         updatedAt: new Date()
@@ -1609,6 +1624,134 @@ exports.updateInvoiceStatus = async (req, res, next) => {
     res.status(200).json({
       success: true,
       invoice
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Toggle invoice tax regime between Intra-state (CGST+SGST) and Inter-state (IGST)
+// @route   PUT /api/invoices/:id/tax-type
+// @access  Private
+exports.updateInvoiceTaxType = async (req, res, next) => {
+  try {
+    const isIGST = Boolean(req.body?.isIGST);
+    const tenantId = getTenantId(req);
+
+    const existingInvoice = await Invoice.findOne({
+      _id: req.params.id,
+      tenantId
+    }).lean();
+
+    if (!existingInvoice) {
+      return res.status(404).json({
+        success: false,
+        message: 'Invoice not found'
+      });
+    }
+
+    if (existingInvoice.status === 'Cancelled') {
+      return res.status(400).json({
+        success: false,
+        message: 'Cannot change tax type of a cancelled invoice'
+      });
+    }
+
+    const hasCreditNote = await CreditNote.exists({
+      invoiceId: existingInvoice._id,
+      tenantId
+    });
+    if (hasCreditNote) {
+      return res.status(400).json({
+        success: false,
+        message: 'Cannot switch tax type after a credit note has been issued against this invoice'
+      });
+    }
+
+    if (Boolean(existingInvoice.isIGST) === isIGST && existingInvoice.totals?.totalIGST !== undefined) {
+      return res.status(200).json({
+        success: true,
+        invoice: existingInvoice,
+        message: isIGST
+          ? 'Invoice is already set to IGST (Out-of-state bill)'
+          : 'Invoice is already set to CGST + SGST (Intra-state bill)'
+      });
+    }
+
+    const updatedItems = (existingInvoice.items || []).map((item) => {
+      if (isIGST) {
+        return {
+          ...item,
+          cgstAmount: 0,
+          sgstAmount: 0,
+          igstAmount: getRoundedNumber(item.gstAmount)
+        };
+      }
+
+      const recalc = calculateItemAmounts(
+        item.quantitySold,
+        item.ratePerUnit,
+        item.product?.gstPercentage ?? 0,
+        item.schemeDiscount || 0,
+        false
+      );
+
+      return {
+        ...item,
+        cgstAmount: recalc.cgstAmount,
+        sgstAmount: recalc.sgstAmount,
+        igstAmount: 0
+      };
+    });
+
+    let totalCGST = 0;
+    let totalSGST = 0;
+    let totalIGST = 0;
+    for (const item of updatedItems) {
+      totalCGST += Number(item.cgstAmount) || 0;
+      totalSGST += Number(item.sgstAmount) || 0;
+      totalIGST += Number(item.igstAmount) || 0;
+    }
+
+    const updatedTotals = {
+      ...(existingInvoice.totals || {}),
+      totalCGST: round2(totalCGST),
+      totalSGST: round2(totalSGST),
+      totalIGST: round2(totalIGST)
+    };
+
+    const updatedInvoice = await Invoice.findOneAndUpdate(
+      {
+        _id: req.params.id,
+        tenantId,
+        status: { $ne: 'Cancelled' },
+        updatedAt: existingInvoice.updatedAt
+      },
+      {
+        $set: {
+          isIGST,
+          items: updatedItems,
+          totals: updatedTotals
+        }
+      },
+      { new: true }
+    );
+
+    if (!updatedInvoice) {
+      return res.status(409).json({
+        success: false,
+        message: 'Invoice was modified concurrently. Please refresh and try again.'
+      });
+    }
+
+    invalidateGstReportCache(updatedInvoice.invoiceDate, tenantId);
+
+    return res.status(200).json({
+      success: true,
+      invoice: updatedInvoice,
+      message: isIGST
+        ? 'Invoice switched to IGST (Out-of-state bill)'
+        : 'Invoice switched to CGST + SGST (Intra-state bill)'
     });
   } catch (error) {
     next(error);

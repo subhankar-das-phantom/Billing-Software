@@ -29,6 +29,7 @@ export interface IPublicInvoiceItemDTO {
   taxableAmount: number;
   cgstAmount: number;
   sgstAmount: number;
+  igstAmount: number;
   totalAmount: number;
 }
 
@@ -61,6 +62,7 @@ export interface IPublicInvoiceTotalsDTO {
   totalTaxable: number;
   totalCGST: number;
   totalSGST: number;
+  totalIGST: number;
   roundOff: number;
   netTotal: number;
   finalTotal: number;
@@ -71,6 +73,7 @@ export interface IPublicInvoiceDTO {
   invoiceNumber: string;
   invoiceDate: string | Date;
   paymentType: string;
+  isIGST: boolean;
   status: 'Created' | 'Printed' | 'Cancelled';
   distributor: IPublicDistributorDTO;
   customer: IPublicCustomerDTO;
@@ -91,6 +94,7 @@ export function serializePublicInvoice(
   allowPublicPrint: boolean = false
 ): IPublicInvoiceDTO {
   const isCancelled = invoice.status === 'Cancelled';
+  const isIGST = Boolean(invoice.isIGST || (Number(invoice.totals?.totalIGST) || 0) > 0);
   const rawNetTotal = Math.round(((Number(invoice.totals?.netTotal) || 0) + Number.EPSILON) * 100) / 100;
   const paidAmount = Math.round(((Number(invoice.paidAmount) || 0) + Number.EPSILON) * 100) / 100;
   const finalTotal = Math.round(rawNetTotal);
@@ -139,9 +143,10 @@ export function serializePublicInvoice(
     const discount = Number(item.schemeDiscount ?? item.discountPercentage) || 0;
     const gstRate = Number(item.product?.gstPercentage ?? item.gstPercentage ?? item.gstRate) || 0;
     const taxable = Number(item.taxableAmount ?? (qty * rate)) || 0;
-    const cgst = Number(item.cgstAmount ?? (taxable * (gstRate / 200))) || 0;
-    const sgst = Number(item.sgstAmount ?? (taxable * (gstRate / 200))) || 0;
-    const total = Number(item.totalAmount ?? (taxable + cgst + sgst)) || 0;
+    const cgst = isIGST ? 0 : (Number(item.cgstAmount ?? (taxable * (gstRate / 200))) || 0);
+    const sgst = isIGST ? 0 : (Number(item.sgstAmount ?? (taxable * (gstRate / 200))) || 0);
+    const igst = isIGST ? (Number(item.igstAmount ?? item.gstAmount ?? (taxable * (gstRate / 100))) || 0) : 0;
+    const total = Number(item.totalAmount ?? (taxable + cgst + sgst + igst)) || 0;
 
     const expiryRaw = item.product?.expiryDate ?? item.expiryDate;
     const expiryStr = expiryRaw ? new Date(expiryRaw).toLocaleDateString('en-IN', { month: '2-digit', year: '2-digit' }) : null;
@@ -180,6 +185,7 @@ export function serializePublicInvoice(
       taxableAmount: taxable,
       cgstAmount: cgst,
       sgstAmount: sgst,
+      igstAmount: igst,
       totalAmount: total
     };
   });
@@ -188,8 +194,9 @@ export function serializePublicInvoice(
     baseAmount: Number(invoice.totals?.baseAmount) || 0,
     totalDiscount: Number(invoice.totals?.totalDiscount) || 0,
     totalTaxable: Number(invoice.totals?.totalTaxable) || 0,
-    totalCGST: Number(invoice.totals?.totalCGST) || 0,
-    totalSGST: Number(invoice.totals?.totalSGST) || 0,
+    totalCGST: isIGST ? 0 : (Number(invoice.totals?.totalCGST) || 0),
+    totalSGST: isIGST ? 0 : (Number(invoice.totals?.totalSGST) || 0),
+    totalIGST: isIGST ? (Number(invoice.totals?.totalIGST ?? invoice.totals?.totalGST) || 0) : 0,
     roundOff,
     netTotal: rawNetTotal,
     finalTotal,
@@ -200,6 +207,7 @@ export function serializePublicInvoice(
     invoiceNumber: invoice.invoiceNumber || 'INV-DRAFT',
     invoiceDate: invoice.invoiceDate || new Date(),
     paymentType: invoice.paymentType || 'Credit',
+    isIGST,
     status: (invoice.status as any) || 'Created',
     distributor,
     customer,
@@ -248,6 +256,7 @@ export function adaptPublicDTOToPDFInvoice(publicData: IPublicInvoiceDTO): {
     invoiceNumber: publicData.invoiceNumber,
     invoiceDate: publicData.invoiceDate,
     paymentType: publicData.paymentType,
+    isIGST: Boolean(publicData.isIGST),
     status: publicData.status,
     customer: {
       customerName: publicData.customer.customerName,
@@ -285,6 +294,7 @@ export function adaptPublicDTOToPDFInvoice(publicData: IPublicInvoiceDTO): {
       taxableAmount: item.taxableAmount,
       cgstAmount: item.cgstAmount,
       sgstAmount: item.sgstAmount,
+      igstAmount: item.igstAmount ?? 0,
       totalAmount: item.totalAmount
     })),
     totals: {
@@ -293,6 +303,7 @@ export function adaptPublicDTOToPDFInvoice(publicData: IPublicInvoiceDTO): {
       totalTaxable: publicData.totals.totalTaxable,
       totalCGST: publicData.totals.totalCGST,
       totalSGST: publicData.totals.totalSGST,
+      totalIGST: publicData.totals.totalIGST ?? 0,
       roundOff: publicData.totals.roundOff,
       netTotal: publicData.totals.finalTotal ?? publicData.totals.netTotal,
       finalTotal: publicData.totals.finalTotal ?? publicData.totals.netTotal,

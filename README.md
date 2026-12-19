@@ -1,10 +1,27 @@
 # Bharat Enterprise - Billing & Business Operations Platform
 
-[![GitHub Tag](https://img.shields.io/badge/version-v2.12.0-emerald.svg)](https://github.com/subhankar-das-phantom/Billing-Software/releases)
+[![GitHub Tag](https://img.shields.io/badge/version-v2.13.0-emerald.svg)](https://github.com/subhankar-das-phantom/Billing-Software/releases)
 [![CI](https://github.com/subhankar-das-phantom/Billing-Software/actions/workflows/ci.yml/badge.svg)](https://github.com/subhankar-das-phantom/Billing-Software/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-ISC-blue.svg)](LICENSE)
 
 A comprehensive, multi-tenant cloud business operations platform optimized for both high-speed desktop workflows and mobile accessibility. Evolved from an invoicing utility into an end-to-end enterprise solution featuring **inward purchasing, dual-mode inventory with automated FIFO & manual batch selection, an immutable stock movement ledger, format-aware multi-document printing, operational intelligence, granular RBAC, and tiered SaaS subscriptions**.
+
+---
+
+## 🚀 Release v2.13.0 — Inter-State IGST Billing, Credit Note Inheritance & Exact GST Reporting
+
+Version 2.13.0 introduces first-class inter-state **IGST** billing across invoice creation, editing, viewing, printing, PDF/Excel/CSV exports, shared public links, credit notes, and GST slab reporting.
+
+### 💎 Key Highlights (v2.13.0)
+
+- **Out-of-State Bill (IGST) Toggle on Invoice View & Create/Edit**  
+  Added **"Out-of-State Bill (IGST)"** controls on `InvoiceViewPage` and `InvoiceCreatePage`, persisting `isIGST`, `items[].igstAmount`, and `totals.totalIGST` in MongoDB while routing 100% of GST to IGST with zero `netTotal` or ledger drift.
+- **Full Print, PDF, Public Share & Export Parity**  
+  Updated A4/A5 sheet (`1x Full`, `2x Half`, `1x Half`) and `80mm`/`58mm` thermal invoice/credit-note renderers, dynamic multi-line A4 Portrait PDFKit exports (`drawSingleInvoicePDF` with WinAnsi `-Rs.` parity & zero blank page overflow), sanitized public share DTOs (`PublicInvoicePage`), and Excel/CSV exports.
+- **Credit Note IGST Inheritance & Guardrail**  
+  Credit Notes inherit `isIGST` from the parent invoice, and tax-regime toggling on an invoice is locked once a Credit Note has been issued to prevent Section 34 GST mismatches.
+- **Exact DB-Aggregated GST Breakdown**  
+  Upgraded `gstReportController` and `GstReportPage` from an estimated 50/50 split to exact item-level `Taxable`, `CGST`, `SGST`, `IGST`, and `Total GST` aggregations.
 
 ---
 
@@ -144,13 +161,13 @@ Access is gated at the API middleware and frontend UI navigation layers:
 
 | Layer | Technologies |
 | :--- | :--- |
-| **Frontend** | React 18, Vite, TanStack Query, TanStack Virtual, SWR, Tailwind CSS, Lucide Icons |
-| **Animation & Gestures** | Framer Motion with custom `usePerformanceMode` hardware throttle, Touch swipe listeners |
+| **Frontend** | React 19, Vite, TanStack Query, TanStack Virtual, SWR, Tailwind CSS, Lucide Icons |
+| **Animation & Gestures** | GSAP + Framer Motion with `usePerformanceMode` hardware throttle, Touch swipe listeners |
 | **Backend API** | Node.js, Express.js (v5), TypeScript (SaaS, Purchases, Inventory, Analytics, Exports) |
-| **Database** | MongoDB 6+ with Mongoose schemas, transactions, and Change Streams (`StockChangeStream`) |
-| **Authentication** | JWT cookies/headers, Bcrypt password hashing, Tenant isolation resolver |
-| **Payments & SaaS** | Razorpay Node.js SDK, Webhook HMAC signature verification |
-| **Document Export** | Modular Export Engine (ExcelJS, PDFKit, CSV streaming) with 50,000-row safety limits |
+| **Database** | MongoDB with Mongoose schemas, ACID transactions (`session.withTransaction`), Change Streams |
+| **Authentication** | Cookie-only `httpOnly` JWT sessions (`withCredentials: true`), Bcrypt password hashing, `tenantId` isolation |
+| **Payments & SaaS** | Razorpay Node.js SDK, Webhook HMAC verification, Direct support renewal workflow |
+| **Document Export** | Modular Export Engine (ExcelJS, PDFKit dynamic A4 Portrait layout, CSV streaming) with 50,000-row safety limits |
 
 ---
 
@@ -199,11 +216,14 @@ Access is gated at the API middleware and frontend UI navigation layers:
 - `GET /api/analytics/inventory/expiry-risk` — Upcoming batch expiry horizons (30/60/90 days)
 - `GET /api/analytics/inventory/velocity` — Fast-moving vs. slow-moving inventory analysis
 
-### Invoices, Customers & Payments
+### Invoices, Public Sharing, Customers & Payments
 - `GET /api/invoices` — Search invoices with server-side filtering
 - `GET /api/customers` — Paginated customer directory with relevance-ranked search and live outstanding balances
-- `POST /api/invoices` — Create invoice with automated or manual batch allocation
-- `POST /api/credit-notes` — Create sales return credit note
+- `POST /api/invoices` — Create invoice (Intra-State `CGST+SGST` or Out-of-State `IGST`) with automated FEFO or manual batch split
+- `PUT /api/invoices/:id/tax-type` — Toggle `isIGST` tax regime with optimistic concurrency & Credit Note lock guard
+- `GET /api/public/invoice/:token` & `/api/public/invoice/:token/pdf` — Tokenized public invoice DTO view & sanitized single-page A4 PDF
+- `POST /api/credit-notes` — Create sales return credit note (inherits `isIGST` from parent invoice)
+- `GET /api/reports/gst` — Exact item-level slab-wise GST aggregation (`Taxable`, `CGST`, `SGST`, `IGST`, `Total GST`)
 - `GET /api/customers/:id/ledger` — Unified running financial ledger
 - `GET /api/payments/collections` — Daily collections aggregated by payment mode
 
@@ -236,11 +256,25 @@ Frontend runs at `http://localhost:3000` (or `http://localhost:5173`).
 
 ---
 
-## 📄 Documentation
+## 📄 Documentation & AI Discovery
 
 - **User Guide**: [docs/USER_GUIDE.md](docs/USER_GUIDE.md)
+- **Print Positioning Architecture**: [frontend/PRINT-POSITIONING-GUIDE.md](frontend/PRINT-POSITIONING-GUIDE.md)
 - **Version History & Notes**: [CHANGELOG.md](CHANGELOG.md)
-- **Legal Terms**: Accessible in-app at `/terms` and `/privacy-policy`
+- **AI / LLM Discovery Index**: [`frontend/public/llms.txt`](frontend/public/llms.txt) & [`frontend/public/llms-full.txt`](frontend/public/llms-full.txt) (served live at `/llms.txt`, `/llms-full.txt`, `/landing.md`, and `/docs/*.md`)
+- **Legal Policies**: [PRIVACY_POLICY.md](PRIVACY_POLICY.md), [TERMS_AND_CONDITIONS.md](TERMS_AND_CONDITIONS.md), and in-app `/terms` & `/privacy-policy`
+
+---
+
+## 🧪 Verification Suites
+
+```bash
+cd backend
+npx tsc --noEmit
+npx tsx scripts/testInvoicePrintingRegression.ts
+npx tsx scripts/testInvoiceIGST.ts
+npx tsx scripts/testInvoiceSharing.ts
+```
 
 ---
 

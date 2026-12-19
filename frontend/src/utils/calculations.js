@@ -404,15 +404,17 @@ export const applyFlatDiscount = (amount, flatDiscount) => {
  * @param {number} rate - Rate per unit
  * @param {number} gstPercentage - GST percentage
  * @param {number} discountPercentage - Discount percentage (default: 0)
+ * @param {boolean} isIGST - Whether to apply full GST as IGST (default: false)
  * @returns {object} - Item calculation breakdown
  */
-export const calculateItemAmounts = (quantity, rate, gstPercentage, discountPercentage = 0) => {
+export const calculateItemAmounts = (quantity, rate, gstPercentage, discountPercentage = 0, isIGST = false) => {
   const baseAmount = quantity * rate;
   const discountAmount = (baseAmount * discountPercentage) / 100;
   const taxableAmount = baseAmount - discountAmount;
   const gstAmount = (taxableAmount * gstPercentage) / 100;
-  const cgstAmount = gstAmount / 2;
-  const sgstAmount = gstAmount / 2;
+  const cgstAmount = isIGST ? 0 : gstAmount / 2;
+  const sgstAmount = isIGST ? 0 : gstAmount / 2;
+  const igstAmount = isIGST ? gstAmount : 0;
   const totalAmount = taxableAmount + gstAmount;
 
   return {
@@ -426,7 +428,7 @@ export const calculateItemAmounts = (quantity, rate, gstPercentage, discountPerc
     gstAmount: round(gstAmount),
     cgstAmount: round(cgstAmount),
     sgstAmount: round(sgstAmount),
-    igstAmount: round(gstAmount),
+    igstAmount: round(igstAmount),
     totalAmount: round(totalAmount)
   };
 };

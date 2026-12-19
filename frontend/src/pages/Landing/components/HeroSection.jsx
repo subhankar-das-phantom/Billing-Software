@@ -81,7 +81,7 @@ export default function HeroSection() {
             </h1>
 
             <p className="mt-5 text-base sm:text-lg xl:text-[1.22rem] text-[var(--be-text-secondary)] leading-relaxed max-w-2xl">
-              Print A4 or thermal bills in seconds, clear older stock before it expires, and keep every credit sale, UPI collection, and customer balance accurate to the rupee.
+              Print A4 or thermal bills in seconds with intra-state CGST + SGST or Out-of-State IGST, clear older batches before expiry, and keep every credit sale, UPI collection, and Khata balance accurate to the rupee.
             </p>
           </div>
 
@@ -113,9 +113,9 @@ export default function HeroSection() {
 
                 <span
                   className="shrink-0 be-font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--be-copper)]"
-                  aria-label="CGST and SGST Billing"
+                  aria-label="Intra-State CGST SGST and Out-of-State IGST Billing"
                 >
-                  CGST + SGST
+                  CGST+SGST · IGST Ready
                 </span>
               </div>
 

@@ -166,6 +166,22 @@ export const invoiceService = {
   },
 
   /**
+   * Switch invoice tax regime between CGST+SGST and IGST
+   * @param {string} id - Invoice ID
+   * @param {boolean} isIGST - True for inter-state IGST, false for intra-state CGST+SGST
+   * @returns {Promise<{success: boolean, invoice: object, message: string}>}
+   */
+  updateTaxType: async (id, isIGST) => {
+    try {
+      const response = await api.put(`/invoices/${id}/tax-type`, { isIGST: Boolean(isIGST) });
+      clearCache();
+      return response.data;
+    } catch (error) {
+      throw error;
+    }
+  },
+
+  /**
    * Add payment to invoice
    * @param {string} id - Invoice ID
    * @param {object} payment - Payment data (amount, method, date, reference)
@@ -665,10 +681,15 @@ export const invoiceUtils = {
         };
       }
 
+      const isIGST = Boolean(invoiceData.isIGST);
       const halfGST = item.gstAmount / 2;
       gstBreakdown[gstRate].taxableAmount += item.taxableAmount;
-      gstBreakdown[gstRate].cgst += halfGST;
-      gstBreakdown[gstRate].sgst += halfGST;
+      if (isIGST) {
+        gstBreakdown[gstRate].igst += item.gstAmount;
+      } else {
+        gstBreakdown[gstRate].cgst += halfGST;
+        gstBreakdown[gstRate].sgst += halfGST;
+      }
       gstBreakdown[gstRate].total += item.gstAmount;
     });
 

@@ -56,6 +56,7 @@ exports.createCreditNote = async (req, res, next) => {
     }
 
     // 3. Validate and process each return item
+    const isIGST = Boolean(invoice.isIGST || (Number(invoice.totals?.totalIGST) || 0) > 0);
     const processedItems = [];
     
     for (const returnItem of items) {
@@ -100,7 +101,8 @@ exports.createCreditNote = async (req, res, next) => {
         returnItem.quantityReturned,
         rate,
         gstPercent,
-        0 // No discount on returns
+        0, // No discount on returns
+        isIGST
       );
 
       processedItems.push({
@@ -116,6 +118,7 @@ exports.createCreditNote = async (req, res, next) => {
         gstAmount: amounts.gstAmount,
         cgstAmount: amounts.cgstAmount,
         sgstAmount: amounts.sgstAmount,
+        igstAmount: amounts.igstAmount,
         totalAmount: amounts.totalAmount
       });
     }
@@ -223,9 +226,10 @@ exports.createCreditNote = async (req, res, next) => {
       acc.totalGST += item.gstAmount;
       acc.totalCGST += item.cgstAmount;
       acc.totalSGST += item.sgstAmount;
+      acc.totalIGST += item.igstAmount || 0;
       acc.netTotal += item.totalAmount;
       return acc;
-    }, { totalTaxable: 0, totalGST: 0, totalCGST: 0, totalSGST: 0, netTotal: 0 });
+    }, { totalTaxable: 0, totalGST: 0, totalCGST: 0, totalSGST: 0, totalIGST: 0, netTotal: 0 });
 
     // Round totals
     Object.keys(totals).forEach(key => {
@@ -254,6 +258,7 @@ exports.createCreditNote = async (req, res, next) => {
         firmDL: adminInfo.firmDL || ''
       } : undefined,
       items: processedItems,
+      isIGST,
       totals,
       reason: reason || '',
       createdBy: getAttribution(req)

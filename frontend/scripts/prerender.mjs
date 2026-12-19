@@ -308,25 +308,31 @@ async function run() {
       // index.html may already be handled
     }
 
-    // 2. Promote pre-rendered /landing snapshot to dist/index.html so root '/' serves the complete landing page
+    // 2. Promote pre-rendered /landing snapshot to dist/_root.html & dist/_landing.html
+    // (removing dist/index.html & dist/landing/index.html so Vercel executes AI User-Agent
+    // rewrites to /landing.md before falling back to static HTML for browsers)
     const landingSnapshot = path.join(DIST_DIR, 'landing', 'index.html');
+    const distRootHtml = path.join(DIST_DIR, '_root.html');
+    const distLandingHtml = path.join(DIST_DIR, '_landing.html');
     const rootSnapshotFile = path.join(SNAPSHOTS_DIR, 'index.html');
     try {
       let landingHtml = await fs.readFile(landingSnapshot, 'utf-8');
-      // Anchor canonical and og:url to root '/' for root delivery
-      landingHtml = landingHtml.replace(
-        /rel="canonical" href="([^"]*)\/landing"/,
-        'rel="canonical" href="$1/"'
-      ).replace(
-        /property="og:url" content="([^"]*)\/landing"/,
-        'property="og:url" content="$1/"'
-      );
       landingHtml = reconcileSnapshotAssets(landingHtml, viteAssets);
-      await fs.writeFile(distIndex, landingHtml, 'utf-8');
-      await fs.writeFile(rootSnapshotFile, landingHtml, 'utf-8');
-      console.log('[prerender] ✓ Promoted landing snapshot -> dist/index.html for root delivery');
+      await fs.writeFile(distLandingHtml, landingHtml, 'utf-8');
+
+      // Anchor canonical and og:url to root '/' for root delivery
+      const rootHtml = landingHtml
+        .replace(/rel="canonical" href="([^"]*)\/landing"/, 'rel="canonical" href="$1/"')
+        .replace(/property="og:url" content="([^"]*)\/landing"/, 'property="og:url" content="$1/"');
+      await fs.writeFile(distRootHtml, rootHtml, 'utf-8');
+      await fs.writeFile(rootSnapshotFile, rootHtml, 'utf-8');
+
+      await fs.rm(distIndex, { force: true }).catch(() => {});
+      await fs.rm(landingSnapshot, { force: true }).catch(() => {});
+      await fs.rmdir(path.join(DIST_DIR, 'landing')).catch(() => {});
+      console.log('[prerender] ✓ Wrote dist/_root.html & dist/_landing.html (cleared shadowing index.html for Vercel bot rewrites)');
     } catch (landingErr) {
-      console.warn(`[prerender] ⚠ Could not copy landing snapshot to index.html: ${landingErr.message}`);
+      console.warn(`[prerender] ⚠ Could not promote landing snapshots: ${landingErr.message}`);
     }
 
     // ─── Post-Prerender Validation & Blocked Route Invariant Enforcement ────
@@ -350,13 +356,17 @@ async function run() {
     console.log('  ✓ Invariant verified: No blocked dynamic routes (/login, /register) exist in dist/');
 
     // 2. Validate that no snapshots contain local ephemeral URLs in canonical or OpenGraph metadata
-    for (const cfg of ROUTE_CONFIGS) {
-      const targetFile = path.join(DIST_DIR, cfg.route.slice(1), 'index.html');
+    const snapshotFilesToCheck = [
+      distRootHtml,
+      distLandingHtml,
+      ...ROUTES.filter((r) => r !== '/landing').map((r) => path.join(DIST_DIR, r.slice(1), 'index.html'))
+    ];
+    for (const targetFile of snapshotFilesToCheck) {
       try {
         const content = await fs.readFile(targetFile, 'utf-8');
         const hasLocalhost = content.includes('127.0.0.1') || content.includes('localhost');
         if (hasLocalhost) {
-          const errMsg = `[prerender] Invariant violation: Snapshot for ${cfg.route} contains local ephemeral address (127.0.0.1 or localhost)!`;
+          const errMsg = `[prerender] Invariant violation: Snapshot ${path.relative(DIST_DIR, targetFile)} contains local ephemeral address (127.0.0.1 or localhost)!`;
           if (isStrict) {
             throw new Error(errMsg);
           } else {
@@ -371,9 +381,10 @@ async function run() {
 
     // 3. Validate that all referenced JS and CSS assets exist on disk in dist/assets/
     const htmlFilesToCheck = [
-      distIndex,
+      distRootHtml,
+      distLandingHtml,
       distApp,
-      ...ROUTES.map((r) => path.join(DIST_DIR, r.slice(1), 'index.html'))
+      ...ROUTES.filter((r) => r !== '/landing').map((r) => path.join(DIST_DIR, r.slice(1), 'index.html'))
     ];
     for (const htmlFile of htmlFilesToCheck) {
       try {

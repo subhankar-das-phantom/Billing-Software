@@ -328,6 +328,49 @@ async function runTests() {
   );
   assert(invStoredWords.totals.amountInWords === 'Custom Stored Words Only', 'Case 8.7: Stored amountInWords is preserved verbatim');
 
+  // Case 8.8: Inter-state IGST invoice public serializer + PDF adapter parity
+  const invIGST = serializePublicInvoice(
+    {
+      invoiceNumber: 'INV-IGST-1',
+      status: 'Created',
+      isIGST: true,
+      paidAmount: 100,
+      items: [
+        {
+          product: { productName: 'IGST Test Item', gstPercentage: 5 },
+          quantitySold: 2,
+          ratePerUnit: 100,
+          taxableAmount: 200,
+          gstAmount: 10,
+          cgstAmount: 0,
+          sgstAmount: 0,
+          igstAmount: 10,
+          totalAmount: 210
+        }
+      ],
+      totals: {
+        baseAmount: 200,
+        totalDiscount: 0,
+        totalTaxable: 200,
+        totalGST: 10,
+        totalCGST: 0,
+        totalSGST: 0,
+        totalIGST: 10,
+        netTotal: 210
+      }
+    },
+    baseDistributor,
+    token1
+  );
+  assert(invIGST.isIGST === true, 'Case 8.8: Public DTO preserves isIGST: true');
+  assert(invIGST.totals.totalCGST === 0 && invIGST.totals.totalSGST === 0, 'Case 8.8: IGST invoice sets totalCGST and totalSGST to 0');
+  assert(invIGST.totals.totalIGST === 10, 'Case 8.8: IGST invoice preserves full 5% tax (10.00) on totalIGST');
+  assert(invIGST.items[0].igstAmount === 10 && invIGST.items[0].cgstAmount === 0 && invIGST.items[0].sgstAmount === 0, 'Case 8.8: Item igstAmount is 10 and CGST/SGST are 0');
+  assert(invIGST.dueAmount === 110, 'Case 8.8: IGST invoice dueAmount computed cleanly (210 - 100 = 110)');
+
+  const { invoice: pdfIGSTInv } = adaptPublicDTOToPDFInvoice(invIGST);
+  assert(pdfIGSTInv.isIGST === true && pdfIGSTInv.totals.totalIGST === 10, 'Case 8.8: PDF adapter propagates isIGST and totalIGST');
+
   console.log('\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
   console.log(`📊 TEST RESULTS: ${passed} PASSED, ${failed} FAILED`);
   console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n');
