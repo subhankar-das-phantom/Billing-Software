@@ -682,11 +682,16 @@ function drawSingleInvoicePDF(doc: PDFKit.PDFDocument, invoice: IInvoice, distri
     });
 
   // Right Box: Financial Breakdown (Aligned flush with right edge of table!)
-  const totals = [
+  const isIGST = Boolean(invoice.isIGST || (Number(invoice.totals?.totalIGST) || 0) > 0);
+  const totals: Array<[string, number | undefined]> = [
     ['Taxable Amount', invoice.totals?.totalTaxable],
     ['Total Discount', invoice.totals?.totalDiscount],
-    ['CGST', invoice.totals?.totalCGST],
-    ['SGST', invoice.totals?.totalSGST],
+    ...(isIGST
+      ? ([['IGST', invoice.totals?.totalIGST ?? invoice.totals?.totalGST]] as Array<[string, number | undefined]>)
+      : ([
+          ['CGST', invoice.totals?.totalCGST],
+          ['SGST', invoice.totals?.totalSGST]
+        ] as Array<[string, number | undefined]>)),
     ['Round Off', (invoice.totals as any)?.roundOff],
     ['Grand Total', invoice.totals?.netTotal]
   ];

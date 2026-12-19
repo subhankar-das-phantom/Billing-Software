@@ -222,6 +222,8 @@ export default function PublicInvoicePage() {
   const isPaid = dueAmount <= 0;
   const isCancelled = data.status === 'Cancelled';
   const canPrint = data.allowPublicPrint === true;
+  const isIGST = Boolean(data.isIGST || (Number(totals?.totalIGST) || 0) > 0);
+  const totalIGST = Number(totals?.totalIGST ?? ((Number(totals?.totalCGST) || 0) + (Number(totals?.totalSGST) || 0))) || 0;
 
   const visibleColumns = Array.isArray(data.invoiceColumns) && data.invoiceColumns.length > 0
     ? data.invoiceColumns
@@ -732,14 +734,23 @@ export default function PublicInvoicePage() {
                   <span className="font-mono">-₹{totals.totalDiscount.toFixed(2)}</span>
                 </div>
               )}
-              <div className="flex justify-between text-slate-400 py-1">
-                <span>CGST</span>
-                <span className="font-mono text-slate-300">₹{totals.totalCGST.toFixed(2)}</span>
-              </div>
-              <div className="flex justify-between text-slate-400 py-1">
-                <span>SGST</span>
-                <span className="font-mono text-slate-300">₹{totals.totalSGST.toFixed(2)}</span>
-              </div>
+              {isIGST ? (
+                <div className="flex justify-between text-slate-400 py-1">
+                  <span>IGST</span>
+                  <span className="font-mono text-slate-300">₹{totalIGST.toFixed(2)}</span>
+                </div>
+              ) : (
+                <>
+                  <div className="flex justify-between text-slate-400 py-1">
+                    <span>CGST</span>
+                    <span className="font-mono text-slate-300">₹{(Number(totals.totalCGST) || 0).toFixed(2)}</span>
+                  </div>
+                  <div className="flex justify-between text-slate-400 py-1">
+                    <span>SGST</span>
+                    <span className="font-mono text-slate-300">₹{(Number(totals.totalSGST) || 0).toFixed(2)}</span>
+                  </div>
+                </>
+              )}
               {totals.roundOff !== 0 && (
                 <div className="flex justify-between text-slate-400 py-1">
                   <span>Round Off</span>
@@ -992,14 +1003,23 @@ export default function PublicInvoicePage() {
                           <td className="text-right" style={{ color: '#dc2626' }}>-₹{totals.totalDiscount.toFixed(2)}</td>
                         </tr>
                       )}
-                      <tr>
-                        <td className="py-0">CGST:</td>
-                        <td className="text-right">₹{totals.totalCGST.toFixed(2)}</td>
-                      </tr>
-                      <tr>
-                        <td className="py-0">SGST:</td>
-                        <td className="text-right">₹{totals.totalSGST.toFixed(2)}</td>
-                      </tr>
+                      {isIGST ? (
+                        <tr>
+                          <td className="py-0">IGST:</td>
+                          <td className="text-right">₹{totalIGST.toFixed(2)}</td>
+                        </tr>
+                      ) : (
+                        <>
+                          <tr>
+                            <td className="py-0">CGST:</td>
+                            <td className="text-right">₹{(Number(totals.totalCGST) || 0).toFixed(2)}</td>
+                          </tr>
+                          <tr>
+                            <td className="py-0">SGST:</td>
+                            <td className="text-right">₹{(Number(totals.totalSGST) || 0).toFixed(2)}</td>
+                          </tr>
+                        </>
+                      )}
                       {totals.roundOff !== 0 && (
                         <tr>
                           <td className="py-0">Round Off:</td>

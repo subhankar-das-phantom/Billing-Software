@@ -257,6 +257,20 @@ const createInvoiceValidator = [
     .optional()
     .isFloat({ min: 0, max: 100 })
     .withMessage('Discount must be between 0 and 100'),
+  body('isIGST')
+    .optional()
+    .isBoolean()
+    .withMessage('isIGST must be a boolean'),
+  validate
+];
+
+const updateInvoiceTaxTypeValidator = [
+  param('id')
+    .isMongoId()
+    .withMessage('Invalid invoice ID'),
+  body('isIGST')
+    .isBoolean({ strict: true })
+    .withMessage('isIGST must be a boolean'),
   validate
 ];
 
@@ -531,6 +545,7 @@ module.exports = {
   // Invoices
   createInvoiceValidator,
   updateInvoiceStatusValidator,
+  updateInvoiceTaxTypeValidator,
   
   // Payments
   createPaymentValidator,

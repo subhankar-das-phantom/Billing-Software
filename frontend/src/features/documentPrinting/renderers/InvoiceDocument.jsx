@@ -87,6 +87,8 @@ function SheetInvoiceCopy({
   const rawNet = invoice.totals?.netTotal || 0;
   const roundDiff = netTotal - rawNet;
   const roundSign = roundDiff >= 0 ? `+₹${roundDiff.toFixed(2)}` : `-₹${Math.abs(roundDiff).toFixed(2)}`;
+  const isIGST = Boolean(invoice.isIGST || (Number(invoice.totals?.totalIGST) || 0) > 0);
+  const totalIGST = Number(invoice.totals?.totalIGST ?? invoice.totals?.totalGST) || 0;
 
   // Resolve dynamic active columns (12 configurable columns)
   const activeColumns = resolveActiveColumns(columns, { enableBatchTracking });
@@ -293,14 +295,23 @@ function SheetInvoiceCopy({
                     </td>
                   </tr>
                 )}
-                <tr>
-                  <td className="py-0">CGST:</td>
-                  <td className="text-right">₹{(Number(invoice.totals?.totalCGST) || 0).toFixed(2)}</td>
-                </tr>
-                <tr>
-                  <td className="py-0">SGST:</td>
-                  <td className="text-right">₹{(Number(invoice.totals?.totalSGST) || 0).toFixed(2)}</td>
-                </tr>
+                {isIGST ? (
+                  <tr>
+                    <td className="py-0">IGST:</td>
+                    <td className="text-right">₹{totalIGST.toFixed(2)}</td>
+                  </tr>
+                ) : (
+                  <>
+                    <tr>
+                      <td className="py-0">CGST:</td>
+                      <td className="text-right">₹{(Number(invoice.totals?.totalCGST) || 0).toFixed(2)}</td>
+                    </tr>
+                    <tr>
+                      <td className="py-0">SGST:</td>
+                      <td className="text-right">₹{(Number(invoice.totals?.totalSGST) || 0).toFixed(2)}</td>
+                    </tr>
+                  </>
+                )}
                 <tr>
                   <td className="py-0">Round Off:</td>
                   <td className="text-right">{roundSign}</td>
@@ -336,6 +347,8 @@ function SheetInvoiceCopy({
  */
 function Thermal80Invoice({ invoice, admin, customerOutstanding }) {
   const netTotal = Math.round(invoice.totals?.netTotal || 0);
+  const isIGST = Boolean(invoice.isIGST || (Number(invoice.totals?.totalIGST) || 0) > 0);
+  const totalIGST = Number(invoice.totals?.totalIGST ?? invoice.totals?.totalGST) || 0;
 
   const firm = {
     firmName: admin?.firmName || invoice.distributor?.firmName || 'BHARAT ENTERPRISE',
@@ -435,14 +448,23 @@ function Thermal80Invoice({ invoice, admin, customerOutstanding }) {
             <span>-₹{(Number(invoice.totals?.totalDiscount) || 0).toFixed(2)}</span>
           </div>
         )}
-        <div className="flex justify-between">
-          <span>CGST:</span>
-          <span>₹{(Number(invoice.totals?.totalCGST) || 0).toFixed(2)}</span>
-        </div>
-        <div className="flex justify-between">
-          <span>SGST:</span>
-          <span>₹{(Number(invoice.totals?.totalSGST) || 0).toFixed(2)}</span>
-        </div>
+        {isIGST ? (
+          <div className="flex justify-between">
+            <span>IGST:</span>
+            <span>₹{totalIGST.toFixed(2)}</span>
+          </div>
+        ) : (
+          <>
+            <div className="flex justify-between">
+              <span>CGST:</span>
+              <span>₹{(Number(invoice.totals?.totalCGST) || 0).toFixed(2)}</span>
+            </div>
+            <div className="flex justify-between">
+              <span>SGST:</span>
+              <span>₹{(Number(invoice.totals?.totalSGST) || 0).toFixed(2)}</span>
+            </div>
+          </>
+        )}
         <div className="flex justify-between font-bold text-[11px] pt-1 border-t border-black" style={{ color: '#000000' }}>
           <span>NET AMOUNT:</span>
           <span>₹{netTotal}</span>
@@ -469,6 +491,10 @@ function Thermal80Invoice({ invoice, admin, customerOutstanding }) {
  */
 function Thermal58Invoice({ invoice, admin }) {
   const netTotal = Math.round(invoice.totals?.netTotal || 0);
+  const isIGST = Boolean(invoice.isIGST || (Number(invoice.totals?.totalIGST) || 0) > 0);
+  const taxTotal = isIGST
+    ? (Number(invoice.totals?.totalIGST ?? invoice.totals?.totalGST) || 0)
+    : ((Number(invoice.totals?.totalCGST) || 0) + (Number(invoice.totals?.totalSGST) || 0));
 
   const firm = {
     firmName: admin?.firmName || invoice.distributor?.firmName || 'BHARAT ENTERPRISE',
@@ -535,8 +561,8 @@ function Thermal58Invoice({ invoice, admin }) {
           <span>₹{(Number(invoice.totals?.totalTaxable) || 0).toFixed(2)}</span>
         </div>
         <div className="flex justify-between">
-          <span>Taxes:</span>
-          <span>₹{((Number(invoice.totals?.totalCGST) || 0) + (Number(invoice.totals?.totalSGST) || 0)).toFixed(2)}</span>
+          <span>{isIGST ? 'IGST:' : 'Taxes:'}</span>
+          <span>₹{taxTotal.toFixed(2)}</span>
         </div>
         <div className="flex justify-between font-bold text-[10px] pt-0.5 border-t border-black" style={{ color: '#000000' }}>
           <span>NET:</span>

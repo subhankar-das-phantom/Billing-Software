@@ -4,15 +4,17 @@
  * @param {number} rate - Rate per unit
  * @param {number} gstPercentage - GST percentage (5, 12, 18, 28)
  * @param {number} discountPercentage - Discount percentage
+ * @param {boolean} isIGST - Whether this is an inter-state (IGST) line item
  * @returns {object} Calculated amounts
  */
-const calculateItemAmounts = (quantity, rate, gstPercentage, discountPercentage = 0) => {
+const calculateItemAmounts = (quantity, rate, gstPercentage, discountPercentage = 0, isIGST = false) => {
   const baseAmount = quantity * rate;
   const discountAmount = (baseAmount * discountPercentage) / 100;
   const taxableAmount = baseAmount - discountAmount;
   const gstAmount = (taxableAmount * gstPercentage) / 100;
-  const cgstAmount = gstAmount / 2;
-  const sgstAmount = gstAmount / 2;
+  const cgstAmount = isIGST ? 0 : gstAmount / 2;
+  const sgstAmount = isIGST ? 0 : gstAmount / 2;
+  const igstAmount = isIGST ? gstAmount : 0;
   const totalAmount = taxableAmount + gstAmount;
 
   return {
@@ -22,6 +24,7 @@ const calculateItemAmounts = (quantity, rate, gstPercentage, discountPercentage 
     gstAmount: round(gstAmount),
     cgstAmount: round(cgstAmount),
     sgstAmount: round(sgstAmount),
+    igstAmount: round(igstAmount),
     totalAmount: round(totalAmount)
   };
 };
@@ -39,6 +42,7 @@ const calculateInvoiceTotals = (items) => {
     acc.totalGST += item.gstAmount;
     acc.totalCGST += item.cgstAmount;
     acc.totalSGST += item.sgstAmount;
+    acc.totalIGST += item.igstAmount || 0;
     acc.netTotal += item.totalAmount;
     return acc;
   }, {
@@ -48,6 +52,7 @@ const calculateInvoiceTotals = (items) => {
     totalGST: 0,
     totalCGST: 0,
     totalSGST: 0,
+    totalIGST: 0,
     netTotal: 0
   });
 

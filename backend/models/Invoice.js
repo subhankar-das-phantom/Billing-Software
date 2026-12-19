@@ -78,6 +78,10 @@ const invoiceItemSchema = new mongoose.Schema({
     type: Number,
     required: true
   },
+  igstAmount: {
+    type: Number,
+    default: 0
+  },
   totalAmount: {
     type: Number,
     required: true
@@ -150,6 +154,10 @@ const invoiceSchema = new mongoose.Schema({
       type: Number,
       required: true
     },
+    totalIGST: {
+      type: Number,
+      default: 0
+    },
     netTotal: {
       type: Number,
       required: true
@@ -162,6 +170,10 @@ const invoiceSchema = new mongoose.Schema({
     type: String,
     enum: ['Cash', 'Credit'],
     default: 'Credit'
+  },
+  isIGST: {
+    type: Boolean,
+    default: false
   },
   status: {
     type: String,

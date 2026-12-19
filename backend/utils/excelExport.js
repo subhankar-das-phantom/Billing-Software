@@ -106,7 +106,7 @@ const generateInvoiceExcel = async (invoices, options = {}) => {
       gstin: invoice.customer?.gstin || '',
       itemCount: invoice.items?.length || 0,
       subtotal: invoice.totals?.totalTaxable || 0,
-      gst: (invoice.totals?.totalCGST || 0) + (invoice.totals?.totalSGST || 0),
+      gst: (invoice.totals?.totalCGST || 0) + (invoice.totals?.totalSGST || 0) + (invoice.totals?.totalIGST || 0),
       discount: invoice.totals?.totalDiscount || 0,
       netTotal: invoice.totals?.netTotal || 0,
       paymentType: invoice.paymentType || 'Credit',
@@ -192,7 +192,7 @@ const generateInvoiceExcel = async (invoices, options = {}) => {
   const totalCash = activeInvoices.filter(inv => inv.paymentType === 'Cash').length;
   const totalCredit = activeInvoices.filter(inv => inv.paymentType === 'Credit').length;
   const totalGST = activeInvoices.reduce((sum, inv) => 
-    sum + (inv.totals?.totalCGST || 0) + (inv.totals?.totalSGST || 0), 0
+    sum + (inv.totals?.totalCGST || 0) + (inv.totals?.totalSGST || 0) + (inv.totals?.totalIGST || 0), 0
   );
 
   // Add summary title
@@ -285,7 +285,7 @@ const generateInvoiceCSV = (invoices) => {
     inv.customer?.gstin || '',
     inv.items?.length || 0,
     inv.totals?.totalTaxable || 0,
-    (inv.totals?.totalCGST || 0) + (inv.totals?.totalSGST || 0),
+    (inv.totals?.totalCGST || 0) + (inv.totals?.totalSGST || 0) + (inv.totals?.totalIGST || 0),
     inv.totals?.totalDiscount || 0,
     inv.totals?.netTotal || 0,
     inv.paymentType || 'Credit',
