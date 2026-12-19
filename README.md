@@ -1,10 +1,27 @@
 # Bharat Enterprise - Billing & Business Operations Platform
 
-[![GitHub Tag](https://img.shields.io/badge/version-v2.12.0-emerald.svg)](https://github.com/subhankar-das-phantom/Billing-Software/releases)
+[![GitHub Tag](https://img.shields.io/badge/version-v2.13.0-emerald.svg)](https://github.com/subhankar-das-phantom/Billing-Software/releases)
 [![CI](https://github.com/subhankar-das-phantom/Billing-Software/actions/workflows/ci.yml/badge.svg)](https://github.com/subhankar-das-phantom/Billing-Software/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-ISC-blue.svg)](LICENSE)
 
 A comprehensive, multi-tenant cloud business operations platform optimized for both high-speed desktop workflows and mobile accessibility. Evolved from an invoicing utility into an end-to-end enterprise solution featuring **inward purchasing, dual-mode inventory with automated FIFO & manual batch selection, an immutable stock movement ledger, format-aware multi-document printing, operational intelligence, granular RBAC, and tiered SaaS subscriptions**.
+
+---
+
+## 🚀 Release v2.13.0 — Inter-State IGST Billing, Credit Note Inheritance & Exact GST Reporting
+
+Version 2.13.0 introduces first-class inter-state **IGST** billing across invoice creation, editing, viewing, printing, PDF/Excel/CSV exports, shared public links, credit notes, and GST slab reporting.
+
+### 💎 Key Highlights (v2.13.0)
+
+- **Out-of-State Bill (IGST) Toggle on Invoice View & Create/Edit**  
+  Added **"Out-of-State Bill (IGST)"** controls on `InvoiceViewPage` and `InvoiceCreatePage`, persisting `isIGST`, `items[].igstAmount`, and `totals.totalIGST` in MongoDB while routing 100% of GST to IGST with zero `netTotal` or ledger drift.
+- **Full Print, PDF, Public Share & Export Parity**  
+  Updated A4/A5 sheet and 80mm/58mm thermal invoice/credit-note renderers, PDFKit generators, public share DTO serialization (`PublicInvoicePage`), and Excel/CSV exports to display and total IGST cleanly.
+- **Credit Note IGST Inheritance & Guardrail**  
+  Credit Notes inherit `isIGST` from the parent invoice, and tax-regime toggling on an invoice is locked once a Credit Note has been issued to prevent Section 34 GST mismatches.
+- **Exact DB-Aggregated GST Breakdown**  
+  Upgraded `gstReportController` and `GstReportPage` from an estimated 50/50 split to exact item-level `Taxable`, `CGST`, `SGST`, `IGST`, and `Total GST` aggregations.
 
 ---
 

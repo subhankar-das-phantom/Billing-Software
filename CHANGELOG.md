@@ -4,6 +4,33 @@ All notable changes to **Bharat Enterprise Billing System** are documented here.
 
 For full release notes with implementation details, see [GitHub Releases](https://github.com/subhankar-das-phantom/Billing-Software/releases).
 
+## [v2.13.0](https://github.com/subhankar-das-phantom/Billing-Software/releases/tag/v2.13.0) — 2026-12-19 — Inter-State IGST Billing, Credit Note Inheritance & Exact GST Reporting
+
+### Inter-State Tax Regime (IGST) Support
+- **Schema & Financial Invariance (`backend/models/Invoice.js`, `backend/controllers/invoice/types.ts`, `backend/utils/invoiceCalculator.js`, `frontend/src/utils/calculations.js`)**:
+  - Added backward-compatible `isIGST` flag (`default: false`), item-level `igstAmount` (`default: 0`), and `totals.totalIGST` (`default: 0`) on `Invoice`.
+  - Updated `calculateItemAmounts` and `calculateInvoiceTotals` to route 100% of item GST to `igstAmount` (`cgstAmount = 0`, `sgstAmount = 0`) when `isIGST` is active while keeping `taxableAmount`, `gstAmount`, `netTotal`, customer balances, and stock invariant.
+- **Tax-Type Toggle Endpoint & Concurrency Protection (`backend/controllers/invoice/invoiceController.js`, `backend/middleware/validators.js`, `backend/routes/invoices.js`)**:
+  - Added `PUT /api/invoices/:id/tax-type` (`updateInvoiceTaxType`, gated by `invoices.edit` permission and strict boolean validation) with optimistic `updatedAt` concurrency guarding (`409` on concurrent modification), cancelled-invoice rejection (`400`), Credit Note lock check (`400` if a Credit Note exists), and GST report cache invalidation.
+  - Updated `createInvoice` and `updateInvoice` to persist and preserve `isIGST` during invoice creation and edits.
+- **Invoice View & Create/Edit Controls (`frontend/src/pages/Invoices/InvoiceViewPage.jsx`, `frontend/src/pages/Invoices/InvoiceCreatePage.jsx`, `frontend/src/services/invoices/invoiceService.js`)**:
+  - Added an interactive **"Out-of-State Bill (IGST)"** toggle in `InvoiceViewPage.jsx` with a `Tax Regime` header badge, `useRef` double-submit lock, print/download guard during save, and client cache purging (`clearCache()` + `invalidateCachePattern`).
+  - Added the **"Out-of-State Bill (IGST)"** checkbox inside `InvoiceCreatePage.jsx` for both Create and Edit modes with `sessionStorage` draft persistence, `isIGSTRef` async batch-preview race protection, and dynamic `IGST` summary display.
+
+### Print, PDF, Public Share & Export Parity
+- **Multi-Format Print Renderers (`frontend/src/features/documentPrinting/renderers/InvoiceDocument.jsx`)**: Updated `SheetInvoiceCopy` (A4/A5), `Thermal80Invoice`, and `Thermal58Invoice` to render `IGST` (and include `totalIGST` in 58mm `Taxes`) when `isIGST` is enabled.
+- **Single PDF & Excel/CSV Exports (`backend/controllers/invoice/invoiceExportController.ts`, `backend/utils/excelExport.js`)**: Updated `drawSingleInvoicePDF` to render `IGST` instead of `CGST` + `SGST`, and updated `generateInvoiceExcel` / `generateInvoiceCSV` to include `totalIGST` in invoice GST totals.
+- **Public Share DTO & Viewer (`backend/utils/serializers/publicInvoiceSerializer.ts`, `frontend/src/pages/Public/PublicInvoicePage.jsx`, `frontend/src/demo/demoAdapter.js`)**: Propagated `isIGST`, `igstAmount`, and `totalIGST` through `serializePublicInvoice`, `adaptPublicDTOToPDFInvoice`, and both screen and printable views of `PublicInvoicePage.jsx`.
+
+### Credit Note Inheritance & Exact GST Report Aggregation
+- **Credit Note IGST Inheritance (`backend/models/CreditNote.js`, `backend/controllers/creditNoteController.js`, `frontend/src/pages/CreditNotes/CreditNoteCreatePage.jsx`, `CreditNoteViewPage.jsx`, `CreditNoteDocument.jsx`)**: Credit Notes automatically inherit `isIGST` from their parent invoice, store `igstAmount` / `totals.totalIGST`, and display `IGST` across UI cards, sheet prints, and thermal receipts.
+- **Exact DB-Aggregated GST Report (`backend/controllers/gstReportController.js`, `frontend/src/pages/Reports/GstReportPage.jsx`)**: Replaced the estimated 50/50 CGST/SGST split with exact item-level MongoDB aggregations (`taxable`, `cgst`, `sgst`, `igst`, `totalGst`, plus `interStateInvoices` count) and updated desktop/mobile breakdown tables with zero-CLS GPU transitions.
+
+### Automated Verification
+- Added `backend/scripts/testInvoiceIGST.ts` (`13 PASSED, 0 FAILED`), extended `backend/scripts/testInvoiceSharing.ts` (`67 PASSED, 0 FAILED`), ran `backend/scripts/testInvoicePrintingRegression.ts` (`51 PASSED, 0 FAILED`), and verified clean `npx tsc --noEmit` and `npm run build` (`3/3` prerendered snapshots).
+
+---
+
 ## [v2.12.0](https://github.com/subhankar-das-phantom/Billing-Software/releases/tag/v2.12.0) — 2026-12-03 — Editorial Landing Redesign, Auth Sheet UI & Print Format Parity
 
 ### Design Architecture & Tactile UI Overhaul
