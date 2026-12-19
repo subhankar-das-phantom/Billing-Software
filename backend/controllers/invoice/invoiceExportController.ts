@@ -111,8 +111,21 @@ function buildInvoiceQuery(req: AuthenticatedRequest): InvoiceQuery | { error: s
 }
 
 function safeText(value: unknown, fallback = 'N/A') {
-  const text = String(value ?? '').trim();
+  const text = String(value ?? '').replace(/\r\n?/g, '\n').trim();
   return text || fallback;
+}
+
+function measureTextHeight(
+  doc: PDFKit.PDFDocument,
+  text: string,
+  font: string,
+  fontSize: number,
+  width: number,
+  options: PDFKit.Mixins.TextOptions = {}
+): number {
+  if (!text) return 0;
+  doc.font(font).fontSize(fontSize);
+  return doc.heightOfString(text, { width, ...options });
 }
 
 function formatAmountInWords(invoice: IInvoice) {
@@ -306,85 +319,105 @@ function drawSingleInvoicePDF(doc: PDFKit.PDFDocument, invoice: IInvoice, distri
   const contentWidth = doc.page.width - doc.page.margins.left - doc.page.margins.right;
   const isCancelled = invoice.status === 'Cancelled';
 
-  // 1. TOP HEADER BRANDING CARD (Full contentWidth)
+  // 1. TOP HEADER BRANDING CARD (Full contentWidth, dynamically sized before background fill)
   const headerCardY = doc.page.margins.top;
-  const headerCardHeight = 60;
-
-  doc.roundedRect(pageLeft, headerCardY, contentWidth, headerCardHeight, 4)
-     .fillAndStroke('#f8fafc', '#cbd5e1');
-
-  const distWidth = contentWidth * 0.62;
   const distX = pageLeft + 12;
-  doc
-    .font('Helvetica-Bold')
-    .fontSize(15)
-    .fillColor('#0f172a')
-    .text(safeText(distributor.firmName, ''), distX, headerCardY + 8, {
-      width: distWidth,
-      ellipsis: true
-    });
+  const distWidth = Math.floor((contentWidth - 36) * 0.6);
+  const rightX = distX + distWidth + 12;
+  const rightWidth = contentWidth - distWidth - 36;
 
-  doc
-    .font('Helvetica')
-    .fontSize(7.5)
-    .fillColor('#475569')
-    .text(safeText(distributor.firmAddress, 'Trading & Distribution'), distX, headerCardY + 26, {
-      width: distWidth,
-      ellipsis: true
-    });
-
+  const firmNameText = safeText(distributor.firmName, '');
+  const firmAddrText = safeText(distributor.firmAddress, 'Trading & Distribution');
   const distMetaParts: string[] = [];
   if (distributor.firmPhone) distMetaParts.push(`Phone: ${distributor.firmPhone}`);
   if (distributor.firmDL) distMetaParts.push(`DL No: ${distributor.firmDL}`);
   if (distributor.firmGSTIN) distMetaParts.push(`GSTIN: ${distributor.firmGSTIN}`);
   const distMetaText = distMetaParts.length > 0 ? distMetaParts.join('   |   ') : 'Authorized Wholesale & Distribution';
 
+  const firmNameH = firmNameText ? measureTextHeight(doc, firmNameText, 'Helvetica-Bold', 15, distWidth) : 16;
+  const firmAddrH = measureTextHeight(doc, firmAddrText, 'Helvetica', 7.5, distWidth);
+  const distMetaH = measureTextHeight(doc, distMetaText, 'Helvetica', 7.5, distWidth);
+  const leftHeaderY1 = headerCardY + 8;
+  const leftHeaderY2 = leftHeaderY1 + firmNameH + 3;
+  const leftHeaderY3 = leftHeaderY2 + firmAddrH + 3;
+  const leftHeaderH = (leftHeaderY3 + distMetaH + 8) - headerCardY;
+
+  const taxTitleH = measureTextHeight(doc, 'TAX INVOICE', 'Helvetica-Bold', 13, rightWidth, { align: 'right' });
+  const rightTitleY = headerCardY + 8;
+  let rightSubY = rightTitleY + taxTitleH + 4;
+  let rightBodyY = rightSubY;
+  let payLinesText = '';
+  let rightHeaderH = 0;
+
+  if (distributor.paymentInformation?.enabled) {
+    const pay = distributor.paymentInformation;
+    const payLines: string[] = [];
+    if (pay.upiId) payLines.push(`UPI: ${pay.upiId}`);
+    if (pay.accountNumber) payLines.push(`A/C: ${pay.accountNumber}`);
+    if (pay.ifscCode) payLines.push(`IFSC: ${pay.ifscCode}`);
+    payLinesText = payLines.join('  |  ');
+
+    const payTitleH = measureTextHeight(doc, 'Bank & Payment Information', 'Helvetica-Bold', 7, rightWidth, { align: 'right' });
+    rightBodyY = rightSubY + payTitleH + 3;
+    const payTextH = payLinesText
+      ? measureTextHeight(doc, payLinesText, 'Helvetica', 7, rightWidth, { align: 'right' })
+      : 0;
+    rightHeaderH = (rightBodyY + payTextH + 8) - headerCardY;
+  } else {
+    rightSubY = rightTitleY + taxTitleH + 5;
+    const copyH = measureTextHeight(doc, 'Original for Recipient / Customer Copy', 'Helvetica', 7.5, rightWidth, { align: 'right' });
+    rightHeaderH = (rightSubY + copyH + 8) - headerCardY;
+  }
+
+  const headerCardHeight = Math.max(60, Math.ceil(leftHeaderH), Math.ceil(rightHeaderH));
+
+  doc.roundedRect(pageLeft, headerCardY, contentWidth, headerCardHeight, 4)
+     .fillAndStroke('#f8fafc', '#cbd5e1');
+
+  doc
+    .font('Helvetica-Bold')
+    .fontSize(15)
+    .fillColor('#0f172a')
+    .text(firmNameText, distX, leftHeaderY1, { width: distWidth });
+
+  doc
+    .font('Helvetica')
+    .fontSize(7.5)
+    .fillColor('#475569')
+    .text(firmAddrText, distX, leftHeaderY2, { width: distWidth });
+
   doc
     .font('Helvetica')
     .fontSize(7.5)
     .fillColor('#334155')
-    .text(distMetaText, distX, headerCardY + 41, {
-      width: distWidth,
-      ellipsis: true
-    });
-
-  // Right Section: Document Badge & Payment Info
-  const rightWidth = contentWidth - distWidth - 24;
-  const rightX = pageLeft + distWidth + 12;
+    .text(distMetaText, distX, leftHeaderY3, { width: distWidth });
 
   doc
     .font('Helvetica-Bold')
     .fontSize(13)
     .fillColor('#0f766e')
-    .text('TAX INVOICE', rightX, headerCardY + 8, {
-      width: rightWidth,
-      align: 'right'
-    });
+    .text('TAX INVOICE', rightX, rightTitleY, { width: rightWidth, align: 'right' });
 
   if (distributor.paymentInformation?.enabled) {
-    const pay = distributor.paymentInformation;
     doc
       .font('Helvetica-Bold')
       .fontSize(7)
       .fillColor('#0f766e')
-      .text('Bank & Payment Information', rightX, headerCardY + 26, { width: rightWidth, align: 'right' });
+      .text('Bank & Payment Information', rightX, rightSubY, { width: rightWidth, align: 'right' });
 
-    const payLines: string[] = [];
-    if (pay.upiId) payLines.push(`UPI: ${pay.upiId}`);
-    if (pay.accountNumber) payLines.push(`A/C: ${pay.accountNumber}`);
-    if (pay.ifscCode) payLines.push(`IFSC: ${pay.ifscCode}`);
-
-    doc
-      .font('Helvetica')
-      .fontSize(7)
-      .fillColor('#475569')
-      .text(payLines.join('  |  '), rightX, headerCardY + 38, { width: rightWidth, align: 'right' });
+    if (payLinesText) {
+      doc
+        .font('Helvetica')
+        .fontSize(7)
+        .fillColor('#475569')
+        .text(payLinesText, rightX, rightBodyY, { width: rightWidth, align: 'right' });
+    }
   } else {
     doc
       .font('Helvetica')
       .fontSize(7.5)
       .fillColor('#64748b')
-      .text('Original for Recipient / Customer Copy', rightX, headerCardY + 28, {
+      .text('Original for Recipient / Customer Copy', rightX, rightSubY, {
         width: rightWidth,
         align: 'right'
       });
@@ -407,12 +440,58 @@ function drawSingleInvoicePDF(doc: PDFKit.PDFDocument, invoice: IInvoice, distri
     currentY += 24;
   }
 
-  // 2. DUAL BALANCED PARTY CARDS
-  const partyCardHeight = 64;
+  // 2. DUAL BALANCED PARTY CARDS (Measured before background fill so multi-line addresses never overlap)
   const partyGap = 8;
   const leftCardWidth = Math.floor(contentWidth * 0.54);
   const rightCardWidth = contentWidth - leftCardWidth - partyGap;
   const rightCardX = pageLeft + leftCardWidth + partyGap;
+  const leftInnerW = leftCardWidth - 20;
+
+  const custName = safeText(invoice.customer?.customerName || (invoice.customer as any)?.name, 'Cash Customer');
+  const custNameLine = `M/s ${custName}`;
+  const custAddress = safeText(invoice.customer?.address, '');
+  const custMeta: string[] = [];
+  if (invoice.customer?.phone) custMeta.push(`Ph: ${invoice.customer.phone}`);
+  if (invoice.customer?.gstin) custMeta.push(`GSTIN: ${invoice.customer.gstin}`);
+  if (invoice.customer?.dlNo) custMeta.push(`DL: ${invoice.customer.dlNo}`);
+  const custMetaLine = custMeta.length > 0 ? custMeta.join('   |   ') : '-';
+
+  const custNameH = measureTextHeight(doc, custNameLine, 'Helvetica-Bold', 8.5, leftInnerW);
+  const custAddrH = custAddress
+    ? measureTextHeight(doc, custAddress, 'Helvetica', 7, leftInnerW, { lineGap: 1.5 })
+    : 0;
+  const custMetaH = measureTextHeight(doc, custMetaLine, 'Helvetica', 7, leftInnerW);
+
+  const custNameY = currentY + 19;
+  const custAddrY = custNameY + custNameH + 3;
+  const custMetaY = custAddress ? (custAddrY + custAddrH + 4) : (custNameY + custNameH + 4);
+  const leftPartyH = (custMetaY + custMetaH + 7) - currentY;
+
+  const metaLabelW = 72;
+  const metaValX = rightCardX + 10 + metaLabelW;
+  const metaValueW = rightCardWidth - metaLabelW - 14;
+  const netDue = Math.max(0, (Number(invoice.totals?.netTotal) || 0) - (Number(invoice.paidAmount) || 0));
+  const statusColor = isCancelled ? '#dc2626' : (netDue <= 0 ? '#0f766e' : '#b45309');
+  const statusText = isCancelled ? 'CANCELLED' : (netDue <= 0 ? 'PAID' : `PAYMENT DUE (${formatCurrency(netDue)})`);
+
+  const metaRows = [
+    { label: 'Invoice No:', value: safeText(invoice.invoiceNumber, '-'), font: 'Helvetica-Bold', size: 8.5, color: '#0f172a' },
+    { label: 'Date:', value: formatDate(invoice.invoiceDate), font: 'Helvetica', size: 7.5, color: '#0f172a' },
+    { label: 'Payment Mode:', value: safeText(invoice.paymentType, 'Credit').toUpperCase(), font: 'Helvetica', size: 7.5, color: '#0f172a' },
+    { label: 'Status:', value: statusText, font: 'Helvetica-Bold', size: 7.5, color: statusColor }
+  ];
+
+  let nextMetaY = currentY + 6;
+  const positionedMetaRows = metaRows.map((row) => {
+    const rowY = nextMetaY;
+    const valH = measureTextHeight(doc, row.value, row.font, row.size, metaValueW);
+    const rowStep = Math.max(14, Math.ceil(valH) + 4);
+    nextMetaY += rowStep;
+    return { ...row, y: rowY };
+  });
+  const rightPartyH = (nextMetaY + 4) - currentY;
+
+  const partyCardHeight = Math.max(64, Math.ceil(leftPartyH), Math.ceil(rightPartyH));
 
   // Left Card: Customer Details
   doc.roundedRect(pageLeft, currentY, leftCardWidth, partyCardHeight, 4)
@@ -424,93 +503,46 @@ function drawSingleInvoicePDF(doc: PDFKit.PDFDocument, invoice: IInvoice, distri
     .font('Helvetica-Bold')
     .fontSize(7)
     .fillColor('#475569')
-    .text('BILLED TO (BUYER DETAILS)', pageLeft + 10, currentY + 4, { width: leftCardWidth - 20 });
+    .text('BILLED TO (BUYER DETAILS)', pageLeft + 10, currentY + 4, { width: leftInnerW });
 
-  const custName = safeText(invoice.customer?.customerName || (invoice.customer as any)?.name, 'Cash Customer');
   doc
     .font('Helvetica-Bold')
     .fontSize(8.5)
     .fillColor('#0f172a')
-    .text(`M/s ${custName}`, pageLeft + 10, currentY + 19, { width: leftCardWidth - 20, ellipsis: true });
+    .text(custNameLine, pageLeft + 10, custNameY, { width: leftInnerW });
 
-  const custAddress = safeText(invoice.customer?.address, '');
   if (custAddress) {
     doc
       .font('Helvetica')
       .fontSize(7)
       .fillColor('#475569')
-      .text(custAddress, pageLeft + 10, currentY + 32, { width: leftCardWidth - 20, ellipsis: true });
+      .text(custAddress, pageLeft + 10, custAddrY, { width: leftInnerW, lineGap: 1.5 });
   }
-
-  const custMeta: string[] = [];
-  if (invoice.customer?.phone) custMeta.push(`Ph: ${invoice.customer.phone}`);
-  if (invoice.customer?.gstin) custMeta.push(`GSTIN: ${invoice.customer.gstin}`);
-  if (invoice.customer?.dlNo) custMeta.push(`DL: ${invoice.customer.dlNo}`);
-  const custMetaLine = custMeta.length > 0 ? custMeta.join('   |   ') : '-';
 
   doc
     .font('Helvetica')
     .fontSize(7)
     .fillColor('#334155')
-    .text(custMetaLine, pageLeft + 10, currentY + 46, { width: leftCardWidth - 20, ellipsis: true });
+    .text(custMetaLine, pageLeft + 10, custMetaY, { width: leftInnerW });
 
   // Right Card: Invoice Details
   doc.roundedRect(rightCardX, currentY, rightCardWidth, partyCardHeight, 4)
      .fillAndStroke('#f8fafc', '#cbd5e1');
 
-  const metaRowH = 15;
-  const metaLabelW = 72;
-  const metaValX = rightCardX + 10 + metaLabelW;
-  const metaValueW = rightCardWidth - metaLabelW - 14;
+  positionedMetaRows.forEach((row) => {
+    doc
+      .font('Helvetica-Bold')
+      .fontSize(7.5)
+      .fillColor('#475569')
+      .text(row.label, rightCardX + 10, row.y, { width: metaLabelW });
+    doc
+      .font(row.font)
+      .fontSize(row.size)
+      .fillColor(row.color)
+      .text(row.value, metaValX, row.y, { width: metaValueW });
+  });
 
-  doc
-    .font('Helvetica-Bold')
-    .fontSize(7.5)
-    .fillColor('#475569')
-    .text('Invoice No:', rightCardX + 10, currentY + 4, { width: metaLabelW });
-  doc
-    .font('Helvetica-Bold')
-    .fontSize(8.5)
-    .fillColor('#0f172a')
-    .text(safeText(invoice.invoiceNumber, '-'), metaValX, currentY + 4, { width: metaValueW, ellipsis: true });
-
-  doc
-    .font('Helvetica-Bold')
-    .fontSize(7.5)
-    .fillColor('#475569')
-    .text('Date:', rightCardX + 10, currentY + 4 + metaRowH, { width: metaLabelW });
-  doc
-    .font('Helvetica')
-    .fontSize(7.5)
-    .fillColor('#0f172a')
-    .text(formatDate(invoice.invoiceDate), metaValX, currentY + 4 + metaRowH, { width: metaValueW, ellipsis: true });
-
-  doc
-    .font('Helvetica-Bold')
-    .fontSize(7.5)
-    .fillColor('#475569')
-    .text('Payment Mode:', rightCardX + 10, currentY + 4 + metaRowH * 2, { width: metaLabelW });
-  doc
-    .font('Helvetica')
-    .fontSize(7.5)
-    .fillColor('#0f172a')
-    .text(safeText(invoice.paymentType, 'Credit').toUpperCase(), metaValX, currentY + 4 + metaRowH * 2, { width: metaValueW, ellipsis: true });
-
-  const netDue = Math.max(0, (Number(invoice.totals?.netTotal) || 0) - (Number(invoice.paidAmount) || 0));
-  doc
-    .font('Helvetica-Bold')
-    .fontSize(7.5)
-    .fillColor('#475569')
-    .text('Status:', rightCardX + 10, currentY + 4 + metaRowH * 3, { width: metaLabelW });
-  const statusColor = isCancelled ? '#dc2626' : (netDue <= 0 ? '#0f766e' : '#b45309');
-  const statusText = isCancelled ? 'CANCELLED' : (netDue <= 0 ? 'PAID' : `PAYMENT DUE (${formatCurrency(netDue)})`);
-  doc
-    .font('Helvetica-Bold')
-    .fontSize(7.5)
-    .fillColor(statusColor)
-    .text(statusText, metaValX, currentY + 4 + metaRowH * 3, { width: metaValueW, ellipsis: true });
-
-  currentY += partyCardHeight + 6;
+  currentY += partyCardHeight + 8;
   doc.y = currentY;
 
   // 3. TABLE COLUMNS (Sum mathematically guaranteed to equal contentWidth)
@@ -634,54 +666,22 @@ function drawSingleInvoicePDF(doc: PDFKit.PDFDocument, invoice: IInvoice, distri
     doc.y = y + rowHeight;
   });
 
-  // 4. SUMMARY & TOTALS SECTION
-  ensureSpace(doc, 130);
-  doc.moveDown(0.5);
-
+  // 4. SUMMARY & TOTALS SECTION (Pre-measured so words, totals, and signatory never collide or orphan)
   const totalsWidth = 260;
   const totalsX = pageLeft + contentWidth - totalsWidth;
   const leftBoxWidth = contentWidth - totalsWidth - 10;
-  const totalsStartY = doc.y;
 
-  // Left Box: Amount in Words & Notes
-  const leftBoxHeight = 110;
-  doc.roundedRect(pageLeft, totalsStartY, leftBoxWidth, leftBoxHeight, 4)
-     .fillAndStroke('#ffffff', '#cbd5e1');
+  const words = formatAmountInWords(invoice).toUpperCase();
+  const wordsInnerW = leftBoxWidth - 16;
+  const wordsH = measureTextHeight(doc, words, 'Helvetica-Bold', 7.5, wordsInnerW);
+  const termsText =
+    '1. Goods once sold will not be taken back without valid batch verification.\n' +
+    '2. Subject to local jurisdiction only.\n' +
+    '3. Discrepancy if any should be notified within 24 hours of receipt.';
+  const termsTitleOffset = Math.max(50, Math.ceil(22 + wordsH + 8));
+  const termsH = measureTextHeight(doc, termsText, 'Helvetica', 6, wordsInnerW, { lineGap: 2 });
+  const leftNeededH = termsTitleOffset + 11 + termsH + 8;
 
-  // Amount in Words sub-header
-  doc.roundedRect(pageLeft, totalsStartY, leftBoxWidth, 16, 4).fill('#f1f5f9');
-  doc.rect(pageLeft, totalsStartY + 12, leftBoxWidth, 4).fill('#f1f5f9');
-  doc
-    .font('Helvetica-Bold')
-    .fontSize(7)
-    .fillColor('#475569')
-    .text('AMOUNT IN WORDS', pageLeft + 8, totalsStartY + 4, { width: leftBoxWidth - 16 });
-
-  const words = invoice.totals?.amountInWords || 'Rupees Zero Only';
-  doc
-    .font('Helvetica-Bold')
-    .fontSize(7.5)
-    .fillColor('#0f172a')
-    .text(words.toUpperCase(), pageLeft + 8, totalsStartY + 20, {
-      width: leftBoxWidth - 16
-    });
-
-  // Terms & Conditions
-  doc
-    .font('Helvetica-Bold')
-    .fontSize(7)
-    .fillColor('#64748b')
-    .text('Terms & Conditions:', pageLeft + 8, totalsStartY + 50, { width: leftBoxWidth - 16 });
-  doc
-    .font('Helvetica')
-    .fontSize(6)
-    .fillColor('#475569')
-    .text('1. Goods once sold will not be taken back without valid batch verification.\n2. Subject to local jurisdiction only.\n3. Discrepancy if any should be notified within 24 hours of receipt.', pageLeft + 8, totalsStartY + 62, {
-      width: leftBoxWidth - 16,
-      lineGap: 2
-    });
-
-  // Right Box: Financial Breakdown (Aligned flush with right edge of table!)
   const isIGST = Boolean(invoice.isIGST || (Number(invoice.totals?.totalIGST) || 0) > 0);
   const totals: Array<[string, number | undefined]> = [
     ['Taxable Amount', invoice.totals?.totalTaxable],
@@ -696,20 +696,70 @@ function drawSingleInvoicePDF(doc: PDFKit.PDFDocument, invoice: IInvoice, distri
     ['Grand Total', invoice.totals?.netTotal]
   ];
 
-  let currentTotalsY = totalsStartY;
   const totalsRowH = 17;
+  const visibleTotals = totals.filter(([label, value]) => {
+    const numVal = Number(value) || 0;
+    if (label === 'Total Discount' && numVal <= 0) return false;
+    if (label === 'Round Off' && numVal === 0) return false;
+    return true;
+  });
+  const totalsTableHeight = visibleTotals.reduce((h, [label]) => h + (label === 'Grand Total' ? 20 : totalsRowH), 0);
+  const leftBoxHeight = Math.max(110, Math.ceil(leftNeededH), totalsTableHeight);
+
+  const signFirmText = distributor.firmName ? `For ${distributor.firmName}` : 'Authorized Signatory';
+  const signFirmH = measureTextHeight(doc, signFirmText, 'Helvetica-Bold', 7.5, totalsWidth, { align: 'center' });
+  const signOffset = Math.max(24, Math.ceil(signFirmH) + 12);
+  const signBlockH = 8 + signOffset + 12;
+
+  ensureSpace(doc, 6 + leftBoxHeight + signBlockH + 8);
+  doc.moveDown(0.5);
+
+  const totalsStartY = doc.y;
+
+  // Left Box: Amount in Words & Notes
+  doc.roundedRect(pageLeft, totalsStartY, leftBoxWidth, leftBoxHeight, 4)
+     .fillAndStroke('#ffffff', '#cbd5e1');
+
+  // Amount in Words sub-header
+  doc.roundedRect(pageLeft, totalsStartY, leftBoxWidth, 16, 4).fill('#f1f5f9');
+  doc.rect(pageLeft, totalsStartY + 12, leftBoxWidth, 4).fill('#f1f5f9');
+  doc
+    .font('Helvetica-Bold')
+    .fontSize(7)
+    .fillColor('#475569')
+    .text('AMOUNT IN WORDS', pageLeft + 8, totalsStartY + 4, { width: wordsInnerW });
+
+  doc
+    .font('Helvetica-Bold')
+    .fontSize(7.5)
+    .fillColor('#0f172a')
+    .text(words, pageLeft + 8, totalsStartY + 22, { width: wordsInnerW });
+
+  // Terms & Conditions
+  doc
+    .font('Helvetica-Bold')
+    .fontSize(7)
+    .fillColor('#64748b')
+    .text('Terms & Conditions:', pageLeft + 8, totalsStartY + termsTitleOffset, { width: wordsInnerW });
+  doc
+    .font('Helvetica')
+    .fontSize(6)
+    .fillColor('#475569')
+    .text(termsText, pageLeft + 8, totalsStartY + termsTitleOffset + 11, {
+      width: wordsInnerW,
+      lineGap: 2
+    });
+
+  // Right Box: Financial Breakdown (Aligned flush with right edge of table!)
+  let currentTotalsY = totalsStartY;
   const labelColW = 125;
   const valColW = totalsWidth - labelColW;
 
-  totals.forEach(([label, value]) => {
+  visibleTotals.forEach(([label, value]) => {
     const isNet = label === 'Grand Total';
     const isDisc = label === 'Total Discount';
     const isRound = label === 'Round Off';
     const numVal = Number(value) || 0;
-
-    // Skip discount or roundoff if 0
-    if (isDisc && numVal <= 0) return;
-    if (isRound && numVal === 0) return;
 
     if (isNet) {
       doc.rect(totalsX, currentTotalsY, totalsWidth, 20)
@@ -727,9 +777,9 @@ function drawSingleInvoicePDF(doc: PDFKit.PDFDocument, invoice: IInvoice, distri
         .fontSize(7)
         .fillColor(isDisc ? '#dc2626' : '#0f172a');
       const formattedVal = isDisc
-        ? `-₹${currency.format(numVal)}`
+        ? `-Rs. ${currency.format(numVal)}`
         : isRound
-          ? (numVal >= 0 ? `+₹${currency.format(numVal)}` : `-₹${currency.format(Math.abs(numVal))}`)
+          ? (numVal >= 0 ? `+Rs. ${currency.format(numVal)}` : `-Rs. ${currency.format(Math.abs(numVal))}`)
           : formatCurrency(numVal);
 
       drawCell(doc, String(label), totalsX, currentTotalsY, labelColW, totalsRowH, { align: 'left' });
@@ -744,7 +794,7 @@ function drawSingleInvoicePDF(doc: PDFKit.PDFDocument, invoice: IInvoice, distri
     .font('Helvetica-Bold')
     .fontSize(7.5)
     .fillColor('#334155')
-    .text(distributor.firmName ? `For ${distributor.firmName}` : 'Authorized Signatory', totalsX, signY, {
+    .text(signFirmText, totalsX, signY, {
       width: totalsWidth,
       align: 'center'
     });
@@ -753,25 +803,37 @@ function drawSingleInvoicePDF(doc: PDFKit.PDFDocument, invoice: IInvoice, distri
     .font('Helvetica')
     .fontSize(6.5)
     .fillColor('#64748b')
-    .text('Authorized Signatory', totalsX, signY + 24, {
+    .text('Authorized Signatory', totalsX, signY + signOffset, {
       width: totalsWidth,
       align: 'center'
     });
 
-  // Bottom Footer
+  // Bottom Footer (temporarily clear bottom margin so PDFKit never emits a spurious blank overflow page)
   doc
     .moveTo(pageLeft, doc.page.height - 28)
     .lineTo(pageLeft + contentWidth, doc.page.height - 28)
     .stroke('#e2e8f0');
 
-  doc
-    .font('Helvetica')
-    .fontSize(6.5)
-    .fillColor('#94a3b8')
-    .text(`Computer Generated Tax Invoice  |  Generated on ${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}  |  Powered by Bharat Enterprise`, pageLeft, doc.page.height - 22, {
-      width: contentWidth,
-      align: 'center'
-    });
+  const prevBottomMargin = doc.page.margins.bottom;
+  doc.page.margins.bottom = 0;
+  try {
+    doc
+      .font('Helvetica')
+      .fontSize(6.5)
+      .fillColor('#94a3b8')
+      .text(
+        `Computer Generated Tax Invoice  |  Generated on ${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}  |  Powered by Bharat Enterprise`,
+        pageLeft,
+        doc.page.height - 22,
+        {
+          width: contentWidth,
+          align: 'center',
+          lineBreak: false
+        }
+      );
+  } finally {
+    doc.page.margins.bottom = prevBottomMargin;
+  }
 }
 
 
