@@ -360,10 +360,6 @@ exports.getCustomerLedger = async (req, res, next) => {
 
     // --- 3. Compute running balance ---
     let runningBalance = netOpening + (skippedDebit - skippedCredit);
-    
-    // Period total variables
-    let totalDebit = round2(openingBalanceDebit + skippedDebit);
-    let totalCredit = round2(openingBalanceCredit + skippedCredit);
 
     // If there is an opening balance, inject it as the first row natively
     // We only show the Opening Balance row on the FIRST page (offset === 0)
@@ -394,31 +390,21 @@ exports.getCustomerLedger = async (req, res, next) => {
         balance: round2(runningBalance),
         isOpeningRow: true
       });
-    } else if (!start) {
-      // If full history fetched and offset 0, no explicit prior opening balance.
-      totalDebit = 0;
-      totalCredit = 0;
     }
 
     let currentBalance = round2(runningBalance);
 
     for (let i = 0; i < entries.length; i++) {
-       if (entries[i].isOpeningRow) {
-          continue;
-       }
-       currentBalance = round2(currentBalance + entries[i].debit - entries[i].credit);
-       entries[i].balance = currentBalance;
-       
-       // Track totals for the queried period (plus opening history)
-       if (start || !entries[i].isOpeningRow) {
-          totalDebit = round2(totalDebit + entries[i].debit);
-          totalCredit = round2(totalCredit + entries[i].credit);
-       }
+      if (entries[i].isOpeningRow) {
+        continue;
+      }
+      currentBalance = round2(currentBalance + entries[i].debit - entries[i].credit);
+      entries[i].balance = currentBalance;
     }
 
     // Full-period summary totals (accurate even when totalCount > parsedOffset + parsedLimit)
-    const totalDebit = round2(openingBalanceDebit + fullPeriodDebit);
-    const totalCredit = round2(openingBalanceCredit + fullPeriodCredit);
+    const totalDebit = round2((start ? openingBalanceDebit : 0) + fullPeriodDebit);
+    const totalCredit = round2((start ? openingBalanceCredit : 0) + fullPeriodCredit);
 
     // Reverse if requested
     if (sortOrder === 'desc') {

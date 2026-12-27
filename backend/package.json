@@ -6,8 +6,9 @@
   "scripts": {
     "start": "tsx server.js",
     "dev": "tsx watch server.js",
-    "lint": "tsc --noEmit",
-    "typecheck": "tsc --noEmit",
+    "lint": "npm run check:js && tsc --noEmit",
+    "check:js": "node -e \"const fs=require('fs'),p=require('path'),{execFileSync}=require('child_process');const walk=d=>{for(const e of fs.readdirSync(d,{withFileTypes:true})){if(e.name==='node_modules'||e.name==='.git')continue;const f=p.join(d,e.name);if(e.isDirectory())walk(f);else if(e.name.endsWith('.js'))execFileSync(process.execPath,['--check',f],{stdio:'inherit'});}};walk('.');console.log('JS syntax check passed');\"",
+    "typecheck": "npm run check:js && tsc --noEmit",
     "test:regression": "tsx scripts/testFinancialRegression.ts && tsx scripts/testInvoiceIGST.ts && tsx scripts/testInvoiceSharing.ts && tsx scripts/testInvoicePrintingRegression.ts",
     "seed:admin": "node scripts/seedAdmin.js",
     "seed:showcase": "tsx scripts/seedShowcase.ts",
