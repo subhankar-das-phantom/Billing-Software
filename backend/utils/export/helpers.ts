@@ -41,12 +41,18 @@ const datetimeFormatter = new Intl.DateTimeFormat('en-IN', {
   minute: '2-digit'
 });
 
-export const formatValue = (value: unknown, format?: string): string => {
+export const formatValue = (
+  value: unknown,
+  format?: string,
+  options?: { asciiCurrency?: boolean }
+): string => {
   if (value === null || value === undefined) return '';
 
   switch (format) {
-    case 'currency':
-      return `₹ ${currencyFormatter.format(Number(value) || 0)}`;
+    case 'currency': {
+      const prefix = options?.asciiCurrency ? 'Rs.' : '₹';
+      return `${prefix} ${currencyFormatter.format(Number(value) || 0)}`;
+    }
     case 'integer':
       return integerFormatter.format(Math.round(Number(value) || 0));
     case 'number': {

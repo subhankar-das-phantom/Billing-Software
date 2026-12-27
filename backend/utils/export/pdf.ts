@@ -9,10 +9,14 @@ export const buildPDF = <T = any>(
 ): void => {
   // Use A4 landscape for wide tabular business data exports
   const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margin: 28, bufferPages: true });
+  doc.on('error', (err: Error) => {
+    if (!stream.destroyed) stream.destroy(err);
+  });
   doc.pipe(stream);
 
   const pageLeft = doc.page.margins.left;
   const contentWidth = doc.page.width - doc.page.margins.left - doc.page.margins.right;
+  const pdfFormatOpts = { asciiCurrency: true };
 
   // Calculate proportional column widths filling 100% of contentWidth
   let totalWidthWeight = 0;
@@ -41,6 +45,7 @@ export const buildPDF = <T = any>(
       width: width - 6,
       height: height - 8,
       ellipsis: true,
+      lineBreak: false,
       ...options
     });
   };
@@ -96,7 +101,7 @@ export const buildPDF = <T = any>(
     
     columns.forEach((col) => {
       const rawValue = row[col.key as keyof T];
-      const formatted = col.format ? formatValue(rawValue, col.format) : formatValue(rawValue);
+      const formatted = col.format ? formatValue(rawValue, col.format, pdfFormatOpts) : formatValue(rawValue, undefined, pdfFormatOpts);
       drawCell(formatted, x, y, col.pdfWidth, 22, { align: col.align || 'left' });
       x += col.pdfWidth;
     });
@@ -106,42 +111,49 @@ export const buildPDF = <T = any>(
 
   // Summary KPIs Box at the end of the report
   if (definition.summary && definition.summary.length > 0) {
-    ensureSpace(60);
-    doc.moveDown(0.8);
+    const summaryBoxHeight = 24 + definition.summary.length * 16;
+    if (doc.y + summaryBoxHeight + 12 > doc.page.height - doc.page.margins.bottom - 24) {
+      doc.addPage();
+    } else {
+      doc.moveDown(0.8);
+    }
     const summaryBoxY = doc.y;
     const summaryBoxWidth = Math.min(contentWidth, 420);
     const summaryBoxX = pageLeft + contentWidth - summaryBoxWidth; // align right
 
-    doc.rect(summaryBoxX, summaryBoxY, summaryBoxWidth, 20 + definition.summary.length * 16).fill('#f1f5f9');
-    doc.rect(summaryBoxX, summaryBoxY, summaryBoxWidth, 20 + definition.summary.length * 16).stroke('#cbd5e1');
+    doc.rect(summaryBoxX, summaryBoxY, summaryBoxWidth, summaryBoxHeight).fill('#f1f5f9');
+    doc.rect(summaryBoxX, summaryBoxY, summaryBoxWidth, summaryBoxHeight).stroke('#cbd5e1');
 
     doc.font('Helvetica-Bold').fontSize(8.5).fillColor('#0f172a')
-       .text('EXECUTIVE SUMMARY / KEY METRICS', summaryBoxX + 8, summaryBoxY + 5, { width: summaryBoxWidth - 16 });
+       .text('EXECUTIVE SUMMARY / KEY METRICS', summaryBoxX + 8, summaryBoxY + 6, { width: summaryBoxWidth - 16, lineBreak: false });
 
-    let currentItemY = summaryBoxY + 20;
+    let currentItemY = summaryBoxY + 21;
     definition.summary.forEach(item => {
       doc.font('Helvetica').fontSize(8).fillColor('#475569')
-         .text(item.label, summaryBoxX + 8, currentItemY, { width: summaryBoxWidth * 0.6 });
+         .text(item.label, summaryBoxX + 8, currentItemY, { width: summaryBoxWidth * 0.6, lineBreak: false });
       
-      const formattedVal = item.format ? formatValue(item.value, item.format) : String(item.value);
+      const formattedVal = item.format ? formatValue(item.value, item.format, pdfFormatOpts) : String(item.value);
       doc.font('Helvetica-Bold').fontSize(8).fillColor('#059669')
-         .text(formattedVal, summaryBoxX + summaryBoxWidth * 0.6, currentItemY, { width: summaryBoxWidth * 0.38, align: 'right' });
+         .text(formattedVal, summaryBoxX + summaryBoxWidth * 0.6, currentItemY, { width: summaryBoxWidth * 0.38, align: 'right', lineBreak: false });
       
       currentItemY += 16;
     });
   }
 
-  // Global Page Footer with Numbering ("Page X of Y")
+  // Global Page Footer with Numbering ("Page X of Y") — clear bottom margin temporarily so PDFKit never spawns blank trailing page
   const pages = doc.bufferedPageRange();
   for (let i = 0; i < pages.count; i++) {
     doc.switchToPage(i);
+    const savedBottom = doc.page.margins.bottom;
+    doc.page.margins.bottom = 0;
     doc.font('Helvetica').fontSize(8).fillColor('#94a3b8')
        .text(
          `Page ${i + 1} of ${pages.count}`,
          pageLeft,
          doc.page.height - 22,
-         { align: 'center', width: contentWidth }
+         { align: 'center', width: contentWidth, lineBreak: false }
        );
+    doc.page.margins.bottom = savedBottom;
   }
 
   doc.end();

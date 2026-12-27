@@ -1,4 +1,5 @@
 import type { Request, Response, NextFunction } from 'express';
+import mongoose from 'mongoose';
 import Purchase from '../models/Purchase';
 const Admin = require('../models/Admin');
 const getTenantId = require('../utils/getTenantId');
@@ -7,6 +8,23 @@ import { buildWorkbook } from '../utils/export/excel';
 import { buildCSV } from '../utils/export/csv';
 import { buildPDF } from '../utils/export/pdf';
 import { sanitizeFilename } from '../utils/export/helpers';
+
+const MAX_EXPORT_RECORDS = 50000;
+const MAX_EXPORT_DAYS_MS = 366 * 24 * 60 * 60 * 1000;
+
+const parseISTDateBoundary = (dateInput: unknown, endOfDay = false): Date | null => {
+  const raw = String(dateInput || '').trim();
+  if (!raw) return null;
+  const ymdMatch = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (ymdMatch) {
+    const [, year, month, day] = ymdMatch;
+    const timePart = endOfDay ? '23:59:59.999' : '00:00:00.000';
+    const parsed = new Date(`${year}-${month}-${day}T${timePart}+05:30`);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  }
+  const parsed = new Date(raw);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+};
 
 interface AuthenticatedRequest extends Request {
   user?: any;
@@ -32,7 +50,7 @@ export const exportPurchases = async (req: AuthenticatedRequest, res: Response, 
   try {
     const tenantId = getTenantId(req);
     const format = (req.query.format as string || 'excel').toLowerCase();
-    const { startDate, endDate, status, supplierId } = req.query;
+    const { startDate, endDate, status, supplierId, search } = req.query;
 
     const query: any = { tenantId };
 
@@ -40,33 +58,54 @@ export const exportPurchases = async (req: AuthenticatedRequest, res: Response, 
       query.status = status;
     }
     if (supplierId) {
-      query.supplierId = supplierId;
+      if (!mongoose.Types.ObjectId.isValid(String(supplierId))) {
+        return res.status(400).json({ success: false, message: 'Invalid supplier ID' });
+      }
+      query.supplierId = new mongoose.Types.ObjectId(String(supplierId));
     }
-    if (startDate || endDate) {
-      query.purchaseDate = {};
-      if (startDate) query.purchaseDate.$gte = new Date(startDate as string);
-      if (endDate) {
-        const end = new Date(endDate as string);
-        end.setHours(23, 59, 59, 999);
-        query.purchaseDate.$lte = end;
+    if (search) {
+      const safeSearch = String(search).trim().slice(0, 50).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      if (safeSearch) {
+        const re = new RegExp(safeSearch, 'i');
+        query.$or = [
+          { purchaseNumber: re },
+          { supplierInvoiceNumber: re },
+          { notes: re }
+        ];
       }
     }
-
-    const purchases = await Purchase.find(query)
-      .populate('supplierId', 'name gstin phone address')
-      .sort({ purchaseDate: -1, createdAt: -1 })
-      .lean();
-
-    if (!purchases || purchases.length === 0) {
-      return res.status(404).json({ success: false, message: 'No purchases found for export matching the criteria' });
+    if (startDate || endDate) {
+      const start = startDate ? parseISTDateBoundary(startDate, false) : null;
+      const end = endDate ? parseISTDateBoundary(endDate, true) : null;
+      if (start && end) {
+        if (start > end) {
+          return res.status(400).json({ success: false, message: 'startDate must be before endDate' });
+        }
+        if ((end.getTime() - start.getTime()) > MAX_EXPORT_DAYS_MS) {
+          return res.status(400).json({ success: false, message: 'Date range cannot exceed 365 days' });
+        }
+      }
+      query.purchaseDate = {};
+      if (start) query.purchaseDate.$gte = start;
+      if (end) query.purchaseDate.$lte = end;
+      if (Object.keys(query.purchaseDate).length === 0) delete query.purchaseDate;
     }
 
-    if (purchases.length > 50000) {
+    const totalMatching = await Purchase.countDocuments(query);
+    if (totalMatching === 0) {
+      return res.status(404).json({ success: false, message: 'No purchases found for export matching the criteria' });
+    }
+    if (totalMatching > MAX_EXPORT_RECORDS) {
       return res.status(400).json({
         success: false,
         message: 'Export exceeds the maximum supported size of 50,000 rows. Please apply additional filters.'
       });
     }
+
+    const purchases = await Purchase.find(query)
+      .populate('supplierId', 'name gstin phone address')
+      .sort({ purchaseDate: -1, createdAt: -1, _id: -1 })
+      .lean();
 
     const admin = await Admin.findById(tenantId).lean();
     const firmName = admin?.firmName || 'Bharat Enterprise';
@@ -104,10 +143,10 @@ export const exportPurchases = async (req: AuthenticatedRequest, res: Response, 
     purchases.forEach((p: any) => {
       if (p.status === 'CANCELLED') {
         cancelledCount++;
+      } else if (p.status === 'DRAFT') {
+        draftCount++;
       } else {
-        if (p.status === 'DRAFT') draftCount++;
-        else completedCount++;
-
+        completedCount++;
         totalExpenditure += p.totals?.grandTotal || 0;
         totalTaxableAmount += p.totals?.totalTaxable || 0;
         totalGstAmount += p.totals?.totalGST || 0;
@@ -138,7 +177,7 @@ export const exportPurchases = async (req: AuthenticatedRequest, res: Response, 
 
     let baseFilename = 'Purchases';
     if (status && status !== 'all') baseFilename += `_${status}`;
-    const dateStr = new Date().toISOString().split('T')[0];
+    const dateStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
     baseFilename += `_${dateStr}`;
     const filename = sanitizeFilename(baseFilename);
 

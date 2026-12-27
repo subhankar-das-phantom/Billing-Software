@@ -44,9 +44,23 @@ export const exportProducts = async (req: any, res: Response, next: NextFunction
       ];
     }
     
-    // Fetch admin early for batch settings
+    // Fetch admin early for batch settings & enforce count ceiling before full aggregation
     const admin = await Admin.findById(tenantId).lean();
     const enableBatchTracking = admin?.preferences?.enableBatchTracking === true;
+
+    const rawMatchCount = await Product.countDocuments(query);
+    if (rawMatchCount > 50000) {
+      return res.status(400).json({
+        success: false,
+        message: 'Export exceeds the maximum supported size of 50,000 rows. Please apply additional filters.'
+      });
+    }
+    if (rawMatchCount === 0) {
+      return res.status(404).json({
+        success: false,
+        message: 'No products found for export matching the criteria.'
+      });
+    }
 
     // Add stock filter via aggregation
     const aggregationPipeline: any[] = [
@@ -141,7 +155,7 @@ export const exportProducts = async (req: any, res: Response, next: NextFunction
     if (searchParam) baseFilename += `_${searchParam}`;
     else if (stockFilter) baseFilename += `_${stockFilter}`;
     
-    const dateStr = new Date().toISOString().split('T')[0];
+    const dateStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
     baseFilename += `_${dateStr}`;
     const filename = sanitizeFilename(baseFilename);
 
@@ -174,7 +188,7 @@ export const exportProducts = async (req: any, res: Response, next: NextFunction
     } 
     else if (format === 'csv') {
       const csvData = buildCSV(exportDefinition);
-      res.setHeader('Content-Type', 'text/csv');
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       res.setHeader('Content-Disposition', `attachment; filename="${filename}.csv"`);
       return res.send(csvData);
     } 

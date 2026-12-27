@@ -71,6 +71,9 @@ function singleQueryValue(value: QueryValue) {
   return String(rawValue);
 }
 
+const MAX_EXPORT_RECORDS = 5000;
+const MAX_EXPORT_DAYS_MS = 366 * 24 * 60 * 60 * 1000;
+
 function buildInvoiceQuery(req: AuthenticatedRequest): InvoiceQuery | { error: string } {
   const { invoices: invoiceIds, startDate, endDate } = req.query as Record<string, QueryValue>;
   const tenantId = getTenantId(req);
@@ -102,6 +105,15 @@ function buildInvoiceQuery(req: AuthenticatedRequest): InvoiceQuery | { error: s
       const end = parseISTDateBoundary(endDate, true);
       if (!end) return { error: 'Invalid end date for export' };
       invoiceDate.$lte = end;
+    }
+
+    if (invoiceDate.$gte && invoiceDate.$lte) {
+      if (invoiceDate.$gte > invoiceDate.$lte) {
+        return { error: 'startDate must be before or equal to endDate' };
+      }
+      if ((invoiceDate.$lte.getTime() - invoiceDate.$gte.getTime()) > MAX_EXPORT_DAYS_MS) {
+        return { error: 'Export date range cannot exceed 365 days' };
+      }
     }
 
     query.invoiceDate = invoiceDate;
@@ -307,11 +319,19 @@ function drawBulkInvoicePDF(doc: PDFKit.PDFDocument, invoices: IInvoice[], optio
 
 function formatExpiryDate(rawDate?: string | Date | null) {
   if (!rawDate) return '-';
+  if (typeof rawDate === 'string' && /^\d{2}\/\d{2}$/.test(rawDate.trim())) {
+    return rawDate.trim();
+  }
   const d = new Date(rawDate);
   if (Number.isNaN(d.getTime())) return String(rawDate);
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const year = String(d.getFullYear()).slice(-2);
-  return `${month}/${year}`;
+  const parts = new Intl.DateTimeFormat('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    month: '2-digit',
+    year: '2-digit'
+  }).formatToParts(d);
+  const month = parts.find(p => p.type === 'month')?.value || '';
+  const year = parts.find(p => p.type === 'year')?.value || '';
+  return month && year ? `${month}/${year}` : '-';
 }
 
 function drawSingleInvoicePDF(doc: PDFKit.PDFDocument, invoice: IInvoice, distributor: IDistributorSnapshot) {
@@ -683,6 +703,13 @@ function drawSingleInvoicePDF(doc: PDFKit.PDFDocument, invoice: IInvoice, distri
   const leftNeededH = termsTitleOffset + 11 + termsH + 8;
 
   const isIGST = Boolean(invoice.isIGST || (Number(invoice.totals?.totalIGST) || 0) > 0);
+  const rawStoredNet = Number(invoice.totals?.netTotal) || 0;
+  const hasStoredRoundOff = (invoice.totals as any)?.roundOff !== undefined && (invoice.totals as any)?.roundOff !== null;
+  const canonicalFinalTotal = Math.round(Number((invoice.totals as any)?.finalTotal ?? rawStoredNet));
+  const canonicalRoundOff = hasStoredRoundOff
+    ? (Number((invoice.totals as any).roundOff) || 0)
+    : Math.round((canonicalFinalTotal - rawStoredNet) * 100) / 100;
+
   const totals: Array<[string, number | undefined]> = [
     ['Taxable Amount', invoice.totals?.totalTaxable],
     ['Total Discount', invoice.totals?.totalDiscount],
@@ -692,8 +719,8 @@ function drawSingleInvoicePDF(doc: PDFKit.PDFDocument, invoice: IInvoice, distri
           ['CGST', invoice.totals?.totalCGST],
           ['SGST', invoice.totals?.totalSGST]
         ] as Array<[string, number | undefined]>)),
-    ['Round Off', (invoice.totals as any)?.roundOff],
-    ['Grand Total', invoice.totals?.netTotal]
+    ['Round Off', canonicalRoundOff],
+    ['Grand Total', canonicalFinalTotal]
   ];
 
   const totalsRowH = 17;
@@ -879,14 +906,21 @@ exports.exportInvoices = async (req: AuthenticatedRequest, res: Response, next: 
       return res.status(400).json({ success: false, message: query.error });
     }
 
-    const invoices = await Invoice.find(query).sort({ invoiceDate: -1 }).lean() as IInvoice[];
-
-    if (invoices.length === 0) {
+    const totalMatching = await Invoice.countDocuments(query);
+    if (totalMatching === 0) {
       return res.status(404).json({
         success: false,
         message: 'No invoices found for export'
       });
     }
+    if (totalMatching > MAX_EXPORT_RECORDS) {
+      return res.status(400).json({
+        success: false,
+        message: `Export exceeds the maximum supported limit of ${MAX_EXPORT_RECORDS} invoices. Please narrow your date range or filters.`
+      });
+    }
+
+    const invoices = await Invoice.find(query).sort({ invoiceDate: -1, createdAt: -1, _id: -1 }).lean() as IInvoice[];
 
     // Fetch firm info for export headers
     const tenantId = getTenantId(req);
@@ -899,24 +933,25 @@ exports.exportInvoices = async (req: AuthenticatedRequest, res: Response, next: 
     const dateRange = formatDateRange(startDateStr || undefined, endDateStr || undefined);
 
     const exportOptions = { firmName, dateRange };
+    const safeStamp = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
 
     if (format === 'excel') {
       const buffer = await generateInvoiceExcel(invoices, exportOptions);
       res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-      res.setHeader('Content-Disposition', `attachment; filename=invoices_${Date.now()}.xlsx`);
+      res.setHeader('Content-Disposition', `attachment; filename="invoices_${safeStamp}.xlsx"`);
       return res.send(buffer);
     }
 
     if (format === 'csv') {
       const csvContent = generateInvoiceCSV(invoices);
-      res.setHeader('Content-Type', 'text/csv');
-      res.setHeader('Content-Disposition', `attachment; filename=invoices_${Date.now()}.csv`);
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="invoices_${safeStamp}.csv"`);
       return res.send(csvContent);
     }
 
     if (format === 'pdf') {
       res.setHeader('Content-Type', 'application/pdf');
-      res.setHeader('Content-Disposition', `attachment; filename=invoices_${Date.now()}.pdf`);
+      res.setHeader('Content-Disposition', `attachment; filename="invoices_${safeStamp}.pdf"`);
 
       const doc = new PDFDocument({ size: 'A4', margin: 36, bufferPages: false });
       doc.on('error', next);
@@ -947,9 +982,10 @@ exports.generateSingleInvoicePDF = async (req: AuthenticatedRequest, res: Respon
     }
 
     const distributor = await getDistributor(invoice, req);
+    const safeInvNum = String(invoice.invoiceNumber || req.params.id || 'invoice').replace(/[^a-zA-Z0-9._-]/g, '_');
 
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename=invoice_${invoice.invoiceNumber || req.params.id}.pdf`);
+    res.setHeader('Content-Disposition', `attachment; filename="invoice_${safeInvNum}.pdf"`);
 
     const doc = new PDFDocument({ size: 'A4', layout: 'portrait', margin: 30, bufferPages: false });
     doc.on('error', next);

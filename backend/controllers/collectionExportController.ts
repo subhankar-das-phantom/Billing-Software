@@ -80,8 +80,14 @@ export const exportCollections = async (req: AuthenticatedRequest, res: Response
       endBoundary = parseISTDateBoundary(istTodayStr, true);
     }
 
-    // Date span guard (365 days max)
+    // Date order & span guards (365 days max)
     if (startBoundary && endBoundary) {
+      if (startBoundary > endBoundary) {
+        return res.status(400).json({
+          success: false,
+          message: 'startDate must be before or equal to endDate.'
+        });
+      }
       const diffDays = Math.ceil((endBoundary.getTime() - startBoundary.getTime()) / (1000 * 60 * 60 * 24));
       if (diffDays > MAX_EXPORT_DAYS) {
         return res.status(400).json({
@@ -151,8 +157,9 @@ export const exportCollections = async (req: AuthenticatedRequest, res: Response
         paymentOr.push({ customer: { $in: matchingIds } });
       }
 
-      const numericAmount = parseFloat(rawSearch);
-      if (!isNaN(numericAmount) && numericAmount > 0) {
+      const isStrictNumber = /^\d+(\.\d+)?$/.test(rawSearch);
+      const numericAmount = isStrictNumber ? Number(rawSearch) : NaN;
+      if (isStrictNumber && Number.isFinite(numericAmount) && numericAmount > 0) {
         paymentOr.push({ amount: numericAmount });
       }
 
@@ -164,7 +171,7 @@ export const exportCollections = async (req: AuthenticatedRequest, res: Response
       if (matchingIds.length > 0) {
         meOr.push({ customer: { $in: matchingIds } });
       }
-      if (!isNaN(numericAmount) && numericAmount > 0) {
+      if (isStrictNumber && Number.isFinite(numericAmount) && numericAmount > 0) {
         meOr.push({ amount: numericAmount });
       }
 
@@ -283,8 +290,14 @@ export const exportCollections = async (req: AuthenticatedRequest, res: Response
       });
     }
 
-    // Sort by paymentDate DESC
-    dataRows.sort((a, b) => new Date(b.paymentDate).getTime() - new Date(a.paymentDate).getTime());
+    // Deterministic sort: paymentDate DESC -> invoiceNumber DESC -> customerName ASC -> amount DESC
+    dataRows.sort((a, b) => {
+      const tDiff = new Date(b.paymentDate).getTime() - new Date(a.paymentDate).getTime();
+      if (tDiff !== 0) return tDiff;
+      const refDiff = String(b.referenceNumber || '').localeCompare(String(a.referenceNumber || ''));
+      if (refDiff !== 0) return refDiff;
+      return String(a.customerName || '').localeCompare(String(b.customerName || ''));
+    });
 
     const totalCollected = round2(cashCollected + nonCashCollected);
 
