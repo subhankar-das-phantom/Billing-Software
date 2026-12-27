@@ -141,17 +141,27 @@ export const authService = {
     try {
       const response = await api.put('/auth/preferences', preferences);
       
-      // Update stored user info with new preferences
-      const admin = JSON.parse(localStorage.getItem('admin'));
-      if (admin) {
-        admin.preferences = { ...admin.preferences, ...preferences };
-        localStorage.setItem('admin', JSON.stringify(admin));
+      // Update stored user info with new preferences (guarded against corrupted JSON)
+      try {
+        const rawAdmin = localStorage.getItem('admin');
+        const admin = rawAdmin ? JSON.parse(rawAdmin) : null;
+        if (admin) {
+          admin.preferences = { ...admin.preferences, ...preferences };
+          localStorage.setItem('admin', JSON.stringify(admin));
+        }
+      } catch {
+        localStorage.removeItem('admin');
       }
 
-      const user = JSON.parse(localStorage.getItem('user'));
-      if (user) {
-        user.preferences = { ...user.preferences, ...preferences };
-        localStorage.setItem('user', JSON.stringify(user));
+      try {
+        const rawUser = localStorage.getItem('user');
+        const user = rawUser ? JSON.parse(rawUser) : null;
+        if (user) {
+          user.preferences = { ...user.preferences, ...preferences };
+          localStorage.setItem('user', JSON.stringify(user));
+        }
+      } catch {
+        localStorage.removeItem('user');
       }
       
       return response.data;
@@ -193,6 +203,8 @@ export const authService = {
       localStorage.removeItem('user');
       localStorage.removeItem('userRole');
       localStorage.removeItem('lastLoginTime');
+      localStorage.removeItem('isDemoMode');
+      localStorage.removeItem('cached_subscription');
       sessionStorage.removeItem('redirectAfterLogin');
       
       return response.data;
@@ -203,6 +215,8 @@ export const authService = {
       localStorage.removeItem('user');
       localStorage.removeItem('userRole');
       localStorage.removeItem('lastLoginTime');
+      localStorage.removeItem('isDemoMode');
+      localStorage.removeItem('cached_subscription');
       sessionStorage.removeItem('redirectAfterLogin');
       
       throw error;

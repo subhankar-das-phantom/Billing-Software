@@ -15,6 +15,8 @@ import {
 import AppShellSkeleton from '../components/Layout/AppShellSkeleton';
 import { authService } from '../services/auth/authService';
 import { clearCache as clearApiCache } from '../services/api';
+import { clearAllSWRCache } from '../hooks/useSWR';
+import { queryClient } from '../lib/queryClient';
 import { useTheme } from './ThemeContext';
 
 const AuthContext = createContext(null);
@@ -93,27 +95,25 @@ export const AuthProvider = ({ children }) => {
   const hasSession = !!(localStorage.getItem('admin') || localStorage.getItem('user'));
 
   // Support for both admin and employee users with Frame-0 localStorage pre-seeding
+  // Clear corrupted JSON keys immediately so stale strings never trap ProtectedRoute
   const [user, setUser] = useState(() => {
-    try {
-      const savedAdmin = localStorage.getItem('admin');
-      const savedUser = localStorage.getItem('user');
-      if (savedAdmin) return JSON.parse(savedAdmin);
-      if (savedUser) return JSON.parse(savedUser);
-      return null;
-    } catch {
-      return null;
+    const savedAdmin = localStorage.getItem('admin');
+    if (savedAdmin) {
+      try { return JSON.parse(savedAdmin); } catch { localStorage.removeItem('admin'); }
     }
+    const savedUser = localStorage.getItem('user');
+    if (savedUser) {
+      try { return JSON.parse(savedUser); } catch { localStorage.removeItem('user'); }
+    }
+    return null;
   });
   const [userRole, setUserRole] = useState(() => {
     return localStorage.getItem('userRole') || null;
   });
   const [admin, setAdmin] = useState(() => {
-    try {
-      const savedAdmin = localStorage.getItem('admin');
-      return savedAdmin ? JSON.parse(savedAdmin) : null;
-    } catch {
-      return null;
-    }
+    const savedAdmin = localStorage.getItem('admin');
+    if (!savedAdmin) return null;
+    try { return JSON.parse(savedAdmin); } catch { localStorage.removeItem('admin'); return null; }
   });
   const [loading, setLoading] = useState(() => (
     hasSession && !localStorage.getItem('admin') && !localStorage.getItem('user')
@@ -150,20 +150,22 @@ export const AuthProvider = ({ children }) => {
     setToast({ message, type });
   }, []);
 
-  const clearSWRCache = () => {
-    const keysToRemove = [];
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i);
-      if (key?.startsWith('swr_cache_')) {
-        keysToRemove.push(key);
-      }
-    }
-    keysToRemove.forEach((key) => localStorage.removeItem(key));
+  const clearClientCaches = () => {
+    try { clearAllSWRCache(); } catch {}
+    try { clearApiCache(); } catch {}
+    try { queryClient.clear(); } catch {}
   };
 
-  const clearClientCaches = () => {
-    clearSWRCache();
-    clearApiCache();
+  const clearSessionStorageKeys = () => {
+    localStorage.removeItem('token');
+    localStorage.removeItem('admin');
+    localStorage.removeItem('user');
+    localStorage.removeItem('userRole');
+    localStorage.removeItem('lastLoginTime');
+    localStorage.removeItem('bharat_mobile_card_density');
+    localStorage.removeItem('isDemoMode');
+    localStorage.removeItem('cached_subscription');
+    sessionStorage.removeItem('redirectAfterLogin');
   };
 
   useEffect(() => {
@@ -250,7 +252,7 @@ export const AuthProvider = ({ children }) => {
 
     // Cleanup on unmount or logout
     return () => clearInterval(heartbeatInterval);
-  }, [user, admin, isPublicMarketingRoute]);
+  }, [user, admin, isNonBlockingRoute]);
 
   // Unified login - auto-detects Admin or Employee
   const login = async (email, password) => {
@@ -271,7 +273,10 @@ export const AuthProvider = ({ children }) => {
       
       if (data?.success) {
         if (data.role === 'admin') {
-          // Admin login
+          // Clear opposite role / demo / subscription cache before persisting admin
+          localStorage.removeItem('user');
+          localStorage.removeItem('isDemoMode');
+          localStorage.removeItem('cached_subscription');
           localStorage.setItem('admin', JSON.stringify(data.admin));
           localStorage.setItem('userRole', 'admin');
           setAdmin(data.admin);
@@ -288,7 +293,10 @@ export const AuthProvider = ({ children }) => {
             showToast(`Welcome back, ${data.admin?.firmName || 'Admin'}!`, 'success');
           }, 200);
         } else if (data.role === 'employee') {
-          // Employee login
+          // Clear opposite role / demo / subscription cache before persisting employee
+          localStorage.removeItem('admin');
+          localStorage.removeItem('isDemoMode');
+          localStorage.removeItem('cached_subscription');
           localStorage.setItem('user', JSON.stringify(data.employee));
           localStorage.setItem('userRole', 'employee');
           setUser(data.employee);
@@ -323,30 +331,22 @@ export const AuthProvider = ({ children }) => {
   };
 
   const logout = async () => {
+    setAuthTransition('logout');
+    let failed = false;
     try {
-      setAuthTransition('logout');
-      clearClientCaches();
       await authService.logout();
-      
-      localStorage.removeItem('token'); // Defensive cleanup for legacy sessions
-      localStorage.removeItem('admin');
-      localStorage.removeItem('user');
-      localStorage.removeItem('userRole');
-      localStorage.removeItem('bharat_mobile_card_density');
-      localStorage.removeItem('isDemoMode');
-      localStorage.removeItem('cached_subscription');
+    } catch {
+      failed = true;
+    } finally {
+      clearClientCaches();
+      clearSessionStorageKeys();
       setAdmin(null);
       setUser(null);
       setUserRole(null);
-      
       setTimeout(() => {
-        showToast('Successfully logged out', 'info');
+        showToast(failed ? 'Signed out locally.' : 'Successfully logged out', 'info');
         setAuthTransition(null);
-      }, 500);
-    } catch (error) {
-      clearClientCaches();
-      setAuthTransition(null);
-      showToast('Logout failed. Please try again.', 'error');
+      }, 300);
     }
   };
 
@@ -406,6 +406,7 @@ export const AuthProvider = ({ children }) => {
 
   const startDemoMode = useCallback(() => {
     clearClientCaches();
+    localStorage.removeItem('user');
     localStorage.setItem('isDemoMode', 'true');
     // Note: No 'token' in localStorage — demo mode is identified by isDemoMode flag.
     // The mock adapter intercepts all requests before they reach the network.
@@ -581,6 +582,7 @@ export const ProtectedRoute = ({ children }) => {
 // Admin-only route wrapper
 export const AdminRoute = ({ children }) => {
   const { user, userRole, loading } = useAuth();
+  const navigate = useNavigate();
 
   if (loading) {
     return <AppShellSkeleton />;
@@ -615,7 +617,7 @@ export const AdminRoute = ({ children }) => {
             className="px-6 py-3 bg-blue-600 text-white rounded-lg font-medium hover:bg-blue-700 transition-colors"
             whileHover={{ scale: 1.05 }}
             whileTap={{ scale: 0.95 }}
-            onClick={() => window.location.href = '/'}
+            onClick={() => navigate('/dashboard')}
           >
             Go to Dashboard
           </motion.button>
