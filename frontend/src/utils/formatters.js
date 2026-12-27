@@ -14,26 +14,29 @@
  * @returns {string} - Formatted currency
  */
 export const formatCurrency = (amount, options = {}) => {
-  if (amount === null || amount === undefined) return '₹0.00';
-  
+  const num = Number(amount);
   const {
     showSymbol = true,
     decimals = 2,
     compact = false
   } = options;
-  
-  if (compact && Math.abs(amount) >= 100000) {
-    return formatCompactCurrency(amount);
+
+  if (amount === null || amount === undefined || !Number.isFinite(num)) {
+    return showSymbol ? `₹${(0).toFixed(decimals)}` : (0).toFixed(decimals);
   }
-  
+
+  if (compact && Math.abs(num) >= 100000) {
+    return formatCompactCurrency(num);
+  }
+
   const formatted = new Intl.NumberFormat('en-IN', {
     style: showSymbol ? 'currency' : 'decimal',
     currency: 'INR',
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals
-  }).format(amount);
-  
-  return showSymbol ? formatted : `₹${formatted}`;
+  }).format(num);
+
+  return formatted;
 };
 
 /**
@@ -42,11 +45,12 @@ export const formatCurrency = (amount, options = {}) => {
  * @returns {string} - Compact formatted currency
  */
 export const formatCompactCurrency = (amount) => {
-  if (amount === null || amount === undefined) return '₹0';
-  
-  const absAmount = Math.abs(amount);
-  const sign = amount < 0 ? '-' : '';
-  
+  const num = Number(amount);
+  if (amount === null || amount === undefined || !Number.isFinite(num)) return '₹0';
+
+  const absAmount = Math.abs(num);
+  const sign = num < 0 ? '-' : '';
+
   if (absAmount >= 10000000) {
     return `${sign}₹${(absAmount / 10000000).toFixed(2)}Cr`;
   } else if (absAmount >= 100000) {
@@ -54,8 +58,8 @@ export const formatCompactCurrency = (amount) => {
   } else if (absAmount >= 1000) {
     return `${sign}₹${(absAmount / 1000).toFixed(2)}K`;
   }
-  
-  return formatCurrency(amount);
+
+  return formatCurrency(num);
 };
 
 /**
@@ -259,9 +263,9 @@ export const isExpired = (dateString) => {
 export const isExpiringSoon = (dateString) => {
   if (!dateString) return false;
   const date = new Date(dateString);
+  if (isNaN(date.getTime())) return false;
   const now = new Date();
-  const threeMonthsFromNow = new Date();
-  threeMonthsFromNow.setMonth(now.getMonth() + 3);
+  const threeMonthsFromNow = new Date(now.getTime() + 90 * 24 * 60 * 60 * 1000);
   return date >= now && date <= threeMonthsFromNow;
 };
 
@@ -322,7 +326,12 @@ export const formatDateForInput = (date) => {
   if (!date) return '';
   const d = new Date(date);
   if (isNaN(d.getTime())) return '';
-  return d.toISOString().split('T')[0];
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).format(d);
 };
 
 /**
@@ -453,9 +462,10 @@ export const isYesterday = (date) => {
 export const isThisWeek = (date) => {
   if (!date) return false;
   const d = new Date(date);
+  if (isNaN(d.getTime())) return false;
   const today = new Date();
-  const firstDay = new Date(today.setDate(today.getDate() - today.getDay()));
-  const lastDay = new Date(today.setDate(today.getDate() - today.getDay() + 6));
+  const firstDay = new Date(today.getFullYear(), today.getMonth(), today.getDate() - today.getDay());
+  const lastDay = new Date(firstDay.getFullYear(), firstDay.getMonth(), firstDay.getDate() + 6, 23, 59, 59, 999);
   return d >= firstDay && d <= lastDay;
 };
 

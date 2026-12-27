@@ -28,7 +28,8 @@ import {
   SlidersHorizontal,
   MoreVertical,
   ChevronDown,
-  Check
+  Check,
+  Loader2
 } from 'lucide-react';
 import { invoiceService } from '../../services/invoices/invoiceService';
 import { customerService } from '../../services/customers/customerService';
@@ -81,6 +82,8 @@ export default function InvoiceViewPage() {
   const location = useLocation();
   const backPath = location.state?.from || '/invoices';
   const [updating, setUpdating] = useState(false);
+  const [updatingTaxType, setUpdatingTaxType] = useState(false);
+  const taxTypeInFlightRef = useRef(false);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [showPrintDialog, setShowPrintDialog] = useState(false);
   const [showColumnSettings, setShowColumnSettings] = useState(false);
@@ -130,14 +133,21 @@ export default function InvoiceViewPage() {
   const { success, error } = useToast();
   const isFirstVisit = useFirstVisit('invoice-view');
 
-  const { user, admin, updateUserPreferences } = useAuth();
+  const { user, admin, updateUserPreferences, hasPermission } = useAuth();
+  const canEditInvoice = hasPermission('invoices', 'edit');
   const enableBatchTracking = user?.preferences?.enableBatchTracking === true;
 
   // Single canonical source of truth for column definitions
   const ALL_COLUMNS = ALL_INVOICE_COLUMNS;
 
-  // Clean up legacy localStorage key — DB is the single source of truth
-  localStorage.removeItem('invoiceColumns');
+  // Clean up legacy localStorage key once on mount — DB is the single source of truth
+  useEffect(() => {
+    try {
+      localStorage.removeItem('invoiceColumns');
+    } catch {
+      // Ignore storage access errors
+    }
+  }, []);
 
   const visibleColumns = user?.preferences?.invoiceColumns ?? DEFAULT_INVOICE_COLUMNS;
 
@@ -343,6 +353,48 @@ export default function InvoiceViewPage() {
     handleSelectCopyMode(copyMode === 'single' ? 'double' : 'single');
   };
 
+  const handleToggleIGST = async () => {
+    if (!invoice || updating || updatingTaxType || taxTypeInFlightRef.current) return;
+    if (invoice.status === 'Cancelled') {
+      error('Cannot change tax type of a cancelled invoice');
+      return;
+    }
+    if (!canEditInvoice) {
+      error('You do not have permission to edit invoice tax type');
+      return;
+    }
+    if (creditNotes.length > 0) {
+      error('Cannot switch tax type after a credit note has been issued against this invoice');
+      return;
+    }
+
+    const nextIsIGST = !Boolean(invoice.isIGST || (Number(invoice.totals?.totalIGST) || 0) > 0);
+    taxTypeInFlightRef.current = true;
+    setUpdatingTaxType(true);
+
+    try {
+      const res = await invoiceService.updateTaxType(id, nextIsIGST);
+      if (res?.invoice) {
+        mutateInvoice({ invoice: res.invoice }, false);
+      } else {
+        await mutateInvoice();
+      }
+      invalidateCachePattern(`invoice-${id}`);
+      invalidateCachePattern('invoices');
+      success(
+        res?.message ||
+          (nextIsIGST
+            ? 'Invoice switched to IGST (Out-of-state bill)'
+            : 'Invoice switched to CGST + SGST (Intra-state bill)')
+      );
+    } catch (err) {
+      error(err.response?.data?.message || err.message || 'Failed to update tax type');
+    } finally {
+      setUpdatingTaxType(false);
+      taxTypeInFlightRef.current = false;
+    }
+  };
+
   const handleCancelInvoice = async () => {
     if (!window.confirm('Are you sure you want to cancel this invoice? This action cannot be undone.')) {
       return;
@@ -415,6 +467,18 @@ export default function InvoiceViewPage() {
   };
 
   const StatusIcon = statusConfig[invoice.status]?.icon || FileText;
+  const isIGST = Boolean(invoice.isIGST || (Number(invoice.totals?.totalIGST) || 0) > 0);
+  const hasCreditNotes = creditNotes.length > 0;
+  const isTaxToggleDisabled =
+    updating || updatingTaxType || invoice.status === 'Cancelled' || !canEditInvoice || hasCreditNotes;
+  const taxToggleTitle =
+    invoice.status === 'Cancelled'
+      ? 'Cannot change tax type of a cancelled invoice'
+      : !canEditInvoice
+      ? 'Requires invoice edit permission'
+      : hasCreditNotes
+      ? 'Locked because a credit note has already been issued against this invoice'
+      : 'Toggle between Intra-state (CGST + SGST) and Out-of-state (IGST)';
 
   return (
     <>
@@ -471,6 +535,12 @@ export default function InvoiceViewPage() {
                   )}
                 </span>
               )}
+
+              {isIGST && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold border bg-indigo-500/15 text-indigo-300 border-indigo-500/30">
+                  IGST · Out-of-State
+                </span>
+              )}
             </div>
 
             {/* Right: High Prominence Primary CTAs */}
@@ -489,7 +559,8 @@ export default function InvoiceViewPage() {
               <button
                 type="button"
                 onClick={handlePrint}
-                className="btn btn-primary flex items-center gap-2 py-2 px-4 text-xs font-medium shadow-md shadow-blue-900/30 active:translate-y-px"
+                disabled={updatingTaxType}
+                className="btn btn-primary flex items-center gap-2 py-2 px-4 text-xs font-medium shadow-md shadow-blue-900/30 active:translate-y-px disabled:opacity-60"
               >
                 <Printer className="w-4 h-4" />
                 <span>Print Invoice</span>
@@ -648,6 +719,36 @@ export default function InvoiceViewPage() {
                   </motion.button>
                 )}
               </AnimatePresence>
+
+              {/* Out-of-State Bill (IGST) Toggle */}
+              <button
+                type="button"
+                role="switch"
+                aria-checked={isIGST}
+                onClick={handleToggleIGST}
+                disabled={isTaxToggleDisabled}
+                title={taxToggleTitle}
+                className={`inline-flex items-center gap-2 py-1.5 px-3 min-h-[44px] sm:min-h-0 rounded-xl text-xs font-medium border transition-colors duration-150 ${
+                  isIGST
+                    ? 'bg-indigo-500/15 text-indigo-300 border-indigo-500/40 hover:bg-indigo-500/20'
+                    : 'bg-slate-800/50 text-slate-300 border-slate-700/70 hover:bg-slate-800 hover:border-slate-600'
+                } ${isTaxToggleDisabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}
+              >
+                <span
+                  className={`w-4 h-4 rounded flex items-center justify-center border transition-colors shrink-0 ${
+                    isIGST
+                      ? 'bg-indigo-500 border-indigo-400 text-white'
+                      : 'bg-slate-900 border-slate-600 text-transparent'
+                  }`}
+                >
+                  {updatingTaxType ? (
+                    <Loader2 className="w-3 h-3 animate-spin text-indigo-300" />
+                  ) : (
+                    <Check className="w-3 h-3" />
+                  )}
+                </span>
+                <span>Out-of-State Bill (IGST)</span>
+              </button>
             </div>
 
             {/* Right: Export Utilities & Manage Dropdown */}
@@ -655,7 +756,8 @@ export default function InvoiceViewPage() {
               <button
                 type="button"
                 onClick={handleDownload}
-                className="btn btn-secondary flex items-center gap-1.5 py-1.5 px-2.5 text-xs font-medium hover:text-slate-100 border-slate-700/70"
+                disabled={updatingTaxType}
+                className="btn btn-secondary flex items-center gap-1.5 py-1.5 px-2.5 text-xs font-medium hover:text-slate-100 border-slate-700/70 disabled:opacity-60"
                 title="Download PDF"
               >
                 <Download className="w-3.5 h-3.5 text-slate-400" />
@@ -808,6 +910,11 @@ export default function InvoiceViewPage() {
               <div className="p-3 bg-slate-800/50 rounded-xl border border-slate-700/50">
                 <p className="text-xs text-slate-400 mb-1">Invoice Total</p>
                 <p className="text-lg font-bold text-slate-100">{formatCurrency(invoice.totals?.netTotal)}</p>
+                {Number(invoice.totals?.roundOff) !== 0 && invoice.totals?.roundOff !== undefined && (
+                  <p className="text-[11px] font-mono text-slate-400 mt-0.5">
+                    Round Off: {Number(invoice.totals.roundOff) >= 0 ? `+₹${Number(invoice.totals.roundOff).toFixed(2)}` : `-₹${Math.abs(Number(invoice.totals.roundOff)).toFixed(2)}`}
+                  </p>
+                )}
               </div>
               <div className="p-3 bg-slate-800/50 rounded-xl border border-slate-700/50">
                 <p className="text-xs text-slate-400 mb-1">Paid Amount</p>

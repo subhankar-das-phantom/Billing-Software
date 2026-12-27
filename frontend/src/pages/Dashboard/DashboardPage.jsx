@@ -40,8 +40,10 @@ export default function DashboardPage() {
   // 1. Primary Dashboard Stats (safe for both: returns executive stats for admin, employeeStats for employee)
   const { 
     data: statsData, 
+    error: statsError,
     isLoading: statsLoading, 
-    isValidating: statsValidating 
+    isValidating: statsValidating,
+    revalidate: revalidateStats
   } = useSWR(
     'dashboard-stats',
     () => dashboardService.getStats(),
@@ -132,12 +134,30 @@ export default function DashboardPage() {
 
   const isValidating = statsValidating || lowStockValidating || dailyValidating || monthlyValidating || overviewValidating || topProductsValidating || creditValidating || paymentsValidating;
   
-  const initialLoading = isEmployee
-    ? statsLoading && !statsData
-    : (statsLoading || lowStockLoading) && !stats;
+  const initialLoading = statsLoading && !statsData;
 
   if (initialLoading) {
     return <DashboardPageSkeleton />;
+  }
+
+  if (statsError && !statsData) {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-[50vh] p-6 text-center">
+        <div className="max-w-md w-full bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4">
+          <h2 className="text-lg font-semibold text-slate-100">Unable to load dashboard</h2>
+          <p className="text-sm text-slate-400">
+            {statsError?.message || 'The connection timed out or the server did not respond. Please try again.'}
+          </p>
+          <button
+            type="button"
+            onClick={() => revalidateStats()}
+            className="inline-flex items-center justify-center px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium transition-colors"
+          >
+            Retry
+          </button>
+        </div>
+      </div>
+    );
   }
 
   // Employee Operational Dashboard (dedicated layout, no executive widgets mounted)

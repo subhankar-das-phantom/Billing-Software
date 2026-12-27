@@ -1,4 +1,4 @@
-# 📘 Bharat Enterprise - User Guide (Version 2.10.1)
+# 📘 Bharat Enterprise - User Guide (Version 2.13.0)
 
 > 💡 **Tip:** The system is fully optimized for mobile devices with edge swipe gestures. Swipe right from the left screen edge to open the navigation drawer, and swipe left anywhere to close it.
 
@@ -74,10 +74,18 @@ Creating an invoice is instantaneous:
 2. Select your **Customer** (auto-populates address, phone, GSTIN, and current balance).
 3. Search and select **Products** (with optimistic instant insertion).
 4. Review batch allocation:
-   - The system automatically assigns lots using FIFO.
+   - The system automatically assigns lots using FEFO/FIFO.
    - Tap the batch pill to manually select lots or adjust batch splits if needed.
-5. Enter payment details (Full Payment, Partial Payment, or Credit).
-6. Click **Save & Print** (supports standard A4 tax invoice or thermal 80mm POS formats).
+5. **Out-of-State Billing (IGST)**:
+   - Invoices default to intra-state **CGST + SGST** (50/50 split of each item's GST rate).
+   - Check **"Out-of-State Bill (IGST)"** during Invoice Creation/Editing (or toggle it directly on the **Invoice View** page) to apply 100% of GST to **IGST** with zero CGST/SGST.
+6. Enter payment details (Full Payment, Partial Payment, or Credit).
+7. Click **Save & Print** (supports `1x Full Page A4`, `2x Half Sheet`, `1x Half Sheet`, `Thermal 80mm`, or `Thermal 58mm`).
+
+### Sharing Invoices Online & Downloading A4 PDFs
+- Click **Share** on any saved invoice to copy an encrypted public invoice link (`/share/:token`).
+- Customers can open the link in any browser without logging in and download a crisp, single-page A4 Portrait Tax Invoice PDF (showing either `CGST + SGST` or `IGST`, buyer GSTIN/DL, and multi-line addresses cleanly).
+- For accounting reconciliation, export itemized records to **Excel (`.xlsx`)** or **CSV** with `IGST` columns intact.
 
 ### Smart & Safe Invoice Editing
 If an invoice needs modification after creation:
@@ -95,8 +103,10 @@ To process returned goods:
 2. Click **Create Return (Credit Note)**.
 3. Select the returned items and quantities.
 4. Saving generates an official GST credit note:
+   - Automatically inherits **IGST** vs. **CGST + SGST** from the parent invoice.
    - Restores stock back to inventory atomically.
    - Credits the customer's balance for future bill offsets.
+   - *Statutory Safeguard:* Once a Credit Note exists for an invoice, toggling **IGST** on the parent invoice is locked to keep GST Section 34 filings aligned.
 
 ---
 
@@ -118,6 +128,7 @@ To process returned goods:
 - **Supplier Procurement Reports**: Track total procurement spend, volume, and tax paid per supplier over any date range.
 - **Product Inward Reports**: Audit incoming product volumes, average purchase rates, and suppliers.
 - **Stock Movement Ledger**: Immutable chronological audit trail of all warehouse movements (`PURCHASE`, `SALE`, `SALE_RETURN`, `PURCHASE_RETURN`, `ADJUSTMENT`).
+- **Exact Slab-Wise GST Reports (Professional Tier)**: View exact database-aggregated `Taxable`, `CGST`, `SGST`, `IGST`, `Total GST`, and inter-state bill counts across `0%`, `5%`, `12%`, `18%`, and `28%` slabs with 1-click CSV/PDF export.
 - **Inventory Intelligence (Professional Tier)**:
   - **Expiry Horizon**: Early warnings for batches expiring within 30, 60, or 90 days.
   - **Stock Risk & Velocity**: Identifies fast-moving lines vs. stagnant lines at risk of spoilage.

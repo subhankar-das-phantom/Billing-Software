@@ -174,9 +174,31 @@ export default function GstReportPage() {
   // ── Derived data ──
   const slabEntries = reportData
     ? Object.entries(reportData.slabs)
-      .map(([pct, val]) => ({ pct: Number(pct), sales: val.sales }))
+      .map(([pctRaw, val]) => {
+        const pct = Number(pctRaw);
+        const sales = Number(val?.sales) || 0;
+        const fallbackTaxable = pct > 0 ? sales / (1 + pct / 100) : sales;
+        const fallbackGst = sales - fallbackTaxable;
+        const taxable = val?.taxable !== undefined ? Number(val.taxable) || 0 : fallbackTaxable;
+        const totalGst = val?.totalGst !== undefined ? Number(val.totalGst) || 0 : fallbackGst;
+        const cgst = val?.cgst !== undefined ? Number(val.cgst) || 0 : fallbackGst / 2;
+        const sgst = val?.sgst !== undefined ? Number(val.sgst) || 0 : fallbackGst / 2;
+        const igst = val?.igst !== undefined ? Number(val.igst) || 0 : 0;
+        return { pct, sales, taxable, cgst, sgst, igst, totalGst };
+      })
       .sort((a, b) => a.pct - b.pct)
     : [];
+
+  const taxSummaryTotals = reportData?.taxTotals || slabEntries.reduce(
+    (acc, s) => ({
+      taxable: acc.taxable + s.taxable,
+      cgst: acc.cgst + s.cgst,
+      sgst: acc.sgst + s.sgst,
+      igst: acc.igst + s.igst,
+      totalGst: acc.totalGst + s.totalGst
+    }),
+    { taxable: 0, cgst: 0, sgst: 0, igst: 0, totalGst: 0 }
+  );
 
   const maxSlabSales = slabEntries.reduce((max, s) => Math.max(max, s.sales), 0) || 1;
 
@@ -661,38 +683,44 @@ export default function GstReportPage() {
             <AnimatePresence>
               {showBreakdown && (
                 <motion.div
-                  variants={itemVariants}
-                  initial={{ opacity: 0, height: 0 }}
-                  animate={{ opacity: 1, height: 'auto' }}
-                  exit={{ opacity: 0, height: 0 }}
-                  className="glass-card overflow-hidden"
+                  initial={{ opacity: 0, y: -6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.15, ease: [0.16, 1, 0.3, 1] }}
+                  className="glass-card overflow-hidden will-change-[transform,opacity]"
                 >
-                  <div className="p-4 sm:p-6 border-b border-slate-700/50 bg-slate-800/30 flex items-center gap-3">
-                    <div className="p-2 bg-amber-500/20 rounded-lg">
-                      <Eye className="w-4 h-4 sm:w-5 sm:h-5 text-amber-400" />
+                  <div className="p-4 sm:p-6 border-b border-slate-700/50 bg-slate-800/30 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <div className="p-2 bg-amber-500/20 rounded-lg">
+                        <Eye className="w-4 h-4 sm:w-5 sm:h-5 text-amber-400" />
+                      </div>
+                      <h2 className="text-base sm:text-lg font-semibold text-slate-100">
+                        Tax Breakdown (CGST / SGST / IGST)
+                      </h2>
                     </div>
-                    <h2 className="text-base sm:text-lg font-semibold text-slate-100">CGST / SGST Breakdown</h2>
+                    {reportData.stats?.interStateInvoices > 0 && (
+                      <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
+                        IGST Bills: {reportData.stats.interStateInvoices}
+                      </span>
+                    )}
                   </div>
 
                   {/* Desktop */}
-                  <div className="hidden sm:block">
+                  <div className="hidden sm:block overflow-x-auto">
                     <table className="w-full">
                       <thead>
                         <tr className="border-b border-slate-700/30">
                           <th className="text-left px-6 py-4 text-xs uppercase tracking-wider text-slate-500 font-semibold">GST Slab</th>
+                          <th className="text-right px-6 py-4 text-xs uppercase tracking-wider text-slate-500 font-semibold">Taxable</th>
                           <th className="text-right px-6 py-4 text-xs uppercase tracking-wider text-slate-500 font-semibold">CGST</th>
                           <th className="text-right px-6 py-4 text-xs uppercase tracking-wider text-slate-500 font-semibold">SGST</th>
+                          <th className="text-right px-6 py-4 text-xs uppercase tracking-wider text-slate-500 font-semibold">IGST</th>
                           <th className="text-right px-6 py-4 text-xs uppercase tracking-wider text-slate-500 font-semibold">Total GST</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {slabEntries.map(({ pct, sales }) => {
+                        {slabEntries.map(({ pct, taxable, cgst, sgst, igst, totalGst }) => {
                           const colors = SLAB_COLORS[pct] || SLAB_COLORS[18];
-                          // Estimate: sales = taxableAmount + gstAmount
-                          // taxableAmount = sales / (1 + pct/100), gstAmount = sales - taxableAmount
-                          const taxable = pct > 0 ? sales / (1 + pct / 100) : sales;
-                          const gstAmount = sales - taxable;
-                          const half = gstAmount / 2;
 
                           return (
                             <tr key={pct} className="border-b border-slate-700/20 hover:bg-slate-800/40 transition-colors">
@@ -701,45 +729,75 @@ export default function GstReportPage() {
                                   <span className={`text-sm font-bold ${colors.text}`}>{pct}%</span>
                                 </span>
                               </td>
-                              <td className="px-6 py-4 text-right text-sm text-slate-300">
-                                {formatCurrency(half)} <span className="text-xs text-slate-600">({pct / 2}%)</span>
+                              <td className="px-6 py-4 text-right text-sm font-mono text-slate-300">
+                                {formatCurrency(taxable)}
                               </td>
-                              <td className="px-6 py-4 text-right text-sm text-slate-300">
-                                {formatCurrency(half)} <span className="text-xs text-slate-600">({pct / 2}%)</span>
+                              <td className="px-6 py-4 text-right text-sm font-mono text-slate-300">
+                                {formatCurrency(cgst)}
                               </td>
-                              <td className="px-6 py-4 text-right text-sm font-semibold text-slate-100">
-                                {formatCurrency(gstAmount)}
+                              <td className="px-6 py-4 text-right text-sm font-mono text-slate-300">
+                                {formatCurrency(sgst)}
+                              </td>
+                              <td className="px-6 py-4 text-right text-sm font-mono text-indigo-300">
+                                {formatCurrency(igst)}
+                              </td>
+                              <td className="px-6 py-4 text-right text-sm font-mono font-semibold text-slate-100">
+                                {formatCurrency(totalGst)}
                               </td>
                             </tr>
                           );
                         })}
                       </tbody>
+                      <tfoot>
+                        <tr className="bg-slate-800/40 border-t border-slate-700/40">
+                          <td className="px-6 py-4 font-semibold text-slate-300">Total</td>
+                          <td className="px-6 py-4 text-right text-sm font-mono font-semibold text-slate-200">
+                            {formatCurrency(taxSummaryTotals.taxable)}
+                          </td>
+                          <td className="px-6 py-4 text-right text-sm font-mono font-semibold text-slate-200">
+                            {formatCurrency(taxSummaryTotals.cgst)}
+                          </td>
+                          <td className="px-6 py-4 text-right text-sm font-mono font-semibold text-slate-200">
+                            {formatCurrency(taxSummaryTotals.sgst)}
+                          </td>
+                          <td className="px-6 py-4 text-right text-sm font-mono font-semibold text-indigo-300">
+                            {formatCurrency(taxSummaryTotals.igst)}
+                          </td>
+                          <td className="px-6 py-4 text-right text-sm font-mono font-bold text-emerald-400">
+                            {formatCurrency(taxSummaryTotals.totalGst)}
+                          </td>
+                        </tr>
+                      </tfoot>
                     </table>
                   </div>
 
                   {/* Mobile */}
                   <div className="sm:hidden p-3 space-y-3">
-                    {slabEntries.map(({ pct, sales }) => {
+                    {slabEntries.map(({ pct, taxable, cgst, sgst, igst, totalGst }) => {
                       const colors = SLAB_COLORS[pct] || SLAB_COLORS[18];
-                      const taxable = pct > 0 ? sales / (1 + pct / 100) : sales;
-                      const gstAmount = sales - taxable;
-                      const half = gstAmount / 2;
 
                       return (
                         <div key={pct} className={`p-3.5 rounded-xl border bg-gradient-to-r ${colors.bg} ${colors.border}`}>
-                          <p className={`text-sm font-bold ${colors.text} mb-2`}>GST {pct}%</p>
-                          <div className="grid grid-cols-3 gap-2 text-xs">
-                            <div>
-                              <p className="text-slate-500 mb-0.5">CGST ({pct / 2}%)</p>
-                              <p className="text-slate-200 font-medium">{formatCurrency(half)}</p>
+                          <div className="flex items-center justify-between mb-2">
+                            <p className={`text-sm font-bold ${colors.text}`}>GST {pct}%</p>
+                            <p className="text-xs font-mono text-slate-300">Taxable: {formatCurrency(taxable)}</p>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2 text-xs">
+                            <div className="p-2 rounded-lg bg-slate-900/50">
+                              <p className="text-slate-500 mb-0.5">CGST</p>
+                              <p className="text-slate-200 font-mono font-medium">{formatCurrency(cgst)}</p>
                             </div>
-                            <div>
-                              <p className="text-slate-500 mb-0.5">SGST ({pct / 2}%)</p>
-                              <p className="text-slate-200 font-medium">{formatCurrency(half)}</p>
+                            <div className="p-2 rounded-lg bg-slate-900/50">
+                              <p className="text-slate-500 mb-0.5">SGST</p>
+                              <p className="text-slate-200 font-mono font-medium">{formatCurrency(sgst)}</p>
                             </div>
-                            <div>
+                            <div className="p-2 rounded-lg bg-slate-900/50">
+                              <p className="text-slate-500 mb-0.5">IGST</p>
+                              <p className="text-indigo-300 font-mono font-medium">{formatCurrency(igst)}</p>
+                            </div>
+                            <div className="p-2 rounded-lg bg-slate-900/50">
                               <p className="text-slate-500 mb-0.5">Total GST</p>
-                              <p className="text-slate-100 font-bold">{formatCurrency(gstAmount)}</p>
+                              <p className="text-slate-100 font-mono font-bold">{formatCurrency(totalGst)}</p>
                             </div>
                           </div>
                         </div>
@@ -749,8 +807,8 @@ export default function GstReportPage() {
 
                   <div className="px-4 sm:px-6 py-3 bg-slate-800/20 border-t border-slate-700/30">
                     <p className="text-xs text-slate-500 flex items-center gap-1.5">
-                      <AlertCircle className="w-3.5 h-3.5" />
-                      CGST/SGST split is estimated from slab sales. For precise values, use item-level data.
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                      Exact item-level CGST, SGST, and IGST aggregated from active (non-cancelled) invoices.
                     </p>
                   </div>
                 </motion.div>

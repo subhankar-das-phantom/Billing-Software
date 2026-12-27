@@ -12,8 +12,22 @@ const { getSearchPattern, buildFuzzyPattern } = require('../utils/searchUtils');
 const { buildCustomerFilter } = require('../utils/queryBuilders/buildCustomerFilter');
 const { buildCustomerSearchRankingStages } = require('../utils/customerSearchRanking');
 
-// Round to 2 decimal places safely (avoids JS floating point drift)
-const round2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
+const { round } = require('../utils/invoiceCalculator');
+const round2 = round;
+
+const parseISTDateBoundary = (dateInput, endOfDay = false) => {
+  if (!dateInput) return null;
+  const raw = String(dateInput).trim();
+  const ymdMatch = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (ymdMatch) {
+    const [, year, month, day] = ymdMatch;
+    const timePart = endOfDay ? '23:59:59.999' : '00:00:00.000';
+    const parsed = new Date(`${year}-${month}-${day}T${timePart}+05:30`);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  }
+  const parsed = new Date(raw);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+};
 
 // @desc    Get customer ledger (merged financial history)
 // @route   GET /api/customers/:id/ledger
@@ -21,10 +35,16 @@ const round2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
 exports.getCustomerLedger = async (req, res, next) => {
   try {
     const customerId = req.params.id;
+    if (!mongoose.Types.ObjectId.isValid(customerId)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid customer ID'
+      });
+    }
     const { startDate, endDate, sortOrder, limit = 200, offset = 0 } = req.query;
-    
-    const parsedLimit = parseInt(limit, 10);
-    const parsedOffset = parseInt(offset, 10);
+
+    const parsedLimit = Math.min(500, Math.max(1, parseInt(limit, 10) || 200));
+    const parsedOffset = Math.max(0, parseInt(offset, 10) || 0);
 
     const objectId = new mongoose.Types.ObjectId(customerId);
 
@@ -49,14 +69,9 @@ exports.getCustomerLedger = async (req, res, next) => {
     let openingBalanceDebit = 0;
     let openingBalanceCredit = 0;
 
-    // Parse dates
-    const start = startDate ? new Date(startDate) : null;
-    const end = endDate ? new Date(endDate) : new Date();
-    
-    // Set time to end of day for the end date to include the whole day
-    if (endDate) {
-      end.setHours(23, 59, 59, 999);
-    }
+    // Parse dates using IST boundaries
+    const start = startDate ? parseISTDateBoundary(startDate, false) : null;
+    const end = endDate ? (parseISTDateBoundary(endDate, true) || new Date()) : new Date();
 
     if (start) {
       const openingBalanceResult = await Invoice.aggregate([
@@ -248,20 +263,29 @@ exports.getCustomerLedger = async (req, res, next) => {
           ]
         }
       },
-      { $sort: { date: 1 } },
+      { $sort: { date: 1, linkType: 1, linkId: 1 } },
       {
         $facet: {
           metadata: [
             { $count: 'totalCount' }
           ],
+          periodTotals: [
+            {
+              $group: {
+                _id: null,
+                periodDebit: { $sum: '$debit' },
+                periodCredit: { $sum: '$credit' }
+              }
+            }
+          ],
           skippedSum: [
-            { $limit: parsedOffset > 0 ? parsedOffset : 1 }, // limit 1 if offset 0 to avoid empty pipeline error in some mongo versions
-            { 
-               $group: { 
-                 _id: null, 
-                 skippedDebit: { $sum: '$debit' }, 
-                 skippedCredit: { $sum: '$credit' } 
-               } 
+            { $limit: parsedOffset > 0 ? parsedOffset : 1 },
+            {
+              $group: {
+                _id: null,
+                skippedDebit: { $sum: '$debit' },
+                skippedCredit: { $sum: '$credit' }
+              }
             }
           ],
           data: [
@@ -272,9 +296,11 @@ exports.getCustomerLedger = async (req, res, next) => {
       }
     ]);
 
-    const result = ledgerEntries[0] || { metadata: [], skippedSum: [], data: [] };
+    const result = ledgerEntries[0] || { metadata: [], periodTotals: [], skippedSum: [], data: [] };
     const rawData = result.data || [];
     const totalCount = result.metadata[0]?.totalCount || 0;
+    const fullPeriodDebit = result.periodTotals?.[0]?.periodDebit || 0;
+    const fullPeriodCredit = result.periodTotals?.[0]?.periodCredit || 0;
     
     let skippedDebit = 0;
     let skippedCredit = 0;
@@ -334,10 +360,6 @@ exports.getCustomerLedger = async (req, res, next) => {
 
     // --- 3. Compute running balance ---
     let runningBalance = netOpening + (skippedDebit - skippedCredit);
-    
-    // Period total variables
-    let totalDebit = round2(openingBalanceDebit + skippedDebit);
-    let totalCredit = round2(openingBalanceCredit + skippedCredit);
 
     // If there is an opening balance, inject it as the first row natively
     // We only show the Opening Balance row on the FIRST page (offset === 0)
@@ -368,27 +390,21 @@ exports.getCustomerLedger = async (req, res, next) => {
         balance: round2(runningBalance),
         isOpeningRow: true
       });
-    } else if (!start) {
-      // If full history fetched and offset 0, no explicit prior opening balance.
-      totalDebit = 0;
-      totalCredit = 0;
     }
 
     let currentBalance = round2(runningBalance);
 
     for (let i = 0; i < entries.length; i++) {
-       if (entries[i].isOpeningRow) {
-          continue;
-       }
-       currentBalance = round2(currentBalance + entries[i].debit - entries[i].credit);
-       entries[i].balance = currentBalance;
-       
-       // Track totals for the queried period (plus opening history)
-       if (start || !entries[i].isOpeningRow) {
-          totalDebit = round2(totalDebit + entries[i].debit);
-          totalCredit = round2(totalCredit + entries[i].credit);
-       }
+      if (entries[i].isOpeningRow) {
+        continue;
+      }
+      currentBalance = round2(currentBalance + entries[i].debit - entries[i].credit);
+      entries[i].balance = currentBalance;
     }
+
+    // Full-period summary totals (accurate even when totalCount > parsedOffset + parsedLimit)
+    const totalDebit = round2((start ? openingBalanceDebit : 0) + fullPeriodDebit);
+    const totalCredit = round2((start ? openingBalanceCredit : 0) + fullPeriodCredit);
 
     // Reverse if requested
     if (sortOrder === 'desc') {
@@ -447,7 +463,7 @@ exports.getCustomers = async (req, res, next) => {
     if (includeOutstanding && customers.length > 0) {
       const customerIds = customers.map(c => c._id);
 
-      const [invoiceOutstanding, manualOutstanding, creditNoteDeductions] = await Promise.all([
+      const [invoiceOutstanding, manualOutstanding, unlinkedCredits, creditNoteDeductions] = await Promise.all([
         Invoice.aggregate([
           { $match: { tenantId, 'customer._id': { $in: customerIds }, status: { $ne: 'Cancelled' }, paymentType: 'Credit' } },
           { $project: { customerId: '$customer._id', remaining: { $subtract: [{ $ifNull: ['$totals.finalTotal', '$totals.netTotal'] }, { $ifNull: ['$paidAmount', 0] }] } } },
@@ -460,6 +476,10 @@ exports.getCustomers = async (req, res, next) => {
           { $match: { remaining: { $gt: 0 } } },
           { $group: { _id: '$customerId', total: { $sum: '$remaining' } } }
         ]),
+        ManualEntry.aggregate([
+          { $match: { tenantId, customer: { $in: customerIds }, entryType: { $in: ['payment_adjustment', 'credit_adjustment'] }, $or: [{ parentEntry: null }, { parentEntry: { $exists: false } }] } },
+          { $group: { _id: '$customer', total: { $sum: '$amount' } } }
+        ]),
         CreditNote.aggregate([
           { $match: { tenantId, 'customer._id': { $in: customerIds } } },
           { $group: { _id: '$customer._id', total: { $sum: '$totals.netTotal' } } }
@@ -468,12 +488,13 @@ exports.getCustomers = async (req, res, next) => {
 
       const invoiceMap = new Map(invoiceOutstanding.map(row => [row._id.toString(), row.total || 0]));
       const manualMap = new Map(manualOutstanding.map(row => [row._id.toString(), row.total || 0]));
+      const unlinkedCreditMap = new Map(unlinkedCredits.map(row => [row._id.toString(), row.total || 0]));
       const creditNoteMap = new Map(creditNoteDeductions.map(row => [row._id.toString(), row.total || 0]));
 
       customersWithOutstanding = customers.map(c => {
         const base = typeof c.toObject === 'function' ? c.toObject() : c;
         const key = c._id.toString();
-        const total = (invoiceMap.get(key) || 0) + (manualMap.get(key) || 0) - (creditNoteMap.get(key) || 0);
+        const total = (invoiceMap.get(key) || 0) + (manualMap.get(key) || 0) - (unlinkedCreditMap.get(key) || 0) - (creditNoteMap.get(key) || 0);
         return { ...base, calculatedOutstanding: round2(Math.max(0, total)) };
       });
     }
@@ -548,7 +569,7 @@ exports.searchCustomers = async (req, res, next) => {
     if (customers.length > 0) {
       const customerIds = customers.map(c => c._id);
 
-      const [invoiceOutstanding, manualOutstanding, creditNoteDeductions] = await Promise.all([
+      const [invoiceOutstanding, manualOutstanding, unlinkedCredits, creditNoteDeductions] = await Promise.all([
         Invoice.aggregate([
           { $match: { tenantId, 'customer._id': { $in: customerIds }, status: { $ne: 'Cancelled' }, paymentType: 'Credit' } },
           { $project: { customerId: '$customer._id', remaining: { $subtract: [{ $ifNull: ['$totals.finalTotal', '$totals.netTotal'] }, { $ifNull: ['$paidAmount', 0] }] } } },
@@ -561,6 +582,10 @@ exports.searchCustomers = async (req, res, next) => {
           { $match: { remaining: { $gt: 0 } } },
           { $group: { _id: '$customerId', total: { $sum: '$remaining' } } }
         ]),
+        ManualEntry.aggregate([
+          { $match: { tenantId, customer: { $in: customerIds }, entryType: { $in: ['payment_adjustment', 'credit_adjustment'] }, $or: [{ parentEntry: null }, { parentEntry: { $exists: false } }] } },
+          { $group: { _id: '$customer', total: { $sum: '$amount' } } }
+        ]),
         CreditNote.aggregate([
           { $match: { tenantId, 'customer._id': { $in: customerIds } } },
           { $group: { _id: '$customer._id', total: { $sum: '$totals.netTotal' } } }
@@ -569,12 +594,13 @@ exports.searchCustomers = async (req, res, next) => {
 
       const invoiceMap = new Map(invoiceOutstanding.map(row => [row._id.toString(), row.total || 0]));
       const manualMap = new Map(manualOutstanding.map(row => [row._id.toString(), row.total || 0]));
+      const unlinkedCreditMap = new Map(unlinkedCredits.map(row => [row._id.toString(), row.total || 0]));
       const creditNoteMap = new Map(creditNoteDeductions.map(row => [row._id.toString(), row.total || 0]));
 
       customersWithOutstanding = customers.map(c => {
         const base = typeof c.toObject === 'function' ? c.toObject() : c;
         const key = c._id.toString();
-        const total = (invoiceMap.get(key) || 0) + (manualMap.get(key) || 0) - (creditNoteMap.get(key) || 0);
+        const total = (invoiceMap.get(key) || 0) + (manualMap.get(key) || 0) - (unlinkedCreditMap.get(key) || 0) - (creditNoteMap.get(key) || 0);
         const liveDue = round2(Math.max(0, total));
         return {
           ...base,
@@ -614,23 +640,23 @@ exports.getCustomer = async (req, res, next) => {
 
     // Always calculate summary metrics for the frontend with real-time outstanding calculation
     const [
-      paymentCount, 
-      creditNoteCount, 
-      manualEntryCount, 
+      paymentCount,
+      creditNoteCount,
+      manualEntryCount,
       unpaidInvoicesCount,
       invoiceRemainingAgg,
       manualRemainingAgg,
+      unlinkedCreditAgg,
       creditNoteAgg
     ] = await Promise.all([
       Payment.countDocuments({ tenantId, customer: customer._id }),
-      CreditNote.countDocuments({ tenantId, customer: customer._id }),
+      CreditNote.countDocuments({ tenantId, 'customer._id': customer._id }),
       ManualEntry.countDocuments({ tenantId, customer: customer._id }),
-      Invoice.countDocuments({ 
-        tenantId, 
-        'customer._id': customer._id, 
+      Invoice.countDocuments({
+        tenantId,
+        'customer._id': customer._id,
         status: { $ne: 'Cancelled' },
-        paymentType: 'Credit',
-        $expr: { $gt: [{ $ifNull: ["$totals.finalTotal", "$totals.netTotal"] }, { $ifNull: ["$paidAmount", 0] }] }
+        paymentStatus: { $in: ['Unpaid', 'Partial'] }
       }),
       Invoice.aggregate([
         { $match: { tenantId, 'customer._id': customer._id, status: { $ne: 'Cancelled' }, paymentType: 'Credit' } },
@@ -644,6 +670,10 @@ exports.getCustomer = async (req, res, next) => {
         { $match: { remaining: { $gt: 0 } } },
         { $group: { _id: null, total: { $sum: '$remaining' } } }
       ]),
+      ManualEntry.aggregate([
+        { $match: { tenantId, customer: customer._id, entryType: { $in: ['payment_adjustment', 'credit_adjustment'] }, $or: [{ parentEntry: null }, { parentEntry: { $exists: false } }] } },
+        { $group: { _id: null, total: { $sum: '$amount' } } }
+      ]),
       CreditNote.aggregate([
         { $match: { tenantId, 'customer._id': customer._id } },
         { $group: { _id: null, total: { $sum: '$totals.netTotal' } } }
@@ -652,13 +682,19 @@ exports.getCustomer = async (req, res, next) => {
 
     const liveInvoiceDue = invoiceRemainingAgg[0]?.total || 0;
     const liveManualDue = manualRemainingAgg[0]?.total || 0;
+    const unlinkedCreditsTotal = unlinkedCreditAgg[0]?.total || 0;
     const creditNotesTotal = creditNoteAgg[0]?.total || 0;
-    const liveDue = round2(Math.max(0, liveInvoiceDue + liveManualDue - creditNotesTotal));
+    const liveDue = round2(Math.max(0, liveInvoiceDue + liveManualDue - unlinkedCreditsTotal - creditNotesTotal));
 
-    // Self-healing: if stored outstandingBalance has drifted from real-time ground truth, heal it in the background
+    // Optimistic concurrency-guarded self-heal: never overwrite a concurrent financial mutation
     if (Math.abs((customer.outstandingBalance || 0) - liveDue) > 0.01) {
       Customer.updateOne(
-        { _id: customer._id, tenantId },
+        {
+          _id: customer._id,
+          tenantId,
+          updatedAt: customer.updatedAt,
+          outstandingBalance: customer.outstandingBalance
+        },
         { $set: { outstandingBalance: liveDue } }
       ).exec().catch(err => console.error('[Self-Heal] Customer balance reconciliation error:', err));
     }
@@ -670,8 +706,8 @@ exports.getCustomer = async (req, res, next) => {
     const summary = {
       outstanding: liveDue,
       calculatedOutstanding: liveDue,
-      credit: customer.creditBalance || 0,
-      balance: round2(liveDue - (customer.creditBalance || 0)),
+      credit: round2(creditNotesTotal),
+      balance: liveDue,
       totalPurchases: customer.totalPurchases || 0,
       invoiceCount: customer.invoiceCount || 0,
       paymentCount,

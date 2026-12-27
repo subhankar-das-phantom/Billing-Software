@@ -3,6 +3,10 @@ import Batch from '../models/Batch';
 import Product from '../models/Product';
 import Purchase from '../models/Purchase';
 import Invoice from '../models/Invoice';
+import Admin from '../models/Admin';
+import { buildEffectiveStockAggregation } from './inventoryService';
+
+const { LOW_STOCK_THRESHOLD, INVOICE_STATUS } = require('../config/constants');
 
 export interface AnalyticsFilter {
   dateFrom?: string;
@@ -13,11 +17,23 @@ const toObjectId = (id: string | mongoose.Types.ObjectId): mongoose.Types.Object
   return typeof id === 'string' ? new mongoose.Types.ObjectId(id) : id;
 };
 
+const parseISTDateBoundary = (dateInput: string, endOfDay: boolean = false): Date | null => {
+  if (!dateInput) return null;
+  const raw = String(dateInput).trim();
+  const ymdMatch = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (ymdMatch) {
+    const [, year, month, day] = ymdMatch;
+    const timePart = endOfDay ? '23:59:59.999' : '00:00:00.000';
+    const parsed = new Date(`${year}-${month}-${day}T${timePart}+05:30`);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  }
+  const parsed = new Date(raw);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+};
+
 export const inventoryAnalyticsService = {
   /**
    * 1. Batch Expiry Intelligence (Read-Only)
-   * Segments active batches into 6 explicit buckets:
-   * Expired, 0-30d, 31-60d, 61-90d, 90+d, and No Expiry.
    */
   async getBatchExpiryIntelligence(tenantId: string | mongoose.Types.ObjectId) {
     const tId = toObjectId(tenantId);
@@ -104,6 +120,9 @@ export const inventoryAnalyticsService = {
       }
     });
 
+    // Sort earliest expiry first before slicing
+    criticalBatches.sort((a, b) => new Date(a.expiryDate || 0).getTime() - new Date(b.expiryDate || 0).getTime());
+
     const summary = Object.values(buckets).map(b => ({
       key: b.key,
       label: b.label,
@@ -121,30 +140,31 @@ export const inventoryAnalyticsService = {
 
   /**
    * 2. Product Sales Velocity (Deterministic Quartile Segmentation)
-   * Derived from completed invoice sales in date range.
+   * Excludes Title-Case 'Cancelled' invoices matching Invoice schema enum.
    */
   async getProductVelocity(tenantId: string | mongoose.Types.ObjectId, filter: AnalyticsFilter) {
     const tId = toObjectId(tenantId);
-    
-    // Match invoices for this tenant within date range
+
     const invoiceMatch: any = {
       tenantId: tId,
-      status: { $ne: 'CANCELLED' }
+      status: { $ne: INVOICE_STATUS?.CANCELLED || 'Cancelled' }
     };
 
     if (filter.dateFrom || filter.dateTo) {
       invoiceMatch.invoiceDate = {};
       if (filter.dateFrom) {
-        invoiceMatch.invoiceDate.$gte = new Date(filter.dateFrom);
+        const start = parseISTDateBoundary(filter.dateFrom, false);
+        if (start) invoiceMatch.invoiceDate.$gte = start;
       }
       if (filter.dateTo) {
-        const toDate = new Date(filter.dateTo);
-        toDate.setHours(23, 59, 59, 999);
-        invoiceMatch.invoiceDate.$lte = toDate;
+        const end = parseISTDateBoundary(filter.dateTo, true);
+        if (end) invoiceMatch.invoiceDate.$lte = end;
+      }
+      if (Object.keys(invoiceMatch.invoiceDate).length === 0) {
+        delete invoiceMatch.invoiceDate;
       }
     }
 
-    // 1. Aggregate units sold per product from invoices
     const salesPipeline: PipelineStage[] = [
       { $match: invoiceMatch },
       { $unwind: '$items' },
@@ -159,10 +179,17 @@ export const inventoryAnalyticsService = {
               ]
             }
           },
-          orderCount: { $sum: 1 },
+          invoiceIds: { $addToSet: '$_id' },
           salesValue: {
             $sum: { $ifNull: ['$items.totalAmount', { $ifNull: ['$items.total', 0] }] }
           }
+        }
+      },
+      {
+        $project: {
+          unitsSold: 1,
+          orderCount: { $size: '$invoiceIds' },
+          salesValue: { $round: ['$salesValue', 2] }
         }
       }
     ];
@@ -179,15 +206,30 @@ export const inventoryAnalyticsService = {
       }
     });
 
-    // 2. Fetch active products
-    const products = await Product.find({ tenantId: tId, isActive: true })
-      .select('_id productName hsnCode manufacturer unit currentStockQty rate newMRP')
-      .lean();
+    const tenant = await Admin.findById(tId).select('preferences').lean();
+    const enableBatchTracking = tenant?.preferences?.enableBatchTracking === true;
+
+    const products = await Product.aggregate([
+      { $match: { tenantId: tId, isActive: true } },
+      ...(buildEffectiveStockAggregation(tId, enableBatchTracking) as any[]),
+      {
+        $project: {
+          _id: 1,
+          productName: 1,
+          hsnCode: 1,
+          manufacturer: 1,
+          unit: 1,
+          effectiveStockQty: 1,
+          rate: 1,
+          newMRP: 1
+        }
+      }
+    ]);
 
     const productList = products.map((p: any) => {
       const pid = p._id.toString();
       const sale = salesMap.get(pid) || { unitsSold: 0, orderCount: 0, salesValue: 0 };
-      const currentStock = p.currentStockQty || 0;
+      const currentStock = p.effectiveStockQty ?? 0;
       const totalUnits = sale.unitsSold + currentStock;
       const velocityRate = totalUnits > 0 ? Math.round((sale.unitsSold / totalUnits) * 100) : 0;
 
@@ -201,12 +243,11 @@ export const inventoryAnalyticsService = {
         unitsSold: sale.unitsSold,
         orderCount: sale.orderCount,
         salesValue: sale.salesValue,
-        velocityRate, // Percentage of available stock sold
+        velocityRate,
         segment: 'NO_SALES'
       };
     });
 
-    // 3. Segment products with sales
     const sellingProducts = productList.filter(p => p.unitsSold > 0);
     sellingProducts.sort((a, b) => b.unitsSold - a.unitsSold);
 
@@ -216,27 +257,20 @@ export const inventoryAnalyticsService = {
       const q3Index = Math.ceil(totalSelling * 0.75);
 
       sellingProducts.forEach((p, idx) => {
-        if (idx < q1Index) {
-          p.segment = 'FAST_MOVING';
-        } else if (idx < q3Index) {
-          p.segment = 'NORMAL';
-        } else {
-          p.segment = 'SLOW_MOVING';
-        }
+        if (idx < q1Index) p.segment = 'FAST_MOVING';
+        else if (idx < q3Index) p.segment = 'NORMAL';
+        else p.segment = 'SLOW_MOVING';
       });
     }
 
-    // Fast moving products: sorted strictly descending by units sold and velocity rate
     const fastMoving = sellingProducts
       .filter(p => p.segment === 'FAST_MOVING')
       .sort((a, b) => (b.unitsSold - a.unitsSold) || (b.velocityRate - a.velocityRate));
 
-    // Slow moving products: sorted ascending by units sold (least sold first), tie-break by highest stock on hand
     const slowMoving = sellingProducts
       .filter(p => p.segment === 'SLOW_MOVING')
       .sort((a, b) => (a.unitsSold - b.unitsSold) || (b.currentStockQty - a.currentStockQty));
 
-    // Products with zero sales: sorted descending by current stock (highest stagnant dead stock first)
     const noSales = productList
       .filter(p => p.segment === 'NO_SALES')
       .sort((a, b) => b.currentStockQty - a.currentStockQty);
@@ -264,15 +298,30 @@ export const inventoryAnalyticsService = {
   },
 
   /**
-   * 3. Stock Risk Indicators (Objective product thresholds)
-   * Out of Stock (<=0), Low Stock (1-10 units), Healthy (>10 units)
+   * 3. Stock Risk Indicators (Effective batch-aware stock + centralized LOW_STOCK_THRESHOLD)
    */
   async getStockRiskIndicators(tenantId: string | mongoose.Types.ObjectId) {
     const tId = toObjectId(tenantId);
+    const threshold = Number(LOW_STOCK_THRESHOLD) || 5;
+    const tenant = await Admin.findById(tId).select('preferences').lean();
+    const enableBatchTracking = tenant?.preferences?.enableBatchTracking === true;
 
-    const products = await Product.find({ tenantId: tId, isActive: true })
-      .select('_id productName hsnCode manufacturer unit currentStockQty rate newMRP')
-      .lean();
+    const products = await Product.aggregate([
+      { $match: { tenantId: tId, isActive: true } },
+      ...(buildEffectiveStockAggregation(tId, enableBatchTracking) as any[]),
+      {
+        $project: {
+          _id: 1,
+          productName: 1,
+          hsnCode: 1,
+          manufacturer: 1,
+          unit: 1,
+          effectiveStockQty: 1,
+          rate: 1,
+          newMRP: 1
+        }
+      }
+    ]);
 
     let outOfStockCount = 0;
     let lowStockCount = 0;
@@ -284,7 +333,7 @@ export const inventoryAnalyticsService = {
     const healthyItems: any[] = [];
 
     products.forEach((p: any) => {
-      const qty = p.currentStockQty || 0;
+      const qty = p.effectiveStockQty ?? 0;
       totalStockUnits += qty;
 
       const itemData = {
@@ -300,24 +349,19 @@ export const inventoryAnalyticsService = {
 
       if (qty <= 0) {
         outOfStockCount++;
-        outOfStockItems.push({
-          ...itemData,
-          risk: 'OUT_OF_STOCK'
-        });
-      } else if (qty <= 10) {
+        outOfStockItems.push({ ...itemData, risk: 'OUT_OF_STOCK' });
+      } else if (qty <= threshold) {
         lowStockCount++;
-        lowStockItems.push({
-          ...itemData,
-          risk: 'LOW_STOCK'
-        });
+        lowStockItems.push({ ...itemData, risk: 'LOW_STOCK' });
       } else {
         healthyCount++;
-        healthyItems.push({
-          ...itemData,
-          risk: 'HEALTHY'
-        });
+        healthyItems.push({ ...itemData, risk: 'HEALTHY' });
       }
     });
+
+    outOfStockItems.sort((a, b) => a.productName.localeCompare(b.productName));
+    lowStockItems.sort((a, b) => (a.currentStockQty - b.currentStockQty) || a.productName.localeCompare(b.productName));
+    healthyItems.sort((a, b) => (b.currentStockQty - a.currentStockQty) || a.productName.localeCompare(b.productName));
 
     return {
       summary: {
@@ -334,12 +378,12 @@ export const inventoryAnalyticsService = {
   },
 
   /**
-   * 4. Supplier Procurement Activity (Volume & Frequency Intelligence)
-   * Aggregates purchase orders by vendor without fabricating delivery times.
+   * 4. Supplier Procurement Activity
+   * Uses $totals.grandTotal / $totals.totalGST and avoids 16MB $push: '$items' via two-stage aggregation.
    */
   async getSupplierProcurementActivity(tenantId: string | mongoose.Types.ObjectId, filter: AnalyticsFilter) {
     const tId = toObjectId(tenantId);
-    
+
     const purchaseMatch: any = {
       tenantId: tId,
       status: 'COMPLETED'
@@ -348,70 +392,79 @@ export const inventoryAnalyticsService = {
     if (filter.dateFrom || filter.dateTo) {
       purchaseMatch.purchaseDate = {};
       if (filter.dateFrom) {
-        purchaseMatch.purchaseDate.$gte = new Date(filter.dateFrom);
+        const start = parseISTDateBoundary(filter.dateFrom, false);
+        if (start) purchaseMatch.purchaseDate.$gte = start;
       }
       if (filter.dateTo) {
-        const toDate = new Date(filter.dateTo);
-        toDate.setHours(23, 59, 59, 999);
-        purchaseMatch.purchaseDate.$lte = toDate;
+        const end = parseISTDateBoundary(filter.dateTo, true);
+        if (end) purchaseMatch.purchaseDate.$lte = end;
+      }
+      if (Object.keys(purchaseMatch.purchaseDate).length === 0) {
+        delete purchaseMatch.purchaseDate;
       }
     }
 
-    const pipeline: PipelineStage[] = [
-      { $match: purchaseMatch },
-      {
-        $group: {
-          _id: '$supplierId',
-          orderCount: { $sum: 1 },
-          totalAmount: { $sum: '$totalAmount' },
-          totalTax: { $sum: '$taxAmount' },
-          itemsArray: { $push: '$items' },
-          lastPurchaseDate: { $max: '$purchaseDate' }
-        }
-      },
-      {
-        $lookup: {
-          from: 'suppliers',
-          localField: '_id',
-          foreignField: '_id',
-          as: 'supplier'
-        }
-      },
-      { $unwind: { path: '$supplier', preserveNullAndEmptyArrays: true } },
-      {
-        $project: {
-          supplierId: '$_id',
-          supplierName: { $ifNull: ['$supplier.name', 'Unknown Supplier'] },
-          supplierPhone: { $ifNull: ['$supplier.phone', ''] },
-          supplierGstin: { $ifNull: ['$supplier.gstin', ''] },
-          orderCount: 1,
-          totalAmount: 1,
-          totalTax: 1,
-          itemsArray: 1,
-          lastPurchaseDate: 1,
-          _id: 0
-        }
-      },
-      { $sort: { totalAmount: -1 } }
-    ];
-
-    const results = await Purchase.aggregate(pipeline);
-
-    // Unpack base and free quantities
-    const suppliers = results.map(s => {
-      let baseQty = 0;
-      let freeQty = 0;
-      if (Array.isArray(s.itemsArray)) {
-        s.itemsArray.forEach((items: any[]) => {
-          if (Array.isArray(items)) {
-            items.forEach(it => {
-              baseQty += (it.quantity || 0);
-              freeQty += (it.freeQuantity || 0);
-            });
+    const [orderStats, qtyStats] = await Promise.all([
+      Purchase.aggregate([
+        { $match: purchaseMatch },
+        {
+          $group: {
+            _id: '$supplierId',
+            orderCount: { $sum: 1 },
+            totalAmount: { $sum: { $ifNull: ['$totals.grandTotal', 0] } },
+            totalTax: { $sum: { $ifNull: ['$totals.totalGST', 0] } },
+            lastPurchaseDate: { $max: '$purchaseDate' }
           }
+        },
+        {
+          $lookup: {
+            from: 'suppliers',
+            localField: '_id',
+            foreignField: '_id',
+            as: 'supplier'
+          }
+        },
+        { $unwind: { path: '$supplier', preserveNullAndEmptyArrays: true } },
+        {
+          $project: {
+            supplierId: '$_id',
+            supplierName: { $ifNull: ['$supplier.name', 'Unknown Supplier'] },
+            supplierPhone: { $ifNull: ['$supplier.phone', ''] },
+            supplierGstin: { $ifNull: ['$supplier.gstin', ''] },
+            orderCount: 1,
+            totalAmount: { $round: ['$totalAmount', 2] },
+            totalTax: { $round: ['$totalTax', 2] },
+            lastPurchaseDate: 1,
+            _id: 0
+          }
+        },
+        { $sort: { totalAmount: -1 } }
+      ]),
+      Purchase.aggregate([
+        { $match: purchaseMatch },
+        { $unwind: '$items' },
+        {
+          $group: {
+            _id: '$supplierId',
+            baseQuantity: { $sum: { $ifNull: ['$items.quantity', 0] } },
+            freeQuantity: { $sum: { $ifNull: ['$items.freeQuantity', 0] } }
+          }
+        }
+      ])
+    ]);
+
+    const qtyMap = new Map<string, { baseQuantity: number; freeQuantity: number }>();
+    qtyStats.forEach((q: any) => {
+      if (q._id) {
+        qtyMap.set(q._id.toString(), {
+          baseQuantity: q.baseQuantity || 0,
+          freeQuantity: q.freeQuantity || 0
         });
       }
+    });
 
+    const suppliers = orderStats.map((s: any) => {
+      const q = qtyMap.get(String(s.supplierId)) || { baseQuantity: 0, freeQuantity: 0 };
       return {
         supplierId: s.supplierId,
         supplierName: s.supplierName,
@@ -420,15 +473,15 @@ export const inventoryAnalyticsService = {
         orderCount: s.orderCount,
         totalAmount: s.totalAmount,
         totalTax: s.totalTax,
-        baseQuantity: baseQty,
-        freeQuantity: freeQty,
-        receivedQuantity: baseQty + freeQty,
+        baseQuantity: q.baseQuantity,
+        freeQuantity: q.freeQuantity,
+        receivedQuantity: q.baseQuantity + q.freeQuantity,
         lastPurchaseDate: s.lastPurchaseDate
       };
     });
 
     const totalOrders = suppliers.reduce((acc, s) => acc + s.orderCount, 0);
-    const totalPurchasedValue = suppliers.reduce((acc, s) => acc + s.totalAmount, 0);
+    const totalPurchasedValue = Math.round((suppliers.reduce((acc, s) => acc + s.totalAmount, 0) + 1e-10) * 100) / 100;
     const totalPhysicalQuantity = suppliers.reduce((acc, s) => acc + s.receivedQuantity, 0);
 
     return {

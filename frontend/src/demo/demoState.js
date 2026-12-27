@@ -4,30 +4,27 @@
  */
 import { DEMO_ADMIN, DEMO_SUBSCRIPTION } from './demoData';
 import { clearCache as clearApiCache } from '../services/api';
+import { clearAllSWRCache } from '../hooks/useSWR';
+import { queryClient } from '../lib/queryClient';
 
 export const isDemoModeActive = () => {
   if (typeof window === 'undefined') return false;
   return localStorage.getItem('isDemoMode') === 'true';
 };
 
-const clearSWRCache = () => {
+const clearAllCaches = () => {
   if (typeof window === 'undefined') return;
-  const keysToRemove = [];
-  for (let i = 0; i < localStorage.length; i++) {
-    const key = localStorage.key(i);
-    if (key?.startsWith('swr_cache_')) {
-      keysToRemove.push(key);
-    }
-  }
-  keysToRemove.forEach((key) => localStorage.removeItem(key));
+  try { clearAllSWRCache(); } catch {}
+  try { clearApiCache(); } catch {}
+  try { queryClient.clear(); } catch {}
 };
 
 export const enterDemoMode = (navigate) => {
   if (typeof window === 'undefined') return;
 
   // Clear any existing session first
-  clearSWRCache();
-  clearApiCache();
+  clearAllCaches();
+  localStorage.removeItem('user');
 
   // Seed demo session synchronously
   // Note: No 'token' in localStorage — demo mode is identified by isDemoMode flag.
@@ -47,14 +44,14 @@ export const enterDemoMode = (navigate) => {
 export const exitDemoMode = (navigate) => {
   if (typeof window === 'undefined') return;
 
-  clearSWRCache();
-  clearApiCache();
+  clearAllCaches();
 
   localStorage.removeItem('isDemoMode');
   localStorage.removeItem('token');
   localStorage.removeItem('admin');
   localStorage.removeItem('user');
   localStorage.removeItem('userRole');
+  localStorage.removeItem('lastLoginTime');
   localStorage.removeItem('cached_subscription');
 
   if (navigate) {

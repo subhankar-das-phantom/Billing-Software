@@ -115,20 +115,21 @@ const manualEntrySchema = new mongoose.Schema({
 
 // Virtual for remaining balance
 manualEntrySchema.virtual('remainingBalance').get(function() {
-  if (this.entryType === 'opening_balance' && this.paymentType === 'Credit') {
-    return this.amount - (this.paidAmount || 0);
+  if (['opening_balance', 'manual_bill'].includes(this.entryType) && this.paymentType === 'Credit') {
+    const remaining = (Number(this.amount) || 0) - (Number(this.paidAmount) || 0);
+    return Math.max(0, Math.round((remaining + 1e-10) * 100) / 100);
   }
   return 0;
 });
 
 // Virtual for payment status
 manualEntrySchema.virtual('paymentStatus').get(function() {
-  if (this.entryType !== 'opening_balance' || this.paymentType !== 'Credit') {
+  if (!['opening_balance', 'manual_bill'].includes(this.entryType) || this.paymentType !== 'Credit') {
     return null;
   }
-  const remaining = this.amount - (this.paidAmount || 0);
+  const remaining = Math.round((((Number(this.amount) || 0) - (Number(this.paidAmount) || 0)) + 1e-10) * 100) / 100;
   if (remaining <= 0) return 'Paid';
-  if (this.paidAmount > 0) return 'Partial';
+  if ((Number(this.paidAmount) || 0) > 0) return 'Partial';
   return 'Unpaid';
 });
 

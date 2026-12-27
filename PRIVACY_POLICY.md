@@ -2,7 +2,7 @@
 
 **Bharat Enterprise Billing System**
 
-*Last Updated: May 17, 2026*
+*Last Updated: September 2, 2026 (Version 2.0.0)*
 
 ---
 
@@ -135,9 +135,8 @@ We select infrastructure providers that follow industry-standard security practi
 
 The Platform uses cookies and similar technologies for the following purposes:
 
-- **Authentication Cookies** — To maintain your logged-in session securely.
-- **Session Tokens** — To identify and validate your active session on the Platform.
-- **Preference Storage** — To remember your display preferences (e.g., theme settings, table configurations).
+- **Authentication Cookies (`httpOnly`)** — Strictly sandboxed HTTP-only cookies storing authentication credentials, isolated from JavaScript access to mitigate cross-site scripting (XSS) extraction risks.
+- **UI & Hydration Storage** — Non-sensitive browser storage entries (e.g., dark/light mode, cached display preferences, table settings) that never hold raw secrets or passwords.
 
 We do **not** use third-party advertising cookies or tracking pixels. Cookies used by the Platform are strictly functional and necessary for the service to operate correctly.
 
@@ -179,9 +178,9 @@ The Platform integrates with or relies on the following third-party services:
 | MongoDB Atlas | Cloud database storage |
 | Vercel | Frontend hosting and deployment |
 | Render | Backend API hosting |
+| Razorpay | Optional subscription billing gateway for tenant plan upgrades |
 
 We do **not** currently integrate with:
-- Third-party payment gateways (no card/UPI processing)
 - Third-party analytics platforms (e.g., Google Analytics)
 - Social media login providers
 - Advertising networks
@@ -343,6 +342,6 @@ If you have any questions, concerns, or requests regarding this Privacy Policy o
 
 ---
 
-*This Privacy Policy is effective as of May 17, 2026.*
+*This Privacy Policy is effective as of September 2, 2026 (Version 2.0.0).*
 
 *© 2026 Bharat Enterprise Billing System. All rights reserved.*

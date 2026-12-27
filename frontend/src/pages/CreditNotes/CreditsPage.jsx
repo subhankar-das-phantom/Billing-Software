@@ -285,7 +285,7 @@ export default function CreditsPage() {
       icon: Wallet,
       color: 'amber',
       prefix: '₹',
-      decimals: 0
+      decimals: 2
     },
     {
       label: 'Overdue (>30 days)',
@@ -293,7 +293,7 @@ export default function CreditsPage() {
       icon: AlertTriangle,
       color: 'red',
       prefix: '₹',
-      decimals: 0
+      decimals: 2
     },
     {
       label: 'Payments This Month',
@@ -301,7 +301,7 @@ export default function CreditsPage() {
       icon: TrendingUp,
       color: 'emerald',
       prefix: '₹',
-      decimals: 0
+      decimals: 2
     },
     {
       label: 'Customers with Dues',

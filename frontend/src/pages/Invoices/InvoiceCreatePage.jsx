@@ -258,6 +258,7 @@ export default function InvoiceCreatePage() {
   const [selectedCustomer, setSelectedCustomer] = useState(null);
   const [invoiceItems, setInvoiceItems] = useState([]);
   const [paymentType, setPaymentType] = useState("Credit");
+  const [isIGST, setIsIGST] = useState(false);
   const [notes, setNotes] = useState("");
   const [allocationMode, setAllocationMode] = useState("AUTO");
   const [batchModal, setBatchModal] = useState({
@@ -285,6 +286,7 @@ export default function InvoiceCreatePage() {
   const invoiceItemsRef = useRef(invoiceItems);
   const loadingRef = useRef(loading);
   const savingRef = useRef(saving);
+  const isIGSTRef = useRef(isIGST);
   const refreshingRef = useRef(false);
   const isMountedRef = useRef(true);
   const isRequestCanceled = (err) =>
@@ -485,13 +487,14 @@ export default function InvoiceCreatePage() {
       customerSearch,
       invoiceItems,
       paymentType,
+      isIGST,
       notes,
       a5WarningDismissed,
       savedAt: new Date().toISOString(),
     };
 
     // Only save if there's meaningful data
-    if (selectedCustomer || invoiceItems.length > 0 || notes) {
+    if (selectedCustomer || invoiceItems.length > 0 || notes || isIGST) {
       saveDraftToStorage(draft);
     }
   }, [
@@ -499,6 +502,7 @@ export default function InvoiceCreatePage() {
     customerSearch,
     invoiceItems,
     paymentType,
+    isIGST,
     notes,
     createRequestId,
     draftLoaded,
@@ -521,6 +525,9 @@ export default function InvoiceCreatePage() {
   useEffect(() => {
     savingRef.current = saving;
   }, [saving]);
+  useEffect(() => {
+    isIGSTRef.current = isIGST;
+  }, [isIGST]);
 
   // ── Real-time stock sync via SSE (cross-device) ──────────────────────────
   const sseConnectionRef = useRef("disconnected");
@@ -885,6 +892,12 @@ export default function InvoiceCreatePage() {
           setInvoiceItems(restoredItems);
 
           if (savedDraft.paymentType) setPaymentType(savedDraft.paymentType);
+          const restoredEditIGST =
+            typeof savedDraft.isIGST === "boolean"
+              ? savedDraft.isIGST
+              : Boolean(editInvoice?.isIGST || (Number(editInvoice?.totals?.totalIGST) || 0) > 0);
+          setIsIGST(restoredEditIGST);
+          isIGSTRef.current = restoredEditIGST;
           if (savedDraft.notes !== undefined) setNotes(savedDraft.notes);
           if (savedDraft.a5WarningDismissed) setA5WarningDismissed(true);
 
@@ -940,6 +953,9 @@ export default function InvoiceCreatePage() {
           }
 
           if (savedDraft.paymentType) setPaymentType(savedDraft.paymentType);
+          const restoredCreateIGST = Boolean(savedDraft.isIGST);
+          setIsIGST(restoredCreateIGST);
+          isIGSTRef.current = restoredCreateIGST;
           if (savedDraft.notes) setNotes(savedDraft.notes);
           if (savedDraft.a5WarningDismissed) setA5WarningDismissed(true);
 
@@ -949,6 +965,11 @@ export default function InvoiceCreatePage() {
           console.log("Loading invoice from database:", editInvoiceId);
           try {
             const invoice = editInvoice;
+            const invoiceIsIGST = Boolean(
+              invoice.isIGST || (Number(invoice.totals?.totalIGST) || 0) > 0,
+            );
+            setIsIGST(invoiceIsIGST);
+            isIGSTRef.current = invoiceIsIGST;
             const { stockMap } = await getCurrentStockByProductId(
               invoice.items,
             );
@@ -965,6 +986,7 @@ export default function InvoiceCreatePage() {
                 baseRate,
                 item.product.gstPercentage,
                 item.schemeDiscount || 0,
+                invoiceIsIGST,
               );
 
               return {
@@ -1010,6 +1032,11 @@ export default function InvoiceCreatePage() {
         );
         try {
           const invoice = editInvoice;
+          const invoiceIsIGST = Boolean(
+            invoice.isIGST || (Number(invoice.totals?.totalIGST) || 0) > 0,
+          );
+          setIsIGST(invoiceIsIGST);
+          isIGSTRef.current = invoiceIsIGST;
           const { stockMap } = await getCurrentStockByProductId(invoice.items);
 
           setSelectedCustomer(invoice.customer);
@@ -1024,6 +1051,7 @@ export default function InvoiceCreatePage() {
               baseRate,
               item.product.gstPercentage,
               item.schemeDiscount || 0,
+              invoiceIsIGST,
             );
 
             return {
@@ -1114,6 +1142,7 @@ export default function InvoiceCreatePage() {
       baseRate,
       gstPercent,
       sourceItem.schemeDiscount || 0,
+      isIGSTRef.current,
     );
 
     const batchNo =
@@ -1388,6 +1417,7 @@ export default function InvoiceCreatePage() {
                 newRow.baseRate,
                 newRow.product.gstPercentage,
                 newRow.schemeDiscount,
+                isIGSTRef.current,
               );
               return { ...newRow, ...amounts };
             }
@@ -1421,7 +1451,13 @@ export default function InvoiceCreatePage() {
 
   const createBaseInvoiceItem = (product) => {
     const baseRate = removeGST(product.rate, product.gstPercentage);
-    const amounts = calculateItemAmounts(1, baseRate, product.gstPercentage, 0);
+    const amounts = calculateItemAmounts(
+      1,
+      baseRate,
+      product.gstPercentage,
+      0,
+      isIGSTRef.current,
+    );
     const rawId = product?._id || product?.id || product;
     const productIdString =
       typeof rawId === "object"
@@ -1565,6 +1601,7 @@ export default function InvoiceCreatePage() {
         changedItem.baseRate,
         changedItem.product.gstPercentage,
         changedItem.schemeDiscount,
+        isIGSTRef.current,
       );
       updated[index] = {
         ...changedItem,
@@ -1682,6 +1719,7 @@ export default function InvoiceCreatePage() {
           item.baseRate,
           item.product.gstPercentage,
           item.schemeDiscount,
+          isIGSTRef.current,
         );
         // But keep the user-entered totalAmount
         updated[index] = { ...item, ...amounts, totalAmount: newValue };
@@ -1707,6 +1745,7 @@ export default function InvoiceCreatePage() {
             item.baseRate,
             item.product.gstPercentage,
             item.schemeDiscount,
+            isIGSTRef.current,
           );
           updated[index] = { ...item, ...amounts, netRate: value };
         } else {
@@ -1724,6 +1763,7 @@ export default function InvoiceCreatePage() {
           item.baseRate,
           item.product.gstPercentage,
           item.schemeDiscount,
+          isIGSTRef.current,
         );
         // Keep the user-entered baseAmount but update netRate
         const netRate = round(
@@ -1742,6 +1782,7 @@ export default function InvoiceCreatePage() {
           item.baseRate,
           item.product.gstPercentage,
           item.schemeDiscount,
+          isIGSTRef.current,
         );
 
         updated[index] = {
@@ -1884,6 +1925,29 @@ export default function InvoiceCreatePage() {
     success("Batch allocations saved");
   };
 
+  const handleToggleIGST = (nextIsIGST) => {
+    const resolved = Boolean(nextIsIGST);
+    isIGSTRef.current = resolved;
+    setIsIGST(resolved);
+    setInvoiceItems((prev) =>
+      prev.map((item) => {
+        const recalc = calculateItemAmounts(
+          Number(item.quantitySold) || 0,
+          item.baseRate,
+          item.product?.gstPercentage ?? 0,
+          item.schemeDiscount || 0,
+          resolved,
+        );
+        return {
+          ...item,
+          cgstAmount: recalc.cgstAmount,
+          sgstAmount: recalc.sgstAmount,
+          igstAmount: recalc.igstAmount,
+        };
+      }),
+    );
+  };
+
   // Use useMemo to ensure totals recalculate when invoiceItems changes
   const totals = useMemo(() => {
     try {
@@ -1896,6 +1960,9 @@ export default function InvoiceCreatePage() {
         totalTaxable: 0,
         totalCGST: 0,
         totalSGST: 0,
+        totalIGST: 0,
+        rawNetTotal: 0,
+        roundOff: 0,
         netTotal: 0,
       };
     }
@@ -1983,6 +2050,7 @@ export default function InvoiceCreatePage() {
           return mappedItem;
         }),
         paymentType,
+        isIGST,
         notes,
       };
 
@@ -2060,6 +2128,8 @@ export default function InvoiceCreatePage() {
     setCustomerSearch("");
     setInvoiceItems([]);
     setPaymentType("Credit");
+    setIsIGST(false);
+    isIGSTRef.current = false;
     setNotes("");
     setCreateRequestId(generateCreateRequestId());
     setOriginalInvoice(null);
@@ -2853,6 +2923,35 @@ export default function InvoiceCreatePage() {
                 </select>
               </div>
 
+              <div>
+                <label className="label flex items-center gap-2">
+                  <FileText className="w-4 h-4 text-slate-400" />
+                  Tax Regime
+                </label>
+                <label
+                  className={`flex items-center gap-3 cursor-pointer p-3 min-h-[44px] rounded-xl border transition-colors ${
+                    isIGST
+                      ? "border-indigo-500/50 bg-indigo-500/10 text-indigo-300"
+                      : "border-slate-700 bg-slate-800/50 text-slate-200 hover:bg-slate-800"
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={isIGST}
+                    onChange={(e) => handleToggleIGST(e.target.checked)}
+                    className="w-4 h-4 rounded border-slate-600 bg-slate-900 text-indigo-500 focus:ring-indigo-500 focus:ring-offset-slate-900"
+                  />
+                  <div className="min-w-0">
+                    <span className="block text-sm font-medium leading-tight">
+                      Out-of-State Bill (IGST)
+                    </span>
+                    <span className="block text-[11px] text-slate-400 mt-0.5">
+                      Apply full GST as IGST instead of CGST + SGST
+                    </span>
+                  </div>
+                </label>
+              </div>
+
               <div className="md:col-span-2">
                 <label className="label flex items-center gap-2">
                   <Clock className="w-4 h-4 text-slate-400" />
@@ -2901,18 +3000,40 @@ export default function InvoiceCreatePage() {
                   {formatCurrency(totals.totalTaxable)}
                 </span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-slate-400">CGST</span>
-                <span className="text-slate-100">
-                  {formatCurrency(totals.totalCGST)}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-400">SGST</span>
-                <span className="text-slate-100">
-                  {formatCurrency(totals.totalSGST)}
-                </span>
-              </div>
+              {isIGST ? (
+                <div className="flex justify-between">
+                  <span className="text-slate-400">IGST</span>
+                  <span className="text-indigo-300 font-medium">
+                    {formatCurrency(totals.totalIGST ?? totals.totalGST ?? 0)}
+                  </span>
+                </div>
+              ) : (
+                <>
+                  <div className="flex justify-between">
+                    <span className="text-slate-400">CGST</span>
+                    <span className="text-slate-100">
+                      {formatCurrency(totals.totalCGST)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-400">SGST</span>
+                    <span className="text-slate-100">
+                      {formatCurrency(totals.totalSGST)}
+                    </span>
+                  </div>
+                </>
+              )}
+
+              {Number(totals.roundOff) !== 0 && (
+                <div className="flex justify-between">
+                  <span className="text-slate-400">Round Off</span>
+                  <span className="font-mono text-slate-300">
+                    {Number(totals.roundOff) >= 0
+                      ? `+₹${Number(totals.roundOff).toFixed(2)}`
+                      : `-₹${Math.abs(Number(totals.roundOff)).toFixed(2)}`}
+                  </span>
+                </div>
+              )}
 
               <div className="flex justify-between pt-3 border-t border-slate-700">
                 <span className="font-semibold text-slate-100">Grand Total</span>

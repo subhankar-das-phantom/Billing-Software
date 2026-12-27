@@ -39,8 +39,8 @@ const updateEmployeeMetrics = async (employeeId, action, value = 1) => {
 
       case ACTIVITY_TYPES.PAYMENT_RECORDED:
         updateQuery.$inc = {
-          'metrics.paymentsRecordedCount': 1,
-          'metrics.paymentsAmountRecorded': typeof value === 'number' ? value : 0
+          'metrics.paymentsRecordedCount': typeof value === 'object' && value !== null ? (Number(value.count) || 1) : 1,
+          'metrics.paymentsAmountRecorded': typeof value === 'object' && value !== null ? (Number(value.amount) || 0) : (typeof value === 'number' ? value : 0)
         };
         break;
 

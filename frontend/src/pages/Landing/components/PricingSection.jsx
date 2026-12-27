@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { Check, ArrowRight, AlertCircle } from 'lucide-react';
+import { Check, AlertCircle } from 'lucide-react';
 import { useSubscriptionPlansQuery } from '../../../features/saas/queries/useSubscriptionPlansQuery';
 import { FEATURE_LABELS } from '../../../saas/features';
 import { CANONICAL_PLANS, DURATION_DISCOUNTS } from '../data/features';
@@ -14,16 +14,15 @@ export default function PricingSection() {
   const trialDays = apiPlans?.trialDays ?? 14;
   const minStartingPrice = apiPlans?.minStartingPrice ?? 299;
 
-  // Build dynamic duration options directly from API plan pricing rules
   const durationOptions = useMemo(() => {
     if (apiPlans?.[0]?.pricing?.length > 0) {
       return apiPlans[0].pricing.map((tier) => {
         const m = tier.durationMonths;
         let label = `${m} Months`;
         if (m === 1) label = 'Monthly';
-        else if (m === 3) label = 'Quarterly (3 Mo)';
-        else if (m === 6) label = 'Half-Yearly (6 Mo)';
-        else if (m === 12) label = 'Annual (12 Mo)';
+        else if (m === 3) label = '3 Months';
+        else if (m === 6) label = '6 Months';
+        else if (m === 12) label = 'Annual';
 
         return {
           durationMonths: m,
@@ -35,7 +34,6 @@ export default function PricingSection() {
     return DURATION_DISCOUNTS;
   }, [apiPlans]);
 
-  // Find active duration rule
   const currentDurationRule = useMemo(() => {
     return (
       durationOptions.find((d) => d.durationMonths === selectedDuration) ||
@@ -43,7 +41,6 @@ export default function PricingSection() {
     );
   }, [durationOptions, selectedDuration]);
 
-  // Merge API data with dynamic feature mapping & calculations
   const displayPlans = useMemo(() => {
     if (apiPlans && Array.isArray(apiPlans) && apiPlans.length > 0) {
       return apiPlans.map((apiPlan, pIdx) => {
@@ -66,7 +63,6 @@ export default function PricingSection() {
           apiPlan.code?.toLowerCase() === 'business' ||
           apiPlan.name?.toLowerCase().includes('business');
 
-        // Dynamically compute feature list from DB using FEATURE_LABELS
         let features = [];
         if (Array.isArray(apiPlan.features) && apiPlan.features.length > 0) {
           if (pIdx > 0 && apiPlans[pIdx - 1]?.features) {
@@ -112,7 +108,6 @@ export default function PricingSection() {
       });
     }
 
-    // Deterministic fallback to verified canonical plans
     return CANONICAL_PLANS.map((plan) => {
       const discount = currentDurationRule.discountPercent;
       const effectiveMonthly = Math.round(
@@ -128,39 +123,32 @@ export default function PricingSection() {
     });
   }, [apiPlans, selectedDuration, currentDurationRule]);
 
-  // Production error guard: only display when there is no usable plan data (cache is empty)
   if (!hasValidPlans && isError && isProduction) {
     return (
-      <section id="pricing" className="py-20 lg:py-28 border-t border-slate-800/80 bg-slate-950 transition-colors">
+      <section id="pricing" className="material-paper-laid py-16 sm:py-24 border-b border-[var(--be-border)]">
         <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
-          <div className="rounded-2xl bg-slate-900 border border-slate-800 p-8 sm:p-12 shadow-xl transition-colors">
-            <div className="w-12 h-12 rounded-full bg-blue-500/10 border border-blue-500/20 text-blue-400 flex items-center justify-center mx-auto mb-4">
-              <AlertCircle className="w-6 h-6" />
-            </div>
-            <h2 className="text-2xl sm:text-3xl font-bold text-slate-100 tracking-tight">
-              Commercial Pricing Synchronizing
+          <div className="be-folio-plate p-8 sm:p-12 space-y-4">
+            <AlertCircle className="w-6 h-6 text-[var(--be-copper)] mx-auto" aria-hidden="true" />
+            <h2 className="be-font-display text-2xl sm:text-3xl font-bold text-[var(--be-text-primary)]">
+              Loading Latest Plan Rates
             </h2>
-            <p className="mt-3 text-sm text-slate-400 max-w-lg mx-auto leading-relaxed">
-              Commercial plan pricing is currently synchronizing with our billing system. You may start your trial now or contact support directly for onboarding.
+            <p className="text-sm text-[var(--be-text-secondary)] max-w-lg mx-auto leading-relaxed">
+              Plan pricing is loading right now. You can start your free trial immediately or email support if you need setup help.
             </p>
-            <div className="mt-8 flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-4">
+            <div className="pt-4 flex flex-col sm:flex-row items-center justify-center gap-3">
               <Link
                 to="/register"
-                className="w-full sm:w-auto inline-flex items-center justify-center space-x-2 px-6 py-3 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-500 rounded-xl shadow-lg shadow-blue-600/30 transition-all duration-150"
+                className="be-focus-ring be-btn-copper w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center px-6 py-2.5 text-sm font-semibold rounded-sm"
               >
-                <span>Start Free Trial</span>
-                <ArrowRight className="w-4 h-4" />
+                Start Free Trial
               </Link>
               <a
                 href="mailto:support.bharatenterprise@gmail.com"
-                className="w-full sm:w-auto inline-flex items-center justify-center px-6 py-3 text-sm font-medium text-slate-200 hover:text-slate-50 bg-slate-850 hover:bg-slate-800 border border-slate-800 rounded-xl transition-colors"
+                className="be-focus-ring be-btn-paper w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center px-6 py-2.5 text-sm font-medium rounded-sm"
               >
-                Contact Support (support.bharatenterprise@gmail.com)
+                support.bharatenterprise@gmail.com
               </a>
             </div>
-            <p className="mt-4 text-xs text-slate-400">
-              Active subscriptions and existing tenant accounts remain unaffected.
-            </p>
           </div>
         </div>
       </section>
@@ -168,129 +156,112 @@ export default function PricingSection() {
   }
 
   return (
-    <section id="pricing" className="py-20 lg:py-28 border-t border-slate-800/80 bg-slate-950 transition-colors">
+    <section id="pricing" className="material-paper-laid py-16 sm:py-24 border-b border-[var(--be-border)]">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        {/* Section Header (No eyebrow kicker) */}
-        <div className="text-center max-w-3xl mx-auto mb-12">
-          <h2 className="text-3xl sm:text-4xl font-bold text-slate-50 tracking-tight leading-tight">
-            Predictable Pricing for Growing Distribution Businesses
-          </h2>
+        {/* Heading + Duration Switcher */}
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-10 sm:mb-12">
+          <div className="max-w-2xl">
+            <h2 className="be-font-display text-3xl sm:text-4xl lg:text-[2.65rem] font-bold tracking-[-0.025em] leading-[1.08] text-[var(--be-text-primary)]">
+              Simple monthly plans starting at ₹{minStartingPrice.toLocaleString('en-IN')}/month.
+            </h2>
+            <p className="mt-3 text-sm sm:text-base text-[var(--be-text-secondary)] leading-relaxed">
+              Every plan includes GST invoice billing and A4 or thermal printing. Save up to 20% when you choose an annual plan.
+            </p>
+          </div>
 
-          <p className="mt-4 text-base text-slate-400 leading-relaxed">
-            All plans include core GST tax calculation and invoice printing. Tiered plans start from ₹{minStartingPrice.toLocaleString('en-IN')}/month — scale seamlessly as your operations expand.
-          </p>
-
-          {/* Billing Duration Segmented Switcher */}
-          <div className="mt-8 w-full max-w-md sm:max-w-none mx-auto sm:w-auto p-1.5 rounded-2xl sm:rounded-xl bg-slate-850 border border-slate-800 shadow-inner inline-block sm:inline-flex">
-            <div className="grid grid-cols-2 sm:flex sm:flex-row items-stretch sm:items-center gap-1.5 sm:gap-1">
-              {durationOptions.map((discount) => {
-                const isSelected = selectedDuration === discount.durationMonths;
-                return (
-                  <button
-                    key={discount.durationMonths}
-                    type="button"
-                    onClick={() => setSelectedDuration(discount.durationMonths)}
-                    className={`relative flex items-center justify-center space-x-1.5 px-3.5 sm:px-4 py-2.5 sm:py-2 rounded-xl sm:rounded-lg text-xs font-semibold transition-all duration-150 select-none ${
-                      isSelected
-                        ? 'bg-blue-600 text-white border border-blue-500 shadow-md shadow-blue-600/25 z-10'
-                        : 'bg-slate-900/80 hover:bg-slate-800 border border-slate-800/80 hover:border-slate-700 text-slate-300 hover:text-slate-50 shadow-2xs'
-                    }`}
-                    aria-pressed={isSelected}
-                  >
-                    <span className="tracking-tight">{discount.label}</span>
-                    {discount.discountPercent > 0 && (
-                      <span
-                        className={`px-1.5 py-0.5 rounded text-[10px] font-bold tracking-tight transition-colors ${
-                          isSelected
-                            ? 'bg-white/20 text-white border border-white/30'
-                            : 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
-                        }`}
-                      >
-                        Save {discount.discountPercent}%
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
+          <div
+            className="grid grid-cols-2 sm:inline-flex border border-[var(--be-border-strong)] bg-[var(--be-surface)] rounded-sm overflow-hidden shrink-0"
+            role="group"
+            aria-label="Billing duration selector"
+          >
+            {durationOptions.map((discount) => {
+              const isSelected = selectedDuration === discount.durationMonths;
+              return (
+                <button
+                  key={discount.durationMonths}
+                  type="button"
+                  onClick={() => setSelectedDuration(discount.durationMonths)}
+                  aria-pressed={isSelected}
+                  className={`be-focus-ring min-h-[44px] px-3.5 py-2 text-xs font-medium border-b sm:border-b-0 border-r last:border-r-0 border-[var(--be-border)] transition-colors ${
+                    isSelected
+                      ? 'bg-[var(--be-copper)] text-[var(--be-copper-ink)] font-semibold'
+                      : 'bg-[var(--be-surface)] text-[var(--be-text-primary)] hover:bg-[var(--be-surface-muted)]'
+                  }`}
+                >
+                  <span>{discount.label}</span>
+                  {discount.discountPercent > 0 && (
+                    <span className="ml-1.5 be-font-mono text-[10px] opacity-90">
+                      (-{discount.discountPercent}%)
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
         </div>
 
-        {/* Pricing Cards Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-8 items-stretch">
+        {/* Sculptural Ruled 3-Column Tariff Sheet (zero glowing SaaS card templates) */}
+        <div className="border-y border-[var(--be-border-strong)] bg-[var(--be-surface)] grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-[var(--be-border)]">
           {displayPlans.map((plan) => (
             <div
               key={plan.id}
-              className={`relative flex flex-col justify-between rounded-2xl p-6 sm:p-8 transition-all duration-200 ${
+              className={`p-6 sm:p-8 flex flex-col justify-between ${
                 plan.popular
-                  ? 'bg-slate-900 border-2 border-blue-500 shadow-xl shadow-blue-500/10'
-                  : 'bg-slate-900 border border-slate-800 hover:border-slate-700 shadow-sm'
+                  ? 'border-t-[3px] border-t-[var(--be-copper)] bg-[var(--be-surface-muted)]/55'
+                  : ''
               }`}
             >
-              {/* Popular Badge */}
-              {plan.popular && (
-                <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-blue-600 text-[11px] font-bold tracking-wide uppercase text-white shadow-md">
-                  Most Popular for Wholesalers
-                </div>
-              )}
-
               <div>
-                {/* Plan Header */}
-                <div className="mb-6">
-                  <h3 className="text-xl font-bold text-slate-100 tracking-tight">{plan.name}</h3>
-                  <p className="text-xs text-slate-400 mt-1.5 min-h-[32px] leading-relaxed">
-                    {plan.description}
-                  </p>
+                <div className="flex items-baseline justify-between gap-2 pb-4 border-b border-[var(--be-border)]">
+                  <h3 className="be-font-display text-2xl font-bold text-[var(--be-text-primary)]">
+                    {plan.name}
+                  </h3>
+                  {plan.popular && (
+                    <span className="be-font-mono text-[10px] uppercase tracking-wider font-semibold text-[var(--be-copper)]">
+                      Most Popular
+                    </span>
+                  )}
                 </div>
 
-                {/* Price Display */}
-                <div className="pb-6 border-b border-slate-800">
-                  <div className="flex items-baseline space-x-1">
-                    <span className="text-sm font-semibold text-slate-400">₹</span>
-                    <span className="text-4xl font-extrabold text-slate-50 font-mono tracking-tight">
-                      {plan.effectiveMonthly.toLocaleString('en-IN')}
-                    </span>
-                    <span className="text-xs text-slate-400 font-medium">/ month</span>
-                  </div>
+                <p className="text-xs sm:text-sm text-[var(--be-text-secondary)] mt-3 min-h-[40px] leading-relaxed">
+                  {plan.description}
+                </p>
 
+                <div className="py-5 my-4 border-y border-[var(--be-border)]">
+                  <div className="flex items-baseline gap-1.5">
+                    <span className="be-font-mono text-3xl sm:text-4xl font-bold text-[var(--be-text-primary)]">
+                      ₹{plan.effectiveMonthly.toLocaleString('en-IN')}
+                    </span>
+                    <span className="text-xs text-[var(--be-text-secondary)]">/ month</span>
+                  </div>
                   {selectedDuration > 1 && (
-                    <p className="text-xs text-slate-400 mt-2 font-mono">
-                      Billed as ₹{plan.totalPrice.toLocaleString('en-IN')} for {selectedDuration} months
+                    <p className="be-font-mono text-[11px] text-[var(--be-steel)] mt-1.5">
+                      Billed ₹{plan.totalPrice.toLocaleString('en-IN')} per {selectedDuration} months
                     </p>
                   )}
                 </div>
 
-                {/* Feature List */}
-                <div className="py-6 space-y-3">
-                  <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                    What's Included:
-                  </span>
-                  <ul className="space-y-2.5">
-                    {plan.features.map((feature, fIdx) => (
-                      <li key={fIdx} className="flex items-start space-x-3 text-xs sm:text-sm text-slate-300">
-                        <Check className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                        <span>{feature}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
+                <ul className="space-y-2.5 text-xs sm:text-sm text-[var(--be-text-primary)]">
+                  {plan.features.map((feature, fIdx) => (
+                    <li key={fIdx} className="flex items-start gap-2.5">
+                      <Check className="w-4 h-4 text-[var(--be-copper)] shrink-0 mt-0.5" aria-hidden="true" />
+                      <span>{feature}</span>
+                    </li>
+                  ))}
+                </ul>
               </div>
 
-              {/* Plan Action CTA */}
-              <div className="pt-6 border-t border-slate-800">
+              <div className="pt-7 mt-7 border-t border-[var(--be-border)]">
                 <Link
                   to={`/register?plan=${plan.code?.toLowerCase() || plan.id}`}
-                  className={`w-full flex items-center justify-center space-x-2 py-3 px-4 rounded-xl text-sm font-semibold transition-all ${
-                    plan.popular
-                      ? 'bg-blue-600 hover:bg-blue-500 text-white shadow-lg shadow-blue-600/30'
-                      : 'bg-slate-850 hover:bg-slate-800 text-slate-200 hover:text-slate-50 border border-slate-800'
+                  className={`be-focus-ring w-full min-h-[44px] flex items-center justify-center px-4 py-2.5 rounded-sm text-sm font-semibold ${
+                    plan.popular ? 'be-btn-copper' : 'be-btn-paper'
                   }`}
                 >
-                  <span>{plan.ctaText}</span>
-                  <ArrowRight className="w-4 h-4" />
+                  {plan.ctaText}
                 </Link>
-                <p className="text-center text-[11px] text-slate-400 mt-2">
-                  {!isError && trialDays ? `Includes ${trialDays}-day initial trial access` : 'Full access trial included'}
+                <p className="text-center be-font-mono text-[11px] text-[var(--be-text-secondary)] mt-2.5">
+                  {!isError && trialDays ? `Includes ${trialDays}-day trial` : 'Initial trial included'}
                 </p>
               </div>
             </div>

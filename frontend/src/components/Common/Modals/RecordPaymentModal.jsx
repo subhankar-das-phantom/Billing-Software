@@ -17,12 +17,12 @@ import {
   MapPin
 } from 'lucide-react';
 import { createPortal } from 'react-dom';
-import { recordPayment, PAYMENT_METHODS } from '../../../services/credits/creditService';
+import { recordPayment, recordFifoPayment, PAYMENT_METHODS } from '../../../services/credits/creditService';
 import { invoiceService } from '../../../services/invoices/invoiceService';
 import { manualEntryService } from '../../../services/entries/manualEntryService';
 import { customerService } from '../../../services/customers/customerService';
 import { creditNoteService } from '../../../services/credits/creditNoteService';
-import { formatCurrency, formatDate } from '../../../utils/formatters';
+import { formatCurrency, formatDate, formatDateForInput } from '../../../utils/formatters';
 import { invalidateCachePattern } from '../../../hooks';
 import CustomDropdown from '../Dropdowns/CustomDropdown';
 
@@ -97,7 +97,7 @@ export default function RecordPaymentModal({
     selectionId: targetInvoiceId || '', // Can be invoiceId or entryId
     selectionType: 'invoice', // 'invoice' or 'entry'
     amount: '',
-    paymentDate: new Date().toISOString().split('T')[0],
+    paymentDate: formatDateForInput(new Date()),
     paymentMethod: 'Cash',
     referenceNumber: '',
     notes: ''
@@ -119,6 +119,7 @@ export default function RecordPaymentModal({
   // Can the modal be closed right now?
   const isProcessing = loading && fifoProgress !== null;
   const autoCloseTimerRef = useRef(null);
+  const submitLockRef = useRef(false);
 
   const handleModalClose = useCallback(() => {
     if (isProcessing) return; // Prevent close during FIFO processing
@@ -175,9 +176,9 @@ export default function RecordPaymentModal({
   }
 
 
-  // Filter manual entries to only show unpaid opening balances
-  const unpaidEntries = manualEntries.filter(entry => 
-    entry.entryType === 'opening_balance' && 
+  // Filter manual entries to show unpaid opening balances and credit manual bills
+  const unpaidEntries = manualEntries.filter(entry =>
+    ['opening_balance', 'manual_bill'].includes(entry.entryType) &&
     entry.paymentType === 'Credit' &&
     roundCurrency(entry.amount - (entry.paidAmount || 0)) > 0
   );
@@ -225,14 +226,14 @@ export default function RecordPaymentModal({
   const fifoQueue = useMemo(() => {
     const queue = [];
 
-    // Add opening balance entries
+    // Add opening balance & credit manual bill entries
     unpaidEntries.forEach(entry => {
       const due = roundCurrency(entry.amount - (entry.paidAmount || 0));
       if (due > 0) {
         queue.push({
           type: 'entry',
           id: entry._id,
-          label: 'Opening Balance',
+          label: entry.entryType === 'manual_bill' ? 'Manual Bill' : 'Opening Balance',
           effectiveDate: new Date(entry.entryDate),
           due
         });
@@ -305,11 +306,12 @@ export default function RecordPaymentModal({
 
     const entryOptions = unpaidEntries.map(entry => {
       const remaining = roundCurrency(entry.amount - (entry.paidAmount || 0));
+      const entryLabel = entry.entryType === 'manual_bill' ? 'Manual Bill' : 'Opening Balance';
 
       return {
         value: `entry_${entry._id}`,
-        label: `Opening Balance - ${formatDate(entry.entryDate)} - Due: ${formatCurrency(remaining)}`,
-        invoiceNumber: 'Opening Balance',
+        label: `${entryLabel} - ${formatDate(entry.entryDate)} - Due: ${formatCurrency(remaining)}`,
+        invoiceNumber: entryLabel,
         date: formatDate(entry.entryDate),
         due: remaining,
         type: 'entry'
@@ -490,10 +492,11 @@ export default function RecordPaymentModal({
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submitLockRef.current) return;
     setError('');
 
     if (fifoMode) {
-      // ──── FIFO SUBMISSION ────
+      // ──── ATOMIC PARALLEL FIFO SUBMISSION (creates distinct per-target records) ────
       const amount = parseFloat(formData.amount);
       if (!amount || roundCurrency(amount) <= 0) {
         setError('Please enter a valid payment amount');
@@ -514,62 +517,37 @@ export default function RecordPaymentModal({
         return;
       }
 
+      submitLockRef.current = true;
       setLoading(true);
       setFifoConfirm(false);
-      let successCount = 0;
+      setFifoProgress({
+        current: fifoAllocations.length,
+        total: fifoAllocations.length,
+        label: `${fifoAllocations.length} ${fifoAllocations.length === 1 ? 'record' : 'records'}`
+      });
 
       try {
-        for (let i = 0; i < fifoAllocations.length; i++) {
-          const allocation = fifoAllocations[i];
-          setFifoProgress({
-            current: i + 1,
-            total: fifoAllocations.length,
-            label: allocation.label
-          });
+        const res = await recordFifoPayment({
+          customerId: activeCustomer._id,
+          allocations: fifoAllocations.map((allocation) => ({
+            type: allocation.type,
+            id: allocation.id,
+            amount: roundCurrency(allocation.allocated)
+          })),
+          paymentDate: formData.paymentDate,
+          paymentMethod: formData.paymentMethod,
+          referenceNumber: formData.referenceNumber,
+          notes: formData.notes
+        });
 
-          try {
-            if (allocation.type === 'entry') {
-              await manualEntryService.recordPaymentAgainstEntry(allocation.id, {
-                amount: roundCurrency(allocation.allocated),
-                paymentDate: formData.paymentDate,
-                paymentMethod: formData.paymentMethod,
-                referenceNumber: formData.referenceNumber,
-                notes: formData.notes
-              });
-            } else {
-              await recordPayment({
-                invoiceId: allocation.id,
-                amount: roundCurrency(allocation.allocated),
-                paymentDate: formData.paymentDate,
-                paymentMethod: formData.paymentMethod,
-                referenceNumber: formData.referenceNumber,
-                notes: formData.notes
-              });
-            }
-            successCount++;
-          } catch (err) {
-            // Stop on first failure — do not continue
-            setFifoResult({
-              successCount,
-              totalCount: fifoAllocations.length,
-              failedLabel: allocation.label,
-              failedError: err.message || err.message || 'Payment failed',
-              totalAmount: roundCurrency(amount)
-            });
-            setFifoProgress(null);
-            setLoading(false);
-            return;
-          }
-        }
-
-        // All succeeded
+        // All succeeded atomically as distinct records
         setFifoProgress(null);
         setFifoResult({
-          successCount,
+          successCount: res?.count ?? fifoAllocations.length,
           totalCount: fifoAllocations.length,
           failedLabel: null,
           failedError: null,
-          totalAmount: roundCurrency(amount)
+          totalAmount: roundCurrency(res?.totalAllocated ?? amount)
         });
         setSuccess(true);
 
@@ -579,14 +557,21 @@ export default function RecordPaymentModal({
         invalidateCachePattern('invoices');
         invalidateCachePattern('customer');
         invalidateCachePattern('credit');
+        invalidateCachePattern('manual-entries');
 
-        setTimeout(() => {
+        if (autoCloseTimerRef.current) clearTimeout(autoCloseTimerRef.current);
+        autoCloseTimerRef.current = setTimeout(() => {
           onClose();
           if (onSuccess) onSuccess();
         }, 1500);
       } catch (err) {
-        setError(err.message || 'FIFO allocation failed');
+        setFifoProgress(null);
+        setError(err.message || 'FIFO allocation failed. No payments were recorded.');
+        if (onSuccess) {
+          Promise.resolve(onSuccess()).catch(() => {});
+        }
       } finally {
+        submitLockRef.current = false;
         setLoading(false);
       }
     } else {
@@ -610,6 +595,7 @@ export default function RecordPaymentModal({
         return;
       }
 
+      submitLockRef.current = true;
       setLoading(true);
 
       try {
@@ -688,6 +674,7 @@ export default function RecordPaymentModal({
       } catch (err) {
         setError(err.message || 'Failed to record payment');
       } finally {
+        submitLockRef.current = false;
         setLoading(false);
       }
     }
@@ -824,22 +811,19 @@ export default function RecordPaymentModal({
                   <h3 className="text-lg font-semibold text-slate-100 mb-3">Processing FIFO Allocation...</h3>
                   
                   {/* Progress bar */}
-                  <div className="w-full bg-slate-700 rounded-full h-2.5 mb-3">
+                  <div className="w-full bg-slate-700 rounded-full h-2.5 mb-3 overflow-hidden">
                     <motion.div
                       className="bg-gradient-to-r from-blue-500 to-emerald-500 h-2.5 rounded-full"
-                      initial={{ width: 0 }}
-                      animate={{ width: `${(fifoProgress.current / fifoProgress.total) * 100}%` }}
-                      transition={{ duration: 0.3 }}
+                      initial={{ width: '15%' }}
+                      animate={{ width: '92%' }}
+                      transition={{ duration: 0.9, ease: 'easeOut' }}
                     />
                   </div>
                   
-                  <p className="text-sm text-slate-400 mb-1">
-                    Payment {fifoProgress.current} of {fifoProgress.total}
-                  </p>
                   <p className="text-sm text-slate-300 font-medium">
-                    Currently Applying: <span className="text-blue-400">{fifoProgress.label}</span>
+                    Recording {fifoProgress.total} separate {fifoProgress.total === 1 ? 'payment' : 'payments'} atomically...
                   </p>
-                  <p className="text-xs text-slate-500 mt-4">
+                  <p className="text-xs text-slate-500 mt-3">
                     Do not close this window
                   </p>
                 </motion.div>

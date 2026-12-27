@@ -106,7 +106,7 @@ const generateInvoiceExcel = async (invoices, options = {}) => {
       gstin: invoice.customer?.gstin || '',
       itemCount: invoice.items?.length || 0,
       subtotal: invoice.totals?.totalTaxable || 0,
-      gst: (invoice.totals?.totalCGST || 0) + (invoice.totals?.totalSGST || 0),
+      gst: (invoice.totals?.totalCGST || 0) + (invoice.totals?.totalSGST || 0) + (invoice.totals?.totalIGST || 0),
       discount: invoice.totals?.totalDiscount || 0,
       netTotal: invoice.totals?.netTotal || 0,
       paymentType: invoice.paymentType || 'Credit',
@@ -192,7 +192,7 @@ const generateInvoiceExcel = async (invoices, options = {}) => {
   const totalCash = activeInvoices.filter(inv => inv.paymentType === 'Cash').length;
   const totalCredit = activeInvoices.filter(inv => inv.paymentType === 'Credit').length;
   const totalGST = activeInvoices.reduce((sum, inv) => 
-    sum + (inv.totals?.totalCGST || 0) + (inv.totals?.totalSGST || 0), 0
+    sum + (inv.totals?.totalCGST || 0) + (inv.totals?.totalSGST || 0) + (inv.totals?.totalIGST || 0), 0
   );
 
   // Add summary title
@@ -261,6 +261,31 @@ const generateInvoiceExcel = async (invoices, options = {}) => {
  * @param {Array} invoices - Array of invoice objects
  * @returns {String} CSV string
  */
+const FORMULA_TRIGGER_RE = /^[=+\-@\t\r]/;
+
+const formatISTDateTime = (dateValue) => {
+  const date = new Date(dateValue);
+  if (Number.isNaN(date.getTime())) return '';
+
+  return new Intl.DateTimeFormat('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit'
+  }).format(date);
+};
+
+const escapeCSVCell = (cell, isNumeric = false) => {
+  if (cell === null || cell === undefined) return '""';
+  let str = String(cell);
+  if (!isNumeric && FORMULA_TRIGGER_RE.test(str)) {
+    str = `'${str}`;
+  }
+  return `"${str.replace(/"/g, '""')}"`;
+};
+
 const generateInvoiceCSV = (invoices) => {
   const headers = [
     'Invoice Number',
@@ -277,27 +302,29 @@ const generateInvoiceCSV = (invoices) => {
     'Status'
   ];
 
+  const NUMERIC_COL_INDEXES = new Set([5, 6, 7, 8, 9]);
+
   const rows = invoices.map(inv => [
-    inv.invoiceNumber,
+    inv.invoiceNumber || '',
     formatISTDate(inv.invoiceDate),
     inv.customer?.customerName || 'N/A',
     inv.customer?.phone || '',
     inv.customer?.gstin || '',
-    inv.items?.length || 0,
-    inv.totals?.totalTaxable || 0,
-    (inv.totals?.totalCGST || 0) + (inv.totals?.totalSGST || 0),
-    inv.totals?.totalDiscount || 0,
-    inv.totals?.netTotal || 0,
+    Number(inv.items?.length) || 0,
+    Number(inv.totals?.totalTaxable) || 0,
+    (Number(inv.totals?.totalCGST) || 0) + (Number(inv.totals?.totalSGST) || 0) + (Number(inv.totals?.totalIGST) || 0),
+    Number(inv.totals?.totalDiscount) || 0,
+    Number(inv.totals?.netTotal) || 0,
     inv.paymentType || 'Credit',
     inv.status || 'Created'
   ]);
 
   const csvContent = [
-    headers.join(','),
-    ...rows.map(row => row.map(cell => `"${cell}"`).join(','))
-  ].join('\n');
+    headers.map(h => escapeCSVCell(h, false)).join(','),
+    ...rows.map(row => row.map((cell, idx) => escapeCSVCell(cell, NUMERIC_COL_INDEXES.has(idx))).join(','))
+  ].join('\r\n');
 
-  return csvContent;
+  return `\uFEFF${csvContent}`;
 };
 
 module.exports = {

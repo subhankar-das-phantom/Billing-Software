@@ -67,6 +67,11 @@ const paymentSchema = new mongoose.Schema({
     default: null,
     index: true
   },
+  // Auto-generated settlement payment for a Cash invoice
+  isCashBillPayment: {
+    type: Boolean,
+    default: false
+  },
   // Invoice snapshot at time of payment (for reference)
   invoiceSnapshot: {
     invoiceNumber: String,

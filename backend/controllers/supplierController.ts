@@ -67,8 +67,25 @@ export const getSuppliers = async (req: Request, res: Response, next: NextFuncti
   }
 };
 
+const parseISTDateBoundary = (dateInput: string, endOfDay = false): Date | null => {
+  const raw = String(dateInput || '').trim();
+  if (!raw) return null;
+  const ymdMatch = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (ymdMatch) {
+    const [, year, month, day] = ymdMatch;
+    const timePart = endOfDay ? '23:59:59.999' : '00:00:00.000';
+    const parsed = new Date(`${year}-${month}-${day}T${timePart}+05:30`);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  }
+  const parsed = new Date(raw);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+};
+
 export const getSupplier = async (req: Request, res: Response, next: NextFunction) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(String(req.params.id))) {
+      return res.status(400).json({ success: false, message: 'Invalid supplier ID' });
+    }
     const tenantId = getTenantId(req);
     const supplier = await Supplier.findOne({ _id: req.params.id, tenantId });
 
@@ -77,9 +94,9 @@ export const getSupplier = async (req: Request, res: Response, next: NextFunctio
     }
 
     const [purchaseCount, spendResult] = await Promise.all([
-      Purchase.countDocuments({ tenantId, supplierId: supplier._id }),
+      Purchase.countDocuments({ tenantId, supplierId: supplier._id, status: 'COMPLETED' }),
       Purchase.aggregate([
-        { $match: { tenantId: new mongoose.Types.ObjectId(tenantId.toString()), supplierId: supplier._id, status: { $ne: 'CANCELLED' } } },
+        { $match: { tenantId: new mongoose.Types.ObjectId(tenantId.toString()), supplierId: supplier._id, status: 'COMPLETED' } },
         { $group: { _id: null, totalSpend: { $sum: '$totals.grandTotal' } } }
       ])
     ]);
@@ -105,6 +122,9 @@ export const getSupplier = async (req: Request, res: Response, next: NextFunctio
 
 export const updateSupplier = async (req: Request, res: Response, next: NextFunction) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(String(req.params.id))) {
+      return res.status(400).json({ success: false, message: 'Invalid supplier ID' });
+    }
     const tenantId = getTenantId(req);
     let supplier = await Supplier.findOne({ _id: req.params.id, tenantId });
 
@@ -126,6 +146,9 @@ export const updateSupplier = async (req: Request, res: Response, next: NextFunc
 
 export const deleteSupplier = async (req: Request, res: Response, next: NextFunction) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(String(req.params.id))) {
+      return res.status(400).json({ success: false, message: 'Invalid supplier ID' });
+    }
     const tenantId = getTenantId(req);
     const supplier = await Supplier.findOne({ _id: req.params.id, tenantId });
 
@@ -147,7 +170,12 @@ export const getSupplierLedger = async (req: Request, res: Response, next: NextF
   try {
     const tenantId = getTenantId(req);
     const supplierId = String(req.params.id);
+    if (!mongoose.Types.ObjectId.isValid(supplierId)) {
+      return res.status(400).json({ success: false, message: 'Invalid supplier ID' });
+    }
     const { startDate, endDate, sortOrder = 'asc' } = req.query;
+    const limitParam = req.query.limit ? Math.min(500, Math.max(1, parseInt(String(req.query.limit), 10) || 500)) : 500;
+    const offsetParam = Math.max(0, parseInt(String(req.query.offset || '0'), 10) || 0);
 
     const supplierObjectId = new mongoose.Types.ObjectId(supplierId);
     const tenantObjectId = new mongoose.Types.ObjectId(String(tenantId));
@@ -157,13 +185,10 @@ export const getSupplierLedger = async (req: Request, res: Response, next: NextF
       return res.status(404).json({ success: false, message: 'Supplier not found' });
     }
 
-    const start = startDate ? new Date(startDate as string) : null;
-    const end = endDate ? new Date(endDate as string) : new Date();
-    if (endDate) {
-      end.setHours(23, 59, 59, 999);
-    }
+    const start = startDate ? parseISTDateBoundary(String(startDate), false) : null;
+    const end = endDate ? (parseISTDateBoundary(String(endDate), true) || new Date()) : new Date();
 
-    // 1. Calculate opening balance: supplier.openingBalance + all completed purchases before start date
+    // 1. Calculate opening balance: supplier.openingBalance + all COMPLETED purchases before start date
     let openingBalance = supplier.openingBalance || 0;
     if (start) {
       const priorPurchases = await Purchase.aggregate([
@@ -172,7 +197,7 @@ export const getSupplierLedger = async (req: Request, res: Response, next: NextF
             tenantId: tenantObjectId,
             supplierId: supplierObjectId,
             purchaseDate: { $lt: start },
-            status: { $ne: 'CANCELLED' }
+            status: 'COMPLETED'
           }
         },
         {
@@ -186,7 +211,7 @@ export const getSupplierLedger = async (req: Request, res: Response, next: NextF
       openingBalance += priorPurchasesTotal;
     }
 
-    // 2. Fetch purchases in range
+    // 2. Fetch COMPLETED purchases in range (bounded to avoid unbounded memory loads)
     const dateMatch: any = {};
     if (start) {
       dateMatch.$gte = start;
@@ -196,11 +221,11 @@ export const getSupplierLedger = async (req: Request, res: Response, next: NextF
     const purchases = await Purchase.find({
       tenantId: tenantObjectId,
       supplierId: supplierObjectId,
-      status: { $ne: 'CANCELLED' },
+      status: 'COMPLETED',
       purchaseDate: dateMatch
     })
-      .populate('items.productId', 'name productCode')
-      .sort({ purchaseDate: 1, createdAt: 1 })
+      .populate('items.productId', 'productName hsnCode')
+      .sort({ purchaseDate: 1, createdAt: 1, _id: 1 })
       .lean();
 
     // 3. Build chronological ledger entries
@@ -213,7 +238,7 @@ export const getSupplierLedger = async (req: Request, res: Response, next: NextF
       
       const itemNames = (p.items || [])
         .map((it: any) => {
-          const name = it.productId?.name || 'Item';
+          const name = it.productId?.productName || it.productName || 'Item';
           return `${name} (x${it.quantity})`;
         })
         .slice(0, 3)
@@ -243,6 +268,7 @@ export const getSupplierLedger = async (req: Request, res: Response, next: NextF
     if (sortOrder === 'desc') {
       finalLedger = [...ledgerEntries].reverse();
     }
+    const paginatedLedger = finalLedger.slice(offsetParam, offsetParam + limitParam);
 
     const totalDebit = 0;
     const totalCredit = purchases.reduce((sum, p) => sum + (p.totals?.grandTotal || 0), 0);
@@ -251,7 +277,7 @@ export const getSupplierLedger = async (req: Request, res: Response, next: NextF
     res.status(200).json({
       success: true,
       supplier,
-      ledger: finalLedger,
+      ledger: paginatedLedger,
       summary: {
         openingBalance,
         totalDebit,

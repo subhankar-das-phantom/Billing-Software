@@ -23,9 +23,10 @@ const formatDate = (dateString) => {
   });
 };
 
-const formatTime = (dateString) => {
+const formatPaymentTime = (dateString) => {
   if (!dateString) return '';
   const d = new Date(dateString);
+  if (Number.isNaN(d.getTime())) return '';
   return d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
 };
 
@@ -33,6 +34,7 @@ const formatTime = (dateString) => {
  * Standard Sheet Receipt Voucher (A4 / A5)
  */
 function SheetReceipt({ payment, format = PRINT_FORMATS.A4, admin = null, amountInWords = '' }) {
+  const isA5 = format === PRINT_FORMATS.A5;
   const firm = {
     firmName: admin?.firmName || 'BHARAT ENTERPRISE',
     firmAddress: admin?.firmAddress || '',
@@ -40,8 +42,9 @@ function SheetReceipt({ payment, format = PRINT_FORMATS.A4, admin = null, amount
     firmGSTIN: admin?.firmGSTIN || ''
   };
 
-  const displayId = payment.id
-    ? (payment.id.startsWith('#') ? payment.id : `#PMT-${payment.id.slice(-8).toUpperCase()}`)
+  const rawId = String(payment?.id ?? payment?._id ?? '');
+  const displayId = rawId
+    ? (rawId.startsWith('#') ? rawId : `#PMT-${rawId.slice(-8).toUpperCase()}`)
     : '#PMT-RECEIPT';
 
   return (
@@ -60,7 +63,7 @@ function SheetReceipt({ payment, format = PRINT_FORMATS.A4, admin = null, amount
       <div className="grid grid-cols-2 gap-4 py-2 border-b border-black text-[10px]">
         <div className="space-y-1">
           <p><strong>Receipt ID:</strong> {displayId}</p>
-          <p><strong>Date &amp; Time:</strong> {formatDate(payment.paymentDate)} at {formatTime(payment.paymentDate)}</p>
+          <p><strong>Date &amp; Time:</strong> {formatDate(payment.paymentDate)}{formatPaymentTime(payment.paymentDate) ? ` at ${formatPaymentTime(payment.paymentDate)}` : ''}</p>
           <p><strong>Payment Mode:</strong> {payment.paymentMethod || 'Cash'}</p>
           {payment.referenceNumber && <p><strong>UTR / Cheque Ref:</strong> {payment.referenceNumber}</p>}
         </div>
@@ -103,8 +106,9 @@ function ThermalReceipt({ payment, format = PRINT_FORMATS.THERMAL_80, admin = nu
     firmGSTIN: admin?.firmGSTIN || ''
   };
 
-  const displayId = payment.id
-    ? (payment.id.startsWith('#') ? payment.id : `#PMT-${payment.id.slice(-8).toUpperCase()}`)
+  const rawId = String(payment?.id ?? payment?._id ?? '');
+  const displayId = rawId
+    ? (rawId.startsWith('#') ? rawId : `#PMT-${rawId.slice(-8).toUpperCase()}`)
     : '#PMT-RECEIPT';
 
   return (

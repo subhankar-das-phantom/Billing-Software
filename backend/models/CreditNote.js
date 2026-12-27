@@ -49,6 +49,10 @@ const creditNoteItemSchema = new mongoose.Schema({
     type: Number,
     required: true
   },
+  igstAmount: {
+    type: Number,
+    default: 0
+  },
   totalAmount: {
     type: Number,
     required: true
@@ -91,6 +95,10 @@ const creditNoteSchema = new mongoose.Schema({
     firmDL: String
   },
   items: [creditNoteItemSchema],
+  isIGST: {
+    type: Boolean,
+    default: false
+  },
   // Credit note totals
   totals: {
     totalTaxable: {
@@ -108,6 +116,17 @@ const creditNoteSchema = new mongoose.Schema({
     totalSGST: {
       type: Number,
       required: true
+    },
+    totalIGST: {
+      type: Number,
+      default: 0
+    },
+    rawNetTotal: {
+      type: Number
+    },
+    roundOff: {
+      type: Number,
+      default: 0
     },
     netTotal: {
       type: Number,

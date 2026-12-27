@@ -238,6 +238,124 @@ For full release notes with implementation details, see [GitHub Releases](https:
 | `frontend/src/pages/Subscription/TenantInvoiceModal.jsx` | Added | Self-service Rule 46 compliant tax invoice viewer with printable PDF export. |
 | `admin/frontend/src/*` | Added | Standalone React 19 + TypeScript + Vite + Tailwind CSS v4 Super Admin Console. |
 
+---
+
+## [v2.14.0](https://github.com/subhankar-das-phantom/Billing-Software/releases/tag/v2.14.0) — 2026-12-27 — Financial Precision, Auto-Settled Cash Bills, Atomic Parallel FIFO & PWA
+
+### Financial & Accounting Correctness (M0–M1)
+- **Canonical Integer Rupee Rounding (`backend/utils/invoiceCalculator.js`, `backend/models/Invoice.js`, `backend/models/CreditNote.js`, `frontend/src/utils/calculations.js`)**:
+  - Switched rounding to sign-safe decimal rounding and residual CGST/SGST splitting (`sgst = round(gst - cgst)`) to eliminate odd-paisa drift.
+  - Persisted `totals.rawNetTotal`, `totals.roundOff`, and canonical rounded integer `totals.netTotal` (used across customer balances, payments, ledgers, reports, print views, PDFs, and public sharing).
+  - Hardened `backend/utils/numberToWords.js` against `NaN`/`undefined`/`Infinity`, negatives, sub-paise values, and overflow.
+- **Auto-Settled Cash Invoices (`backend/controllers/invoice/invoiceController.js`, `backend/models/Payment.js`, `backend/controllers/paymentController.js`)**:
+  - Automatically generates a full `Payment` record (`isCashBillPayment: true`) when creating a `'Cash'` invoice so Cash bills appear settled in the Payments tab and keep balances accurate.
+  - Synchronizes Cash↔Credit edits and total deltas, removes auto-cash payments on cancellation, and aligns `createPayment`/`updatePayment`/`deletePayment` customer `outstandingBalance` adjustments symmetrically for non-cancelled invoices.
+- **Credit Note Rounding & Visibility (`backend/controllers/creditNoteController.js`, `frontend/src/pages/CreditNotes/CreditNoteCreatePage.jsx`, `CreditNoteViewPage.jsx`, `CreditNoteDocument.jsx`)**:
+  - Applied integer rupee rounding (`rawNetTotal`, `roundOff`, `netTotal`), `schemeDiscount`, duplicate-line return guards, LIFO batch restoration capped per allocation, and transactional `session.withTransaction` execution.
+  - Displayed `Round Off` visibly across Credit Note and Invoice create, view, and print views (including thermal layouts).
+- **Manual Entries, Payments & Customer Balance Parity (`backend/controllers/manualEntryController.js`, `backend/models/ManualEntry.js`, `backend/controllers/customerController.js`, `backend/utils/serializers/publicInvoiceSerializer.ts`, `backend/services/shareService.ts`)**:
+  - Wrapped manual entry mutations in `session.withTransaction` with atomic conditional `$inc` guards and included `'manual_bill'` across unpaid balance virtuals, `RecordPaymentModal.jsx`, and dynamic `liveDue`.
+  - Replaced unbounded `getCollections` RAM loading with `$unionWith` + `$facet` DB aggregation and strict numeric search parsing; prevented `shareService` access-count increments on missing tokens and subtracted Credit Notes from public due balances.
+- **Offline Regression Suite (`backend/scripts/testFinancialRegression.ts`)**: Added zero-DB regression suite covering invoice rounding, odd-paisa GST split, `numberToWords`, public serializer/PDF adapter parity, Credit Note rounding, payment status derivation, IST year boundaries, CSV formula escaping/BOM, and shared PDF pagination/WinAnsi currency.
+- **Customer Ledger Duplicate Declaration Fix (`backend/controllers/customerController.js`, `backend/package.json`)**: Removed duplicate `totalDebit`/`totalCredit` declarations in `getCustomerLedger` and added `check:js` (`node --check` across all non-`node_modules` `.js` files) to `typecheck` and `lint`.
+- **Atomic Parallel FIFO Payments (`POST /api/payments/fifo`, `backend/controllers/paymentController.js`, `backend/routes/payments.js`, `backend/middleware/validators.js`, `backend/utils/activityTracker.js`, `frontend/src/services/credits/creditService.js`, `frontend/src/components/Common/Modals/RecordPaymentModal.jsx`)**:
+  - Replaced sequential N-request FIFO loops in `RecordPaymentModal.jsx` with a single atomic transaction using batched `$in` reads and parallel `insertMany` / `bulkWrite` calls that create **separate individual `Payment` and `ManualEntry` records** for every invoice/entry and decrement `Customer.outstandingBalance` once (preventing `WriteConflict` storms and partial-failure corruption).
+  - Updated `activityTracker.js` to accept `{ amount, count }` for accurate employee payment metrics and labeled `'manual_bill'` entries accurately as `Manual Bill` in the payment modal.
+
+### Purchases, Inventory, Reports & Analytics Accuracy (M2)
+- **Purchase & Inventory Transactional Safety (`backend/controllers/purchase*Controller.ts`, `backend/services/purchase*Service.ts`, `backend/controllers/productController.js`, `backend/controllers/supplierController.ts`, `backend/middleware/validators.js`)**:
+  - Enforced `session.withTransaction` across purchase create/complete/cancel, server-side recomputed totals, `DRAFT`-only guards, atomic conditional batch/product `$inc`, allowlisted edit fields, `COMPLETED`-only supplier spend/ledger, `ObjectId` validation, and IST boundaries.
+  - Fixed `PurchaseCreatePage.jsx` `0%` exempt GST coercion (`0` → `12`), added immutable item updates, quantity validation, and `useRef` double-submit locks on create/details pages.
+  - Fixed `productController.js` partial update batch overwrites, wrapped `adjustStock` in a transaction, added purchase stock history types, and aligned GST slab validation (`[0, 5, 12, 18, 28]`).
+- **Reports, Dashboard & Analytics (`backend/controllers/reportsController.js`, `gstReportController.js`, `dashboardController.js`, `employeeAnalyticsController.js`, `backend/services/employeeActivityService.ts`, `inventoryAnalyticsService.ts`, `backend/src/modules/salesAnalytics/*`)**:
+  - Fixed `getOutstandingReport` / `getCreditStats` to include unpaid Credit `opening_balance`/`manual_bill`, cap Credit Notes **per customer**, and cap `overdueAmount <= totalOutstanding`.
+  - Bounded GST report cache to 500 entries with array-param guard and 365-day span cap; stopped dashboard `createdAt` filter from skewing today/yesterday/month sales; fixed IST date boundaries and `lastMonth` March overflow in Sales Analytics.
+  - Eliminated `3N` N+1 loops in `employeeAnalyticsController.js` and excluded `'Cancelled'` invoices from employee sales totals.
+  - Fixed `inventoryAnalyticsService.ts` `'Cancelled'` casing, `$totals.*` fields, effective batch stock aggregation, and deterministic tie-breakers.
+
+### Frontend Reliability, Mobile Buffering & PWA Installability (M3)
+- **Runtime Crashes & Data-Loss Fixes (`ReceiptDocument.jsx`, `SupplierDetailsPage.jsx`, `EditPaymentModal.jsx`, `ReferralPage.jsx`, `ManualEntryModal.jsx`, `ErrorBoundary.jsx`, `main.jsx`)**:
+  - Fixed undefined `isA5` (`ReceiptDocument.jsx`) and undefined `user` (`SupplierDetailsPage.jsx`) `ReferenceError` crashes.
+  - Normalized all 6 mismatched payload fields in `EditPaymentModal.jsx`; fixed `/#/register?ref=` → `/register?ref=` with clipboard fallback in `ReferralPage.jsx`; fixed `ManualEntryModal.jsx` reopen reset and added `useRef` submit locks.
+  - Added global `ErrorBoundary.jsx` and one-shot `vite:preloadError` reload recovery.
+- **Mobile Infinite Buffering & Multi-Tenant Cache Isolation (`useSWR.js`, `AuthContext.jsx`, `SubscriptionContext.jsx`, `App.jsx`, `api.js`, `authService.js`, `demoState.js`, `DashboardPage.jsx`)**:
+  - Prevented retrying `ECONNABORTED` timeouts (`timeout: 20000`, `retries: 2`), replaced `{ ...error }` spreading with `Object.assign`, scoped `cachedRequest` by active `userId`, and cleared all client caches (`useSWR`, `api.js`, React Query) on logout/login/401.
+  - Fixed `App.jsx` truthy `localStorage.getItem('isDemoMode')` check and infinite `<AppShellSkeleton />` trap when `!user && !loading`; added 6s safety fallback on `SubscriptionContext`; cleared corrupted JSON profiles in `AuthContext`; unblocked `DashboardPage` from `lowStockLoading` with retry UI on error.
+- **PWA Manifest, Brand Icons & Safe Service Worker (`frontend/public/manifest.webmanifest`, `sw.js`, `favicon.svg`, `icons/*.png`, `frontend/index.html`, `frontend/vercel.json`)**:
+  - Added web app manifest, authentic engraved **`BharatBrandMark` statutory seal** favicon & 4× supersampled PNG icons (`192`, `512`, `512-maskable`, `apple-touch-icon` matching the Intaglio Fiscal Folio Dark Graphite palette `#14171B`, copper spine, steel hairline, and ivory `B` register), mobile meta tags, minimal Network-First Service Worker (never intercepting `/api/`, SSE, cross-origin, or non-GET requests), and Vercel MIME/cache headers with rewrite exclusions.
+- **Print, KPI, Feature Map, Demo & Hook Parity (`PrintTransport.js`, `InvoiceDocument.jsx`, `invoiceColumns.jsx`, `invoiceService.js`, `PublicInvoicePage.jsx`, `KPICards.jsx`, `DashboardKPIGrid.jsx`, `CreditsPage.jsx`, `SubscriptionPage.jsx`, `features.js`, `demoAdapter.js`, `demoData.js`, `useStockSSE.js`, `ToastContext.jsx`, `useListFilterParams.js`, `useQueryAccumulatedList.js`, `scrollUtils.js`)**:
+  - Removed destructive 5s print cleanup timer, honored stored `roundOff`/`finalTotal` with thermal Round Off rows and `'en-IN'` formatting, enforced `decimals={2}` on currency KPIs, mapped `/invoices/:id/return` to `CREDIT_NOTES`, fixed demo entity-ID isolation and `DEMO_ADMIN.firm*` fields, replaced remaining UTC `toISOString().split('T')[0]` calls with IST `formatDateForInput`, and added `rel="noopener noreferrer"` on external target links.
+
+### Exports, Tooling, CI & Script Safety (M4)
+- **Export Engine Hardening (`backend/utils/export/*`, `backend/utils/excelExport.js`, `backend/controllers/*ExportController.ts`)**:
+  - Added UTF-8 BOM, CSV formula-injection neutralization (text cells only, leaving pure numeric cells unprefixed), and full quote escaping (`""`).
+  - Added WinAnsi-safe `Rs.` currency formatting for shared `buildPDF`, dynamic summary-box clearance, bottom-margin footer guard, and `doc.on('error')` forwarding.
+  - Enforced pre-fetch `countDocuments` ceilings, 365-day caps, IST date boundaries, sanitized quoted `Content-Disposition` filenames, `charset=utf-8` on CSV responses, `DRAFT` exclusion from purchase export spend, and strict numeric search parity on collection exports.
+- **Tooling, CI & Safety Guards (`backend/tsconfig.json`, `backend/package.json`, `.github/workflows/ci.yml`, `frontend/vite.config.js`, `frontend/scripts/prerender.mjs`, `frontend/eslint.config.js`, `backend/scripts/*`)**:
+  - Removed stray root `test.js`; expanded `backend/tsconfig.json` to cover `services/**/*.ts`, `models/**/*.ts`, and `routes/**/*.ts`; moved `tsx` to `dependencies`; added `typecheck` and `test:regression` scripts and made CI run them strictly on `dev` and `master`.
+  - Added path-traversal guard to `dynamicSeoPlugin` in `vite.config.js`, per-route `snapshots/` fallback hydration in `prerender.mjs`, and Node globals ESLint override for `vite.config.js` & `scripts/**/*.{js,mjs}`.
+  - Guarded destructive tracked scripts (`fixStock.js` + `remainingQty` fix, `resetCustomerBalances.js`, `seedAdmin.js`, `seedShowcase.ts`, `seedSaasPlans.ts`, `seedTestAccountsSubscriptions.ts`, `testActivityLogRegression.ts` + delete-order fix) with `--confirm-non-prod`, `--dry-run` defaults, and removed hardcoded fallback passwords.
+
+---
+
+## [v2.13.0](https://github.com/subhankar-das-phantom/Billing-Software/releases/tag/v2.13.0) — 2026-12-19 — Inter-State IGST Billing, Credit Note Inheritance & Exact GST Reporting
+
+### Inter-State Tax Regime (IGST) Support
+- **Schema & Financial Invariance (`backend/models/Invoice.js`, `backend/controllers/invoice/types.ts`, `backend/utils/invoiceCalculator.js`, `frontend/src/utils/calculations.js`)**:
+  - Added backward-compatible `isIGST` flag (`default: false`), item-level `igstAmount` (`default: 0`), and `totals.totalIGST` (`default: 0`) on `Invoice`.
+  - Updated `calculateItemAmounts` and `calculateInvoiceTotals` to route 100% of item GST to `igstAmount` (`cgstAmount = 0`, `sgstAmount = 0`) when `isIGST` is active while keeping `taxableAmount`, `gstAmount`, `netTotal`, customer balances, and stock invariant.
+- **Tax-Type Toggle Endpoint & Concurrency Protection (`backend/controllers/invoice/invoiceController.js`, `backend/middleware/validators.js`, `backend/routes/invoices.js`)**:
+  - Added `PUT /api/invoices/:id/tax-type` (`updateInvoiceTaxType`, gated by `invoices.edit` permission and strict boolean validation) with optimistic `updatedAt` concurrency guarding (`409` on concurrent modification), cancelled-invoice rejection (`400`), Credit Note lock check (`400` if a Credit Note exists), and GST report cache invalidation.
+  - Updated `createInvoice` and `updateInvoice` to persist and preserve `isIGST` during invoice creation and edits.
+- **Invoice View & Create/Edit Controls (`frontend/src/pages/Invoices/InvoiceViewPage.jsx`, `frontend/src/pages/Invoices/InvoiceCreatePage.jsx`, `frontend/src/services/invoices/invoiceService.js`)**:
+  - Added an interactive **"Out-of-State Bill (IGST)"** toggle in `InvoiceViewPage.jsx` with a `Tax Regime` header badge, `useRef` double-submit lock, print/download guard during save, and client cache purging (`clearCache()` + `invalidateCachePattern`).
+  - Added the **"Out-of-State Bill (IGST)"** checkbox inside `InvoiceCreatePage.jsx` for both Create and Edit modes with `sessionStorage` draft persistence, `isIGSTRef` async batch-preview race protection, and dynamic `IGST` summary display.
+
+### Print, PDF, Public Share & Export Parity
+- **Multi-Format Print Renderers (`frontend/src/features/documentPrinting/renderers/InvoiceDocument.jsx`)**: Updated `SheetInvoiceCopy` (A4/A5), `Thermal80Invoice`, and `Thermal58Invoice` to render `IGST` (and include `totalIGST` in 58mm `Taxes`) when `isIGST` is enabled.
+- **Single PDF & Excel/CSV Exports (`backend/controllers/invoice/invoiceExportController.ts`, `backend/utils/excelExport.js`)**: Updated `drawSingleInvoicePDF` to render `IGST` instead of `CGST` + `SGST`, and updated `generateInvoiceExcel` / `generateInvoiceCSV` to include `totalIGST` in invoice GST totals.
+- **Public Share DTO & Viewer (`backend/utils/serializers/publicInvoiceSerializer.ts`, `frontend/src/pages/Public/PublicInvoicePage.jsx`, `frontend/src/demo/demoAdapter.js`)**: Propagated `isIGST`, `igstAmount`, and `totalIGST` through `serializePublicInvoice`, `adaptPublicDTOToPDFInvoice`, and both screen and printable views of `PublicInvoicePage.jsx`.
+
+### Credit Note Inheritance & Exact GST Report Aggregation
+- **Credit Note IGST Inheritance (`backend/models/CreditNote.js`, `backend/controllers/creditNoteController.js`, `frontend/src/pages/CreditNotes/CreditNoteCreatePage.jsx`, `CreditNoteViewPage.jsx`, `CreditNoteDocument.jsx`)**: Credit Notes automatically inherit `isIGST` from their parent invoice, store `igstAmount` / `totals.totalIGST`, and display `IGST` across UI cards, sheet prints, and thermal receipts.
+- **Exact DB-Aggregated GST Report (`backend/controllers/gstReportController.js`, `frontend/src/pages/Reports/GstReportPage.jsx`)**: Replaced the estimated 50/50 CGST/SGST split with exact item-level MongoDB aggregations (`taxable`, `cgst`, `sgst`, `igst`, `totalGst`, plus `interStateInvoices` count) and updated desktop/mobile breakdown tables with zero-CLS GPU transitions.
+
+### PDF Rendering, Public Share Layout & Documentation Sync
+- **Single-Invoice & Public Share PDFKit Layout Fix (`backend/controllers/invoice/invoiceExportController.ts`)**:
+  - Replaced hardcoded header (`60pt`), party card (`64pt`), and summary left-box (`110pt`) heights in `drawSingleInvoicePDF` with pre-measured dynamic PDFKit text heights (`measureTextHeight`), fixing multi-line `\n` buyer address overlap over `Ph / GSTIN` metadata and card spillover onto the table header.
+  - Replaced WinAnsi-incompatible `-₹` / `+₹` literals on `Total Discount` and `Round Off` rows with ASCII `-Rs. ` / `+Rs. ` matching `formatCurrency` (`- ¹469.33` glyph glitch eliminated).
+  - Temporarily cleared bottom margin bounds around footer rendering with `{ lineBreak: false }` and pre-checked summary + signatory clearance (`ensureSpace`) to prevent spurious blank trailing pages on both public share (`/api/public/invoice/:token/pdf`) and authenticated PDF downloads.
+- **Public AI Docs, Landing HTML IGST Showcase & Crawler Routing (`frontend/src/pages/Landing/*`, `frontend/scripts/prerender.mjs`, `frontend/public/llms.txt`, `llms-full.txt`, `landing.md`, `frontend/public/docs/*.md`, `frontend/vite.config.js`, `frontend/vercel.json`)**: Aligned all AI-accessible Markdown references, added interactive **Out-of-State Bill (IGST)** regime switching to `BillingPrintAtelier.jsx`, updated Hero/FAQ/footer/metadata HTML for IGST and direct `/docs/*.md` + `/llms.txt` discovery, routed prerendered landing snapshots through `_root.html` / `_landing.html` so Vercel executes AI User-Agent `/landing.md` rewrites cleanly, and added explicit `Google-Extended` / `GPTBot` / `OAI-SearchBot` / `ClaudeBot` / `PerplexityBot` `Allow: /` rules in `robots.txt`.
+
+### Automated Verification
+- Expanded `backend/scripts/testInvoicePrintingRegression.ts` (`58 PASSED, 0 FAILED`) covering the public sharing DTO (`serializePublicInvoice` → `adaptPublicDTOToPDFInvoice` → `drawSingleInvoicePDF`) multi-line UP address layout, `-Rs.` currency formatting, 1-page `/Count 1` fitting, IGST long-words scaling, and 32-item multi-page boundary without blank Page 3.
+- Verified `backend/scripts/testInvoiceIGST.ts` (`13 PASSED, 0 FAILED`), `backend/scripts/testInvoiceSharing.ts` (`67 PASSED, 0 FAILED`), `npx tsc --noEmit` (0 errors), and `npm run build` (`vite` + `prerender`).
+
+---
+
+## [v2.12.0](https://github.com/subhankar-das-phantom/Billing-Software/releases/tag/v2.12.0) — 2026-12-03 — Editorial Landing Redesign, Auth Sheet UI & Print Format Parity
+
+### Design Architecture & Tactile UI Overhaul
+- **Intaglio Editorial Surface System (`DESIGN.md`, `PRODUCT.md`, `frontend/src/pages/Landing/landing-editorial.css`)**: Replaced legacy dark/gradient landing templates with physical paper (`#F3F1EB`, `#F8F6F1`), twill cotton (`#EAE7DF`), and matte graphite (`#202326`) grounds accented by oxidized copper (`#9B451D`) and steel blueprint (`#1E4E79`) rules using `Bricolage Grotesque`, `Archivo`, and `JetBrains Mono` typography (`frontend/index.html`, `frontend/public/textures/*.webp`).
+- **Typography & Specimen Scaling (`frontend/src/pages/Landing/components/HeroSection.jsx`)**: Upgraded Hero display headline typography (`clamp(2.15rem, 4.9vw, 3.5rem)` reaching ~70px on desktop) paired with an interactive Tabbed Folio (`Sample Bill`, `Expiry Batches`, `Customer Khata`) powered by `specimenLogic.js` calculations and subtle GPU motion transitions (`gsap` in `frontend/package.json`, `landingMotion.js`).
+- **Interactive Billing & Real Document Preview (`frontend/src/pages/Landing/components/BillingPrintAtelier.jsx`, `frontend/src/pages/Landing/data/specimenLogic.js`)**: Replaced abstract cards with an interactive preview replicating the production `InvoiceDocument` structure across `A4 Dual Copy`, `A4 Full`, `80mm POS`, and `58mm POS` presets, GST slab splits (`0%`–`28%`), line discount controls, 1–18 item scaling, and the A5 half-sheet 12-row capacity notice.
+- **Batch Expiry FEFO, Khata Ledger & Governance Sections**:
+  - `WorkflowConduitSection.jsx`: Keyboard-navigable interactive workflow stages (`01`–`05`).
+  - `BatchFifoAtelier.jsx`: Interactive Auto-FEFO vs Manual batch split simulator across 3 expiring batches.
+  - `KhataSpreadSection.jsx` & `TelemetryGovernanceSection.jsx`: Interactive party Khata statement reconciliation (`Debit`, `Credit`, `Balance`) and responsive SVG sales vs collections & 5-slab GST breakdown preview.
+  - `PricingSection.jsx`, `FAQSection.jsx`, `ClosingColophon.jsx`, `LandingNav.jsx`, `LandingFooter.jsx`, and `BharatBrandMark.jsx`: Responsive header/footer, billing cycle duration selector, CSS-grid disclosures, and engraved seal monogram.
+- **Removed Obsolete Landing Showcase Screenshots (`frontend/public/landing/product/*`)**: Removed 28 redundant static product screenshot assets and legacy showcase components (`*Showcase.jsx`, `BusinessFlow.jsx`, `CapabilityStrip.jsx`, `FeatureGrid.jsx`, `FinalCTA.jsx`, `ProductWindow.jsx`).
+
+### Auth Experience Redesign & Layout Alignment
+- **Centered Split Stationery Pages (`frontend/src/pages/Auth/LoginPage.jsx`, `frontend/src/pages/Auth/RegisterPage.jsx`)**: Rebuilt Login and Registration screens atop `.be-folio-root` and `.be-paper-sheet.be-fore-edge` layered ledger cards while preserving 100% of existing authentication handlers, validation logic, referral tracking (`?ref=`), registration key reveal, Demo Mode instant preview, and Light/Dark theme switching.
+- **Vertical & Horizontal Centering Polish**: Aligned both `LoginPage` and `RegisterPage` within compact `max-w-5xl` flex-centered grids (`items-center`) so headers, feature summaries, and registration forms sit centered across desktop (`1440×900`), tablet (`768×1024`), and mobile (`360×800`) viewports without clipping or overflow.
+
+### Static Snapshots & Verification
+- Re-generated SEO pre-rendered static HTML snapshots (`frontend/snapshots/index.html`, `landing/index.html`, `privacy-policy/index.html`, `terms/index.html`).
+- Verified clean `eslint`, `npx tsc --noEmit`, Vite build + prerender (`3/3` routes), zero `impeccable detect` findings, and end-to-end headless Puppeteer functional assertions across `/landing`, `/login`, Demo Mode -> `/dashboard`, and `/register`.
+
+---
+
 ## [v2.11.0](https://github.com/subhankar-das-phantom/Billing-Software/releases/tag/v2.11.0) — 2026-10-28 — Enterprise Security Hardening & Session Protection
 
 ### 🔒 JWT Double-Exposure Elimination & Cookie-Only Session Architecture

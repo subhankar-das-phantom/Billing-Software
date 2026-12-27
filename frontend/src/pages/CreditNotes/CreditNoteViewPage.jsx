@@ -224,9 +224,23 @@ export default function CreditNoteViewPage() {
               <span className="text-slate-200">{formatCurrency(creditNote.totals?.totalTaxable)}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-slate-400">GST (CGST + SGST):</span>
+              <span className="text-slate-400">
+                {Boolean(creditNote.isIGST || (Number(creditNote.totals?.totalIGST) || 0) > 0)
+                  ? 'GST (IGST):'
+                  : 'GST (CGST + SGST):'}
+              </span>
               <span className="text-slate-200">{formatCurrency(creditNote.totals?.totalGST)}</span>
             </div>
+            {(Number(creditNote.totals?.roundOff) || 0) !== 0 && (
+              <div className="flex justify-between">
+                <span className="text-slate-400">Round Off:</span>
+                <span className="font-mono text-slate-300">
+                  {Number(creditNote.totals.roundOff) >= 0
+                    ? `+₹${Number(creditNote.totals.roundOff).toFixed(2)}`
+                    : `-₹${Math.abs(Number(creditNote.totals.roundOff)).toFixed(2)}`}
+                </span>
+              </div>
+            )}
           </div>
         </motion.div>
       </div>

@@ -63,6 +63,8 @@ export const FEATURE_LABELS = {
 
 // ─── Required Plan Tier for Features ─────────────────────────────
 export const FEATURE_TIER_NAMES = {
+  [Feature.PAYMENTS]: 'Starter',
+  [Feature.REPORTS]: 'Starter',
   [Feature.SUPPLIERS]: 'Business',
   [Feature.PURCHASES]: 'Business',
   [Feature.PURCHASE_REPORTS]: 'Business',
@@ -86,7 +88,7 @@ export function getFeatureForRoute(routePath) {
   if (!routePath) return null;
   const path = routePath.split('?')[0].replace(/\/$/, '') || '/';
 
-  if (path === '/') return Feature.DASHBOARD;
+  if (path === '/' || path === '/dashboard') return Feature.DASHBOARD;
   if (path.startsWith('/suppliers')) return Feature.SUPPLIERS;
   if (path.startsWith('/purchases')) return Feature.PURCHASES;
   if (path.startsWith('/inventory/ledger')) return Feature.INVENTORY_LEDGER;
@@ -103,7 +105,8 @@ export function getFeatureForRoute(routePath) {
   if (path.startsWith('/reports')) return Feature.REPORTS;
   if (path.startsWith('/products')) return Feature.PRODUCTS;
   if (path.startsWith('/customers')) return Feature.CUSTOMERS;
-  if (path.startsWith('/invoices/create') || path.includes('/edit') || path.endsWith('/return')) return Feature.INVOICE_CREATE;
+  if (path.startsWith('/invoices/') && path.endsWith('/return')) return Feature.CREDIT_NOTES;
+  if (path.startsWith('/invoices/create') || /^\/invoices\/[^/]+\/edit$/.test(path)) return Feature.INVOICE_CREATE;
   if (path.startsWith('/invoices')) return Feature.INVOICE_HISTORY;
 
   return null;
@@ -112,6 +115,7 @@ export function getFeatureForRoute(routePath) {
 // ─── Static Map for Top-Level Nav Items ──────────────────────────
 export const ROUTE_FEATURE_MAP = {
   '/':                            Feature.DASHBOARD,
+  '/dashboard':                   Feature.DASHBOARD,
   '/products':                    Feature.PRODUCTS,
   '/customers':                   Feature.CUSTOMERS,
   '/invoices/create':             Feature.INVOICE_CREATE,

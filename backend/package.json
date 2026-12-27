@@ -6,7 +6,10 @@
   "scripts": {
     "start": "tsx server.js",
     "dev": "tsx watch server.js",
-    "lint": "eslint ",
+    "lint": "npm run check:js && tsc --noEmit",
+    "check:js": "node -e \"const fs=require('fs'),p=require('path'),{execFileSync}=require('child_process');const walk=d=>{for(const e of fs.readdirSync(d,{withFileTypes:true})){if(e.name==='node_modules'||e.name==='.git')continue;const f=p.join(d,e.name);if(e.isDirectory())walk(f);else if(e.name.endsWith('.js'))execFileSync(process.execPath,['--check',f],{stdio:'inherit'});}};walk('.');console.log('JS syntax check passed');\"",
+    "typecheck": "npm run check:js && tsc --noEmit",
+    "test:regression": "tsx scripts/testFinancialRegression.ts && tsx scripts/testInvoiceIGST.ts && tsx scripts/testInvoiceSharing.ts && tsx scripts/testInvoicePrintingRegression.ts",
     "seed:admin": "node scripts/seedAdmin.js",
     "seed:showcase": "tsx scripts/seedShowcase.ts",
     "verify:showcase": "tsx scripts/verifyShowcase.ts",
@@ -39,7 +42,8 @@
     "mongoose": "^9.0.1",
     "morgan": "^1.10.1",
     "pdfkit": "^0.18.0",
-    "razorpay": "^2.9.6"
+    "razorpay": "^2.9.6",
+    "tsx": "^4.19.0"
   },
   "devDependencies": {
     "@types/express": "^5.0.0",
@@ -48,7 +52,6 @@
     "@types/pdfkit": "^0.17.6",
     "axios": "^1.13.2",
     "puppeteer-core": "^25.11.0",
-    "tsx": "^4.19.0",
     "typescript": "^5.8.0"
   }
 }

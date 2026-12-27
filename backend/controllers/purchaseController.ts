@@ -6,102 +6,89 @@ import Product from '../models/Product';
 import Purchase from '../models/Purchase';
 import { processPurchaseCompletion, processPurchaseEdit } from '../services/purchaseInventoryService';
 
+const getTenantId = require('../utils/getTenantId');
+const { getAttribution } = require('../middleware/auth');
+
 export const createPurchase = async (req: Request | any, res: Response) => {
   const session = await mongoose.startSession();
-  session.startTransaction();
 
   try {
-    const tenantId = req.user.tenantId || req.user._id; // Accommodate Admin vs Employee
+    const tenantId = getTenantId(req);
     const { supplierId, items, ...purchaseData } = req.body;
 
-    // 1. Validate Supplier
     if (!supplierId) {
       return res.status(400).json({ success: false, message: 'Supplier is required' });
     }
-    const supplier = await Supplier.findOne({ _id: supplierId, tenantId }).session(session);
-    if (!supplier) {
-      return res.status(404).json({ success: false, message: 'Supplier not found or does not belong to this tenant' });
-    }
-
-    // 2. Validate Items
     if (!items || !Array.isArray(items) || items.length === 0) {
       return res.status(400).json({ success: false, message: 'Purchase must have at least one item' });
     }
 
-    // 3. Validate Products (Tenant Isolation)
-    const productIds = items.map(item => item.productId);
-    const products = await Product.find({ _id: { $in: productIds }, tenantId }).session(session);
-    if (products.length !== new Set(productIds).size) {
-      return res.status(400).json({ success: false, message: 'One or more products are invalid or do not belong to this tenant' });
-    }
+    let createdPurchaseId: string | null = null;
 
-    // 4. Construct Attribution
-    const createdBy = {
-      user: req.user._id,
-      userModel: req.userModel || (req.userRole === 'admin' ? 'Admin' : 'Employee')
-    };
+    await session.withTransaction(async () => {
+      const supplier = await Supplier.findOne({ _id: supplierId, tenantId }).session(session);
+      if (!supplier) {
+        const err: any = new Error('Supplier not found or does not belong to this tenant');
+        err.statusCode = 404;
+        throw err;
+      }
 
-    // 5. Create Draft Purchase (Delegated to Service)
-    const purchase = await purchaseService.createDraftPurchase(
-      tenantId.toString(),
-      {
-        ...purchaseData,
-        supplierId,
-        items,
-        createdBy
-      },
-      session
-    );
+      const uniqueProductIds = [...new Set(items.map((item: any) => String(item.productId)))];
+      const products = await Product.find({ _id: { $in: uniqueProductIds }, tenantId }).session(session);
+      if (products.length !== uniqueProductIds.length) {
+        const err: any = new Error('One or more products are invalid or do not belong to this tenant');
+        err.statusCode = 400;
+        throw err;
+      }
 
-    // 6. Immediately process inventory completion
-    await processPurchaseCompletion(tenantId.toString(), String(purchase._id), session);
+      const createdBy = getAttribution(req);
 
-    await session.commitTransaction();
-    session.endSession();
+      const purchase = await purchaseService.createDraftPurchase(
+        tenantId.toString(),
+        {
+          ...purchaseData,
+          supplierId,
+          items,
+          createdBy
+        },
+        session
+      );
 
-    // Fetch the updated purchase (now COMPLETED)
-    const completedPurchase = await Purchase.findOne({ _id: purchase._id, tenantId });
+      await processPurchaseCompletion(tenantId.toString(), String(purchase._id), session);
+      createdPurchaseId = String(purchase._id);
+    });
+
+    const completedPurchase = await Purchase.findOne({ _id: createdPurchaseId, tenantId });
 
     res.status(201).json({
       success: true,
       message: 'Purchase saved and inventory updated successfully',
       purchase: completedPurchase
     });
-
   } catch (error: any) {
-    await session.abortTransaction();
-    session.endSession();
     console.error('Create Purchase Error:', error);
-    res.status(500).json({
+    const statusCode = error?.statusCode || 500;
+    res.status(statusCode).json({
       success: false,
       message: error.message || 'Error creating purchase'
     });
+  } finally {
+    session.endSession();
   }
 };
 
 export const getPurchases = async (req: Request | any, res: Response) => {
   try {
-    const tenantId = req.user.tenantId || req.user._id;
+    const tenantId = getTenantId(req);
     const page = Math.max(1, parseInt(req.query.page as string, 10) || 1);
     const limit = Math.min(100, Math.max(1, parseInt(req.query.limit as string, 10) || 20));
-    
-    // Construct filters based on query params (status, search, etc.)
+
     const filters: any = {};
-    if (req.query.status) {
-      filters.status = req.query.status;
-    }
-    if (req.query.supplierId) {
-      filters.supplierId = req.query.supplierId;
-    }
-    if (req.query.search) {
-      filters.search = req.query.search;
-    }
-    if (req.query.startDate) {
-      filters.startDate = req.query.startDate;
-    }
-    if (req.query.endDate) {
-      filters.endDate = req.query.endDate;
-    }
+    if (req.query.status) filters.status = req.query.status;
+    if (req.query.supplierId) filters.supplierId = req.query.supplierId;
+    if (req.query.search) filters.search = req.query.search;
+    if (req.query.startDate) filters.startDate = req.query.startDate;
+    if (req.query.endDate) filters.endDate = req.query.endDate;
 
     const result = await purchaseService.getPurchases(tenantId.toString(), filters, page, limit);
 
@@ -120,7 +107,7 @@ export const getPurchases = async (req: Request | any, res: Response) => {
 
 export const getPurchaseStats = async (req: Request | any, res: Response) => {
   try {
-    const tenantId = req.user.tenantId || req.user._id;
+    const tenantId = getTenantId(req);
     const stats = await purchaseService.getPurchaseStats(tenantId.toString());
 
     res.status(200).json({
@@ -138,7 +125,7 @@ export const getPurchaseStats = async (req: Request | any, res: Response) => {
 
 export const getPurchase = async (req: Request | any, res: Response) => {
   try {
-    const tenantId = req.user.tenantId || req.user._id;
+    const tenantId = getTenantId(req);
     const { id } = req.params;
 
     const purchase = await purchaseService.getPurchaseById(tenantId.toString(), id);
@@ -161,28 +148,23 @@ export const getPurchase = async (req: Request | any, res: Response) => {
 
 export const updatePurchase = async (req: Request | any, res: Response) => {
   const session = await mongoose.startSession();
-  session.startTransaction();
 
   try {
-    const tenantId = req.user.tenantId || req.user._id;
+    const tenantId = getTenantId(req);
     const { id } = req.params;
     const updateData = req.body;
+    const updatedBy = getAttribution(req);
 
-    const updatedBy = {
-      user: req.user._id,
-      userModel: req.userModel || (req.userRole === 'admin' ? 'Admin' : 'Employee')
-    };
-
-    const purchase = await processPurchaseEdit(
-      tenantId.toString(),
-      id,
-      updateData,
-      updatedBy,
-      session
-    );
-
-    await session.commitTransaction();
-    session.endSession();
+    let purchase: any = null;
+    await session.withTransaction(async () => {
+      purchase = await processPurchaseEdit(
+        tenantId.toString(),
+        id,
+        updateData,
+        updatedBy,
+        session
+      );
+    });
 
     res.status(200).json({
       success: true,
@@ -190,40 +172,40 @@ export const updatePurchase = async (req: Request | any, res: Response) => {
       purchase
     });
   } catch (error: any) {
-    await session.abortTransaction();
-    session.endSession();
     console.error('Update Purchase Error:', error);
-    res.status(error.message.includes('not found') || error.message.includes('DRAFT') ? 400 : 500).json({
+    const msg = error?.message || 'Error updating purchase';
+    res.status(msg.includes('not found') || msg.includes('DRAFT') || msg.includes('invalid') ? 400 : 500).json({
       success: false,
-      message: error.message || 'Error updating purchase'
+      message: msg
     });
+  } finally {
+    session.endSession();
   }
 };
 
 export const deletePurchase = async (req: Request | any, res: Response) => {
   const session = await mongoose.startSession();
-  session.startTransaction();
 
   try {
-    const tenantId = req.user.tenantId || req.user._id;
+    const tenantId = getTenantId(req);
     const { id } = req.params;
 
-    await purchaseService.deleteDraftPurchase(tenantId.toString(), id, session);
-
-    await session.commitTransaction();
-    session.endSession();
+    await session.withTransaction(async () => {
+      await purchaseService.deleteDraftPurchase(tenantId.toString(), id, session);
+    });
 
     res.status(200).json({
       success: true,
       message: 'Draft purchase deleted successfully'
     });
   } catch (error: any) {
-    await session.abortTransaction();
-    session.endSession();
     console.error('Delete Purchase Error:', error);
-    res.status(error.message.includes('not found') || error.message.includes('DRAFT') ? 400 : 500).json({
+    const msg = error?.message || 'Error deleting purchase';
+    res.status(msg.includes('not found') || msg.includes('DRAFT') ? 400 : 500).json({
       success: false,
-      message: error.message || 'Error deleting purchase'
+      message: msg
     });
+  } finally {
+    session.endSession();
   }
 };

@@ -136,8 +136,8 @@ const createProductValidator = [
     .isFloat({ min: 0 })
     .withMessage('Rate must be a positive number'),
   body('gstPercentage')
-    .isFloat({ min: 0, max: 100 })
-    .withMessage('GST percentage must be between 0 and 100'),
+    .isIn([0, 5, 12, 18, 28, '0', '5', '12', '18', '28'])
+    .withMessage('GST percentage must be one of 0, 5, 12, 18, or 28'),
   body('openingStockQty')
     .optional()
     .isInt({ min: 0 })
@@ -163,10 +163,10 @@ const updateProductValidator = [
     .optional()
     .isFloat({ min: 0 })
     .withMessage('Rate must be a positive number'),
-  body('gstRate')
+  body('gstPercentage')
     .optional()
-    .isFloat({ min: 0, max: 100 })
-    .withMessage('GST rate must be between 0 and 100'),
+    .isIn([0, 5, 12, 18, 28, '0', '5', '12', '18', '28'])
+    .withMessage('GST percentage must be one of 0, 5, 12, 18, or 28'),
   validate
 ];
 
@@ -257,6 +257,20 @@ const createInvoiceValidator = [
     .optional()
     .isFloat({ min: 0, max: 100 })
     .withMessage('Discount must be between 0 and 100'),
+  body('isIGST')
+    .optional()
+    .isBoolean()
+    .withMessage('isIGST must be a boolean'),
+  validate
+];
+
+const updateInvoiceTaxTypeValidator = [
+  param('id')
+    .isMongoId()
+    .withMessage('Invalid invoice ID'),
+  body('isIGST')
+    .isBoolean({ strict: true })
+    .withMessage('isIGST must be a boolean'),
   validate
 ];
 
@@ -265,7 +279,7 @@ const updateInvoiceStatusValidator = [
     .isMongoId()
     .withMessage('Invalid invoice ID'),
   body('status')
-    .isIn(['Created', 'Printed', 'Cancelled', 'PAID', 'UNPAID', 'PARTIAL', 'CANCELLED'])
+    .isIn(['Created', 'Printed', 'Cancelled'])
     .withMessage('Invalid status'),
   validate
 ];
@@ -346,6 +360,45 @@ const createPaymentValidator = [
   validate
 ];
 
+const createFifoPaymentValidator = [
+  body('customerId')
+    .notEmpty()
+    .withMessage('Customer ID is required')
+    .isMongoId()
+    .withMessage('Invalid customer ID format'),
+  body('allocations')
+    .isArray({ min: 1, max: 100 })
+    .withMessage('Allocations must be a non-empty array (max 100 items)'),
+  body('allocations.*.type')
+    .isIn(['invoice', 'entry'])
+    .withMessage('Allocation type must be invoice or entry'),
+  body('allocations.*.id')
+    .isMongoId()
+    .withMessage('Invalid allocation target ID'),
+  body('allocations.*.amount')
+    .isFloat({ min: 0.01 })
+    .withMessage('Allocation amount must be greater than 0'),
+  body('paymentMethod')
+    .optional()
+    .isIn(['Cash', 'UPI', 'Bank Transfer', 'Cheque', 'NEFT/RTGS'])
+    .withMessage('Invalid payment method'),
+  body('paymentDate')
+    .optional({ checkFalsy: true })
+    .isISO8601()
+    .withMessage('Invalid payment date format'),
+  body('referenceNumber')
+    .optional()
+    .trim()
+    .isLength({ max: 100 })
+    .withMessage('Reference number cannot exceed 100 characters'),
+  body('notes')
+    .optional()
+    .trim()
+    .isLength({ max: 1000 })
+    .withMessage('Notes cannot exceed 1000 characters'),
+  validate
+];
+
 const updatePaymentValidator = [
   param('id')
     .isMongoId()
@@ -393,8 +446,8 @@ const createCreditNoteValidator = [
   body('items.*.quantityReturned')
     .notEmpty()
     .withMessage('Return quantity is required')
-    .isFloat({ min: 0.001 })
-    .withMessage('Return quantity must be greater than 0'),
+    .isInt({ min: 1 })
+    .withMessage('Return quantity must be a positive integer'),
   body('items.*.invoiceItemId')
     .optional({ checkFalsy: true })
     .isMongoId()
@@ -531,9 +584,11 @@ module.exports = {
   // Invoices
   createInvoiceValidator,
   updateInvoiceStatusValidator,
+  updateInvoiceTaxTypeValidator,
   
   // Payments
   createPaymentValidator,
+  createFifoPaymentValidator,
   updatePaymentValidator,
   
   // Credit Notes

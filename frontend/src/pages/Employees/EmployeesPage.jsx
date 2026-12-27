@@ -23,6 +23,7 @@ import {
 import { employeeService } from '../../services/employees/employeeService';
 import { useMotionConfig, useFirstVisit, useDebounce, useSWR, invalidateCachePattern, useListFilterParams } from '../../hooks';
 import RefreshIndicator from '../../components/Common/Feedback/RefreshIndicator';
+import { formatDateForInput } from '../../utils/formatters';
 import { EmployeesPageSkeleton } from './EmployeesPageSkeleton';
 
 // Format currency
@@ -96,7 +97,7 @@ const EmployeeModal = ({ isOpen, onClose, employee, onSave }) => {
         password: '',
         phone: employee.phone || '',
         address: employee.address || '',
-        dob: employee.dob ? new Date(employee.dob).toISOString().split('T')[0] : '',
+        dob: employee.dob ? formatDateForInput(employee.dob) : '',
         govIdType: gType,
         govIdCustomType: gCustom,
         govIdNumber: employee.govId?.number || ''

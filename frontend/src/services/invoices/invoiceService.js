@@ -71,10 +71,7 @@ export const invoiceService = {
       //   throw new Error(`Validation failed: ${validationErrors.join(', ')}`);
       // }
 
-      // Calculate totals
-      const calculatedData = invoiceUtils.calculateInvoiceTotals(data);
-      
-      const response = await api.post('/invoices', calculatedData);
+      const response = await api.post('/invoices', data);
       
       // Clear cache after creation
       clearCache();
@@ -99,10 +96,7 @@ export const invoiceService = {
       //   throw new Error(`Validation failed: ${validationErrors.join(', ')}`);
       // }
 
-      // Recalculate totals if items changed
-      const calculatedData = data.items ? invoiceUtils.calculateInvoiceTotals(data) : data;
-      
-      const response = await api.put(`/invoices/${id}`, calculatedData);
+      const response = await api.put(`/invoices/${id}`, data);
       
       // Clear cache after update
       clearCache();
@@ -159,6 +153,22 @@ export const invoiceService = {
       // Clear cache after status update
       clearCache();
       
+      return response.data;
+    } catch (error) {
+      throw error;
+    }
+  },
+
+  /**
+   * Switch invoice tax regime between CGST+SGST and IGST
+   * @param {string} id - Invoice ID
+   * @param {boolean} isIGST - True for inter-state IGST, false for intra-state CGST+SGST
+   * @returns {Promise<{success: boolean, invoice: object, message: string}>}
+   */
+  updateTaxType: async (id, isIGST) => {
+    try {
+      const response = await api.put(`/invoices/${id}/tax-type`, { isIGST: Boolean(isIGST) });
+      clearCache();
       return response.data;
     } catch (error) {
       throw error;
@@ -284,13 +294,16 @@ export const invoiceService = {
       const blob = await invoiceService.generatePDF(id);
       const url = window.URL.createObjectURL(blob);
       
-      // Open print dialog
+      // Open print dialog securely
       const printWindow = window.open(url, '_blank');
       if (printWindow) {
+        printWindow.opener = null;
         printWindow.onload = () => {
           printWindow.print();
-          window.URL.revokeObjectURL(url);
+          setTimeout(() => window.URL.revokeObjectURL(url), 5000);
         };
+      } else {
+        setTimeout(() => window.URL.revokeObjectURL(url), 5000);
       }
     } catch (error) {
       throw error;
@@ -665,10 +678,15 @@ export const invoiceUtils = {
         };
       }
 
+      const isIGST = Boolean(invoiceData.isIGST);
       const halfGST = item.gstAmount / 2;
       gstBreakdown[gstRate].taxableAmount += item.taxableAmount;
-      gstBreakdown[gstRate].cgst += halfGST;
-      gstBreakdown[gstRate].sgst += halfGST;
+      if (isIGST) {
+        gstBreakdown[gstRate].igst += item.gstAmount;
+      } else {
+        gstBreakdown[gstRate].cgst += halfGST;
+        gstBreakdown[gstRate].sgst += halfGST;
+      }
       gstBreakdown[gstRate].total += item.gstAmount;
     });
 

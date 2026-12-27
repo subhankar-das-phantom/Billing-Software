@@ -49,34 +49,32 @@ export const SubscriptionProvider = ({ children }) => {
     }
     return null;
   });
-  const [loading, setLoading] = useState(() => {
-    // Check for cached session data (JWT is in HTTP-only cookie, not localStorage)
-    const hasSession = typeof window !== 'undefined' ? !!(localStorage.getItem('admin') || localStorage.getItem('user')) : false;
-    const isPublic = typeof window !== 'undefined' && (
-      window.location.pathname === '/landing' ||
-      window.location.pathname === '/privacy-policy' ||
-      window.location.pathname === '/terms' ||
-      window.location.pathname === '/login' ||
-      window.location.pathname === '/register' ||
-      window.location.pathname.startsWith('/login') ||
-      window.location.pathname.startsWith('/register')
-    );
-    return !hasSession || isPublic ? false : !subscription;
-  });
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
   // Fetch subscription info when user is authenticated and not on public marketing pages
   useEffect(() => {
-    if (!user || isPublicMarketingRoute) {
+    if (!user) {
+      setSubscription(null);
+      setActiveDbSub(null);
+      setError(null);
+      setLoading(false);
+      return;
+    }
+
+    if (isPublicMarketingRoute) {
       setLoading(false);
       return;
     }
 
     let cancelled = false;
+    // Safety fallback: never let a slow/stalled subscription endpoint trap mobile on AppShellSkeleton
+    const safetyTimer = setTimeout(() => {
+      if (!cancelled) setLoading(false);
+    }, 6000);
 
     const fetchSubscription = async () => {
       try {
-        if (!subscription) setLoading(true);
         const data = await subscriptionService.getSubscription();
         if (!cancelled && data.success) {
           setSubscription(data.info);
@@ -94,6 +92,7 @@ export const SubscriptionProvider = ({ children }) => {
           setSubscription(null);
         }
       } finally {
+        clearTimeout(safetyTimer);
         if (!cancelled) {
           setLoading(false);
         }
@@ -104,8 +103,9 @@ export const SubscriptionProvider = ({ children }) => {
 
     return () => {
       cancelled = true;
+      clearTimeout(safetyTimer);
     };
-  }, [user]);
+  }, [user, isPublicMarketingRoute]);
 
   /**
    * Check if the current plan includes a specific feature.
@@ -178,6 +178,9 @@ export const SubscriptionProvider = ({ children }) => {
       if (data.success) {
         setSubscription(data.info);
         setActiveDbSub(data.subscription);
+        try {
+          localStorage.setItem('cached_subscription', JSON.stringify(data.info));
+        } catch {}
       }
     } catch (err) {
       console.error('Failed to refresh subscription:', err);

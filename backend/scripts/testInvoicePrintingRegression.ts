@@ -16,7 +16,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import PDFDocument from 'pdfkit';
-import { adaptPublicDTOToPDFInvoice } from '../utils/serializers/publicInvoiceSerializer';
+import { adaptPublicDTOToPDFInvoice, serializePublicInvoice } from '../utils/serializers/publicInvoiceSerializer';
 const { drawSingleInvoicePDF } = require('../controllers/invoice/invoiceExportController');
 
 const PRINT_FORMATS = {
@@ -444,6 +444,181 @@ async function runRegressionSuite() {
   liveDoc.end();
   const liveBuf = await liveBufPromise;
   assert(liveBuf.length > 3000, `Live rendered PDFKit portrait buffer generated successfully (${liveBuf.length} bytes)`);
+
+  // Public Sharing PDF Layout, Multi-line Address, Rupee Glyph & Page Overflow Regression Tests
+  const publicSourceInvoice = {
+    invoiceNumber: 'INV-2026-1031',
+    invoiceDate: new Date('2026-12-19'),
+    paymentType: 'Credit',
+    isIGST: false,
+    status: 'Created',
+    distributor: {
+      firmName: 'BHARAT ENTERPRISES',
+      firmAddress: 'North Bazar, Andal, Paschim Bardhaman, 713321 (W.B.)',
+      firmPhone: '+918906830790',
+      firmGSTIN: '19BHVPG9900N1ZG',
+      paymentInformation: {
+        enabled: true,
+        upiId: 'Bharat.ent@sbi',
+        accountNumber: '42604442114',
+        ifscCode: 'SBIN0010222'
+      }
+    },
+    customer: {
+      customerName: 'RAGINI DEVI',
+      address:
+        'Building No./Flat No.: M NO-62, Road-NAUBASTA\r\n' +
+        'Locality/Sub Locality: Hanspuram\n' +
+        'City/Town/Village: Kanpur\n' +
+        'District: Kanpur Nagar\n' +
+        'State: Uttar Pradesh, 208021',
+      phone: '7408316032',
+      gstin: '09DQPPD7264D1ZA'
+    },
+    items: [
+      {
+        product: { productName: 'GasOfast Jeera', pack: '20+4', hsnCode: '30049011', gstPercentage: 5 },
+        quantitySold: 14,
+        freeQuantity: 0,
+        ratePerUnit: 152.38,
+        netRate: 160.0,
+        schemeDiscount: 7,
+        taxableAmount: 1983.99,
+        cgstAmount: 49.6,
+        sgstAmount: 49.6,
+        totalAmount: 2083.19
+      },
+      {
+        product: { productName: 'GasOfast Jeera', pack: '100+20', hsnCode: '30049011', gstPercentage: 5 },
+        quantitySold: 6,
+        freeQuantity: 0,
+        ratePerUnit: 761.9,
+        netRate: 800.0,
+        schemeDiscount: 7,
+        taxableAmount: 4251.4,
+        cgstAmount: 106.29,
+        sgstAmount: 106.29,
+        totalAmount: 4463.97
+      }
+    ],
+    totals: {
+      baseAmount: 6704.72,
+      totalDiscount: 469.33,
+      totalTaxable: 6235.39,
+      totalCGST: 155.89,
+      totalSGST: 155.89,
+      netTotal: 6547.16,
+      amountInWords: 'Rupees Six Thousand Five Hundred Forty Seven Only'
+    },
+    paidAmount: 0
+  };
+
+  const publicDTO = serializePublicInvoice(publicSourceInvoice, publicSourceInvoice.distributor, 'share-token-repro');
+  const { invoice: adaptedInv, distributor: adaptedDist } = adaptPublicDTOToPDFInvoice(publicDTO);
+
+  const extractPdfStreamText = (buf: Buffer): string => {
+    const raw = buf.toString('latin1');
+    const chunks: string[] = [];
+    const tjRegex = /\[([^\]]+)\]\s*TJ/g;
+    let tjMatch: RegExpExecArray | null;
+    while ((tjMatch = tjRegex.exec(raw)) !== null) {
+      let line = '';
+      const hexRegex = /<([0-9a-fA-F]+)>/g;
+      let hexMatch: RegExpExecArray | null;
+      while ((hexMatch = hexRegex.exec(tjMatch[1])) !== null) {
+        line += Buffer.from(hexMatch[1], 'hex').toString('latin1');
+      }
+      if (line) chunks.push(line);
+    }
+    const litRegex = /\(([^()\\]*(?:\\.[^()\\]*)*)\)\s*Tj/g;
+    let litMatch: RegExpExecArray | null;
+    while ((litMatch = litRegex.exec(raw)) !== null) {
+      chunks.push(litMatch[1]);
+    }
+    return chunks.join('\n');
+  };
+
+  const reproDoc = new PDFDocument({ size: 'A4', layout: 'portrait', margin: 30, bufferPages: false, compress: false });
+  const reproBufPromise = renderPdfDoc(reproDoc);
+  drawSingleInvoicePDF(reproDoc, adaptedInv, adaptedDist);
+  reproDoc.end();
+  const reproBuf = await reproBufPromise;
+  const reproPdfRaw = reproBuf.toString('latin1');
+  const reproDecodedText = extractPdfStreamText(reproBuf);
+
+  assert(
+    reproPdfRaw.includes('/Count 1'),
+    'Public sharing PDF with 5-line buyer address and footer fits cleanly on exactly 1 page (/Count 1, zero spurious Page 2)'
+  );
+  assert(
+    reproDecodedText.includes('-Rs. 469.33') && reproDecodedText.includes('-Rs. 0.16'),
+    'Discount and negative Round Off render with ASCII -Rs. prefix instead of broken WinAnsi Rupee glyph'
+  );
+  assert(
+    reproDecodedText.includes('State: Uttar Pradesh, 208021') && reproDecodedText.includes('Ph: 7408316032'),
+    'Multi-line UP address lines and buyer metadata line both render completely without truncation'
+  );
+  assert(
+    !reproDecodedText.includes('-\u00b9') && !reproDecodedText.includes('+\u00b9'),
+    'PDF stream contains zero broken superscript-1 glyph artifacts from WinAnsi encoding'
+  );
+
+  // Multi-line address + IGST + positive roundOff + long Amount in Words (single page verification)
+  const longWordsDoc = new PDFDocument({ size: 'A4', layout: 'portrait', margin: 30, bufferPages: true, compress: false });
+  const longWordsBufPromise = renderPdfDoc(longWordsDoc);
+  const igstLongInvoice = {
+    ...publicSourceInvoice,
+    isIGST: true,
+    distributor: {
+      ...publicSourceInvoice.distributor,
+      firmAddress: 'Plot 12, Industrial Estate Phase II\nNorth Bazar, Andal, Paschim Bardhaman, 713321 (W.B.)'
+    },
+    totals: {
+      totalDiscount: 1250.5,
+      totalTaxable: 2478000,
+      totalIGST: 956.4,
+      roundOff: 0.35,
+      netTotal: 2478957,
+      amountInWords: 'Rupees Twenty Four Lakh Seventy Eight Thousand Nine Hundred Fifty Seven Only'
+    }
+  };
+  drawSingleInvoicePDF(longWordsDoc, igstLongInvoice as any, igstLongInvoice.distributor);
+  const longWordsPageCount = longWordsDoc.bufferedPageRange().count;
+  assert(
+    longWordsPageCount === 1,
+    `IGST invoice with multi-line distributor & 5-line buyer address + long amount in words renders on 1 page (got ${longWordsPageCount})`
+  );
+  longWordsDoc.end();
+  const longWordsBuf = await longWordsBufPromise;
+  const longWordsDecodedText = extractPdfStreamText(longWordsBuf);
+  assert(
+    longWordsDecodedText.includes('+Rs. 0.35') && longWordsDecodedText.includes('-Rs. 1,250.50') && longWordsDecodedText.includes('IGST'),
+    'IGST invoice renders IGST label, positive Round Off (+Rs. 0.35), and formatted discount (-Rs. 1,250.50)'
+  );
+
+  // Confirm bottom footer and last page never emit trailing blank overflow page for multi-page item tables
+  const multiPageDoc = new PDFDocument({ size: 'A4', layout: 'portrait', margin: 30, bufferPages: true });
+  const multiPageBufPromise = renderPdfDoc(multiPageDoc);
+  const manyItems = Array.from({ length: 32 }, (_, idx) => ({
+    product: { productName: `Enterprise Formulation Tablet ${idx + 1}`, hsnCode: '30049011', gstPercentage: 5 },
+    quantitySold: 2,
+    ratePerUnit: 100,
+    netRate: 105,
+    taxableAmount: 200,
+    totalAmount: 210
+  }));
+  drawSingleInvoicePDF(
+    multiPageDoc,
+    { ...publicSourceInvoice, items: manyItems } as any,
+    publicSourceInvoice.distributor
+  );
+  const multiPageCount = multiPageDoc.bufferedPageRange().count;
+  assert(
+    multiPageCount === 2,
+    `32-item invoice spans 2 pages cleanly with zero trailing blank Page 3 (got ${multiPageCount})`
+  );
+  multiPageDoc.end();
+  await multiPageBufPromise;
 
   console.log('\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
   console.log(`📊 REGRESSION SUITE RESULTS: ${passed} PASSED, ${failed} FAILED`);

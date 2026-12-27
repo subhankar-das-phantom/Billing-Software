@@ -1,0 +1,494 @@
+/**
+ * Intaglio Fiscal Folio — Scoped Tactile Publication Material System
+ * Isolated cleanly under `.be-folio-root` so internal ERP views (`/dashboard`, `/invoices`, etc.) remain untouched.
+ *
+ * Uses baked 280px seamless heightfields (`/textures/*.webp`) under upper-left 135-deg raking lighting
+ * instead of noisy CSS `<feTurbulence>` filters.
+ */
+
+.be-folio-root,
+html.dark .be-folio-root {
+  color-scheme: dark;
+
+  --be-bg: #141619;
+  --be-surface: #1B1E23;
+  --be-surface-muted: #23272D;
+  --be-text-primary: #F2EFE9;
+  --be-text-secondary: #B9BFC8;
+  --be-text-tertiary: #A5ACB7;
+
+  --be-border: #2D323B;
+  --be-border-strong: #596270;
+
+  --be-copper: #E08A5B;
+  --be-copper-hover: #EA9B70;
+  --be-copper-ink: #16181B;
+  --be-copper-subtle: rgba(224, 138, 91, 0.11);
+
+  --be-steel: #95C2EC;
+  --be-steel-subtle: rgba(149, 194, 236, 0.14);
+
+  --be-light-pool: radial-gradient(ellipse 72% 62% at 20% 16%, rgba(242, 239, 233, 0.045), transparent 64%);
+  --be-corner-vignette: radial-gradient(ellipse 90% 85% at 90% 94%, rgba(6, 7, 9, 0.45), transparent 68%);
+  --be-shadow-folio:
+    inset 1px 1px 0 0 rgba(242, 239, 233, 0.08),
+    0 2px 6px rgba(4, 5, 7, 0.48),
+    8px 20px 38px -14px rgba(4, 5, 7, 0.72),
+    0 0 0 1px rgba(242, 239, 233, 0.06);
+  --be-shadow-hairline: 0 1px 0 rgba(0, 0, 0, 0.5);
+  --be-copper-ramp-1: #5E3624;
+  --be-copper-ramp-2: #8E4C2F;
+  --be-copper-ramp-3: #BC663E;
+  --be-copper-ramp-4: #E08A5B;
+
+  --be-ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  background-color: var(--be-bg);
+  color: var(--be-text-primary);
+  font-family: 'Archivo', 'Inter', system-ui, -apple-system, sans-serif;
+}
+
+html.light .be-folio-root {
+  color-scheme: light;
+
+  --be-bg: #F3F1EB;
+  --be-surface: #F8F6F1;
+  --be-surface-muted: #EAE7DF;
+  --be-text-primary: #202326;
+  --be-text-secondary: #53585E;
+  --be-text-tertiary: #595F66;
+
+  --be-border: #D8D4CA;
+  --be-border-strong: #888176;
+
+  --be-copper: #9B451D;
+  --be-copper-hover: #853A17;
+  --be-copper-ink: #FFFFFF;
+  --be-copper-subtle: rgba(155, 69, 29, 0.10);
+
+  --be-steel: #1E4E79;
+  --be-steel-subtle: rgba(30, 78, 121, 0.10);
+
+  --be-light-pool: radial-gradient(ellipse 68% 70% at 22% 20%, rgba(255, 254, 250, 0.38), transparent 64%);
+  --be-corner-vignette: radial-gradient(ellipse 92% 88% at 90% 94%, rgba(28, 30, 34, 0.09), transparent 66%);
+  --be-shadow-folio:
+    inset 1px 1px 0 0 rgba(255, 254, 250, 0.72),
+    0 2px 5px rgba(28, 30, 34, 0.12),
+    6px 16px 32px -12px rgba(28, 30, 34, 0.22),
+    0 0 0 1px rgba(28, 30, 34, 0.09);
+  --be-shadow-hairline: 0 1px 0 rgba(32, 35, 38, 0.08);
+  --be-copper-ramp-1: #E8C5B2;
+  --be-copper-ramp-2: #D59371;
+  --be-copper-ramp-3: #BE683F;
+  --be-copper-ramp-4: #9B451D;
+
+  background-color: var(--be-bg);
+  color: var(--be-text-primary);
+}
+
+/* Override @layer base html.light main in index.css without bleeding outside landing route */
+@layer base {
+  .be-folio-root,
+  .be-folio-root main.be-landing-main,
+  html.dark .be-folio-root,
+  html.dark .be-folio-root main.be-landing-main,
+  html.light .be-folio-root,
+  html.light .be-folio-root main.be-landing-main {
+    background: var(--be-bg) !important;
+    color: var(--be-text-primary);
+  }
+
+  .be-folio-root main,
+  html.light .be-folio-root main {
+    background: transparent !important;
+    color: var(--be-text-primary);
+  }
+
+  /* Neutralize global index.css @layer base light-slate text rules inside landing folios & paper sheets */
+  .be-folio-root h1,
+  .be-folio-root h2,
+  .be-folio-root h3,
+  .be-folio-root h4,
+  .be-folio-root h5,
+  .be-folio-root h6,
+  .be-folio-root p,
+  .be-folio-root th,
+  .be-folio-root td,
+  .be-folio-root label {
+    color: inherit;
+  }
+}
+
+/* Native browser surfaces aligned to the publication system */
+.be-folio-root ::selection {
+  background-color: var(--be-copper);
+  color: var(--be-copper-ink);
+}
+
+.be-folio-root input,
+.be-folio-root select,
+.be-folio-root textarea {
+  caret-color: var(--be-copper);
+}
+
+.be-folio-root a {
+  text-underline-offset: 4px;
+}
+
+.be-folio-root ::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.be-folio-root ::-webkit-scrollbar-track {
+  background: var(--be-surface-muted);
+}
+
+.be-folio-root ::-webkit-scrollbar-thumb {
+  background: var(--be-border-strong);
+  border-radius: 9999px;
+}
+
+/* Distinct Physical Surface Bands (alternating stock, cloth, ledger & matte graphite) */
+.be-folio-root .material-paper-laid {
+  background-color: var(--be-bg);
+  background-image:
+    var(--be-light-pool),
+    var(--be-corner-vignette),
+    url("/textures/paper-archival.webp");
+  background-repeat: no-repeat, no-repeat, repeat;
+  background-size: auto, auto, 280px 280px;
+  box-shadow: inset 0 1px 0 var(--be-border);
+}
+
+.be-folio-root .material-linen-twill {
+  background-color: var(--be-surface-muted);
+  background-image:
+    var(--be-light-pool),
+    var(--be-corner-vignette),
+    url("/textures/editorial-twill.webp");
+  background-repeat: no-repeat, no-repeat, repeat;
+  background-size: auto, auto, 280px 280px;
+  box-shadow:
+    inset 0 22px 38px -18px rgba(20, 22, 24, 0.14),
+    inset 0 -18px 34px -18px rgba(20, 22, 24, 0.12);
+}
+
+.be-folio-root .material-ledger-ruled {
+  background-color: var(--be-surface);
+  background-image:
+    var(--be-light-pool),
+    var(--be-corner-vignette),
+    url("/textures/paper-ledger.webp");
+  background-repeat: no-repeat, no-repeat, repeat;
+  background-size: auto, auto, 280px 280px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 254, 250, 0.25),
+    inset 0 -18px 32px -18px rgba(20, 22, 24, 0.12);
+}
+
+/* Mid-page & closing dark architectural hardware / hardbound graphite zones (contrast locked across both themes) */
+.be-folio-root .material-graphite-mineral {
+  color-scheme: dark;
+  --be-bg: #141619;
+  --be-surface: #1B1E23;
+  --be-surface-muted: #23272D;
+  --be-text-primary: #F2EFE9;
+  --be-text-secondary: #B9BFC8;
+  --be-text-tertiary: #A5ACB7;
+  --be-border: #2D323B;
+  --be-border-strong: #596270;
+  --be-copper: #E08A5B;
+  --be-copper-hover: #EA9B70;
+  --be-copper-ink: #16181B;
+  --be-copper-subtle: rgba(224, 138, 91, 0.11);
+  --be-steel: #95C2EC;
+  --be-steel-subtle: rgba(149, 194, 236, 0.16);
+
+  background-color: #141619;
+  color: #F2EFE9;
+  background-image:
+    radial-gradient(ellipse 68% 58% at 22% 16%, rgba(242, 239, 233, 0.055), transparent 64%),
+    radial-gradient(ellipse 90% 85% at 88% 92%, rgba(5, 6, 8, 0.56), transparent 66%),
+    url("/textures/graphite-mineral.webp");
+  background-repeat: no-repeat, no-repeat, repeat;
+  background-size: auto, auto, 280px 280px;
+  box-shadow:
+    inset 0 24px 44px -18px rgba(0, 0, 0, 0.45),
+    inset 0 -22px 42px -18px rgba(0, 0, 0, 0.42);
+}
+
+/* Genuine Printed Ivory Paper Artifact (Used for real invoices, thermal receipts & statement proofs on any theme) */
+.be-folio-root .be-paper-sheet {
+  color-scheme: light;
+  --be-bg: #F3EFE6;
+  --be-surface: #FAF7F0;
+  --be-surface-muted: #EFEAE0;
+  --be-text-primary: #181A1D;
+  --be-text-secondary: #4B515A;
+  --be-text-tertiary: #5B626C;
+  --be-border: #D9D3C5;
+  --be-border-strong: #8B8376;
+  --be-copper: #9E3F16;
+  --be-copper-hover: #833310;
+  --be-copper-ink: #FFFFFF;
+  --be-copper-subtle: rgba(158, 63, 22, 0.09);
+  --be-steel: #1B4D7E;
+  --be-steel-subtle: rgba(27, 77, 126, 0.10);
+
+  position: relative;
+  background-color: #FAF7F0;
+  color: #181A1D;
+  border: 1px solid #C9C1B2;
+  box-shadow:
+    inset 1px 1px 0 0 rgba(255, 255, 255, 0.78),
+    0 4px 12px rgba(8, 10, 12, 0.18),
+    10px 24px 48px -18px rgba(6, 8, 10, 0.45);
+}
+
+.be-folio-root .be-paper-sheet.be-fore-edge::after {
+  border-top-color: #C9C1B2;
+  border-right-color: #ABA292;
+  border-bottom-color: #C9C1B2;
+  background: repeating-linear-gradient(
+    to right,
+    rgba(30, 28, 24, 0.12) 0 1px,
+    rgba(255, 253, 247, 0.85) 1px 2px
+  );
+}
+
+/* Stacked Paper Fore-Edge & Open Ledger Book Spread Lighting */
+.be-folio-root .be-folio-plate {
+  position: relative;
+  background-color: var(--be-surface);
+  border: 1px solid var(--be-border);
+  box-shadow: var(--be-shadow-folio);
+}
+
+.be-folio-root .be-fore-edge {
+  position: relative;
+}
+
+.be-folio-root .be-fore-edge::after {
+  content: '';
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  right: -7px;
+  width: 7px;
+  border-top: 1px solid var(--be-border);
+  border-right: 1px solid var(--be-border);
+  border-bottom: 1px solid var(--be-border);
+  background: repeating-linear-gradient(
+    to right,
+    rgba(10, 12, 14, 0.72) 0 1px,
+    rgba(236, 234, 226, 0.09) 1px 2px
+  );
+  pointer-events: none;
+}
+
+html.light .be-folio-root .be-fore-edge::after {
+  background: repeating-linear-gradient(
+    to right,
+    rgba(32, 35, 38, 0.14) 0 1px,
+    rgba(255, 255, 255, 0.45) 1px 2px
+  );
+}
+
+.be-folio-root .be-spread-left {
+  box-shadow: inset -24px 0 34px -18px rgba(24, 26, 30, 0.18);
+}
+
+html.dark .be-folio-root .be-spread-left {
+  box-shadow: inset -24px 0 34px -18px rgba(8, 10, 12, 0.5);
+}
+
+.be-folio-root .be-spread-right {
+  box-shadow: inset 24px 0 34px -20px rgba(24, 26, 30, 0.14);
+}
+
+html.dark .be-folio-root .be-spread-right {
+  box-shadow: inset 24px 0 34px -20px rgba(8, 10, 12, 0.45);
+}
+
+/* Zero-Re-Render Pointer Raking Light & 3D Tilt Stage */
+.be-folio-root .be-raking-stage {
+  position: relative;
+  transform-style: preserve-3d;
+  transition: transform 220ms var(--be-ease), box-shadow 220ms var(--be-ease);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .be-folio-root .be-raking-stage:hover {
+    transform: perspective(1100px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg));
+    box-shadow:
+      inset 1px 1px 0 0 rgba(255, 254, 250, 0.35),
+      var(--shadow-x, 6px) var(--shadow-y, 16px) 34px -12px rgba(20, 22, 24, 0.36),
+      0 0 0 1px var(--be-border-strong);
+  }
+
+  .be-folio-root .be-raking-spotlight {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 220ms var(--be-ease);
+    background: radial-gradient(
+      340px circle at var(--spotlight-x, 50%) var(--spotlight-y, 30%),
+      rgba(255, 254, 248, 0.14),
+      transparent 65%
+    );
+  }
+
+  .be-folio-root .be-raking-stage:hover .be-raking-spotlight {
+    opacity: 1;
+  }
+}
+
+/* Pure CSS Grid 0fr -> 1fr Accordion (no height layout thrashing) */
+.be-folio-root .be-accordion-grid {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 280ms var(--be-ease), opacity 200ms var(--be-ease);
+}
+
+.be-folio-root .be-accordion-grid[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.be-folio-root .be-accordion-inner {
+  overflow: hidden;
+  transform: translateY(-4px);
+  transition: transform 280ms var(--be-ease);
+}
+
+.be-folio-root .be-accordion-grid[data-open="true"] .be-accordion-inner {
+  transform: translateY(0);
+}
+
+/* Typographic Trio: Bricolage Grotesque (Display), Archivo (Prose), JetBrains Mono (Measurement) */
+.be-folio-root .be-font-display {
+  font-family: 'Bricolage Grotesque', 'Archivo', system-ui, sans-serif;
+  font-optical-sizing: auto;
+  letter-spacing: -0.025em;
+}
+
+.be-folio-root .be-font-sans {
+  font-family: 'Archivo', 'Inter', system-ui, -apple-system, sans-serif;
+}
+
+.be-folio-root .be-font-mono {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Accessible Controls & Focus Rings */
+.be-folio-root .be-focus-ring:focus-visible {
+  outline: 2px solid var(--be-steel);
+  outline-offset: 2px;
+}
+
+.be-folio-root .be-btn-copper {
+  background-color: var(--be-copper);
+  color: var(--be-copper-ink);
+  border: 1px solid var(--be-copper);
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 150ms var(--be-ease), transform 150ms var(--be-ease);
+}
+
+.be-folio-root .be-btn-copper:hover {
+  background-color: var(--be-copper-hover);
+}
+
+.be-folio-root .be-btn-copper:active {
+  transform: scale(0.985);
+}
+
+.be-folio-root .be-btn-paper {
+  background-color: var(--be-surface);
+  color: var(--be-text-primary);
+  border: 1px solid var(--be-border-strong);
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 150ms var(--be-ease), border-color 150ms var(--be-ease), transform 150ms var(--be-ease);
+}
+
+.be-folio-root .be-btn-paper:hover {
+  background-color: var(--be-surface-muted);
+}
+
+.be-folio-root .be-btn-paper:active {
+  transform: scale(0.985);
+}
+
+/* Scoped Stationery Form Controls (Isolated from index.css global .input / blue focus rings) */
+.be-folio-root .be-auth-label {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--be-text-secondary);
+  margin-bottom: 0.45rem;
+}
+
+.be-folio-root .be-auth-input,
+html.light .be-folio-root .be-auth-input,
+html.dark .be-folio-root .be-auth-input {
+  width: 100%;
+  min-height: 44px;
+  padding-top: 0.625rem;
+  padding-bottom: 0.625rem;
+  background-color: #ffffff;
+  color: #181a1d;
+  border: 1px solid #c9c1b2;
+  border-radius: 2px;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  transition: border-color 150ms var(--be-ease), box-shadow 150ms var(--be-ease);
+}
+
+.be-folio-root .be-auth-input::placeholder {
+  color: #787e88;
+}
+
+.be-folio-root .be-auth-input:hover:not(:disabled),
+html.light .be-folio-root .be-auth-input:hover:not(:disabled),
+html.dark .be-folio-root .be-auth-input:hover:not(:disabled) {
+  border-color: #8b8376;
+}
+
+.be-folio-root .be-auth-input:focus,
+html.light .be-folio-root .be-auth-input:focus,
+html.dark .be-folio-root .be-auth-input:focus {
+  outline: none;
+  background-color: #ffffff;
+  border-color: #9e3f16;
+  box-shadow: 0 0 0 2px rgba(158, 63, 22, 0.16);
+}
+
+.be-folio-root .be-auth-input:disabled,
+html.light .be-folio-root .be-auth-input:disabled,
+html.dark .be-folio-root .be-auth-input:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+/* Reduced Motion Immediate Fallback */
+@media (prefers-reduced-motion: reduce) {
+  .be-folio-root *,
+  .be-folio-root *::before,
+  .be-folio-root *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .be-folio-root .be-raking-stage:hover {
+    transform: none !important;
+  }
+}

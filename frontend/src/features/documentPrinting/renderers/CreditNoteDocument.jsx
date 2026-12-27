@@ -57,6 +57,8 @@ function getCNItemTotal(item) {
  * Standard Sheet Layout (A4 / A5)
  */
 function SheetCreditNote({ creditNote, format = PRINT_FORMATS.A4, admin = null }) {
+  const isIGST = Boolean(creditNote.isIGST || (Number(creditNote.totals?.totalIGST) || 0) > 0);
+  const totalIGST = Number(creditNote.totals?.totalIGST ?? creditNote.totals?.totalGST) || 0;
   const firm = {
     firmName: admin?.firmName || creditNote.distributor?.firmName || 'BHARAT ENTERPRISE',
     firmAddress: admin?.firmAddress || creditNote.distributor?.firmAddress || '',
@@ -151,17 +153,36 @@ function SheetCreditNote({ creditNote, format = PRINT_FORMATS.A4, admin = null }
                   <td className="py-0">Total Taxable:</td>
                   <td className="text-right font-semibold">₹{(Number(creditNote.totals?.totalTaxable) || 0).toFixed(2)}</td>
                 </tr>
-                <tr>
-                  <td className="py-0">CGST:</td>
-                  <td className="text-right">₹{(Number(creditNote.totals?.totalCGST) || 0).toFixed(2)}</td>
-                </tr>
-                <tr>
-                  <td className="py-0">SGST:</td>
-                  <td className="text-right">₹{(Number(creditNote.totals?.totalSGST) || 0).toFixed(2)}</td>
-                </tr>
+                {isIGST ? (
+                  <tr>
+                    <td className="py-0">IGST:</td>
+                    <td className="text-right">₹{totalIGST.toFixed(2)}</td>
+                  </tr>
+                ) : (
+                  <>
+                    <tr>
+                      <td className="py-0">CGST:</td>
+                      <td className="text-right">₹{(Number(creditNote.totals?.totalCGST) || 0).toFixed(2)}</td>
+                    </tr>
+                    <tr>
+                      <td className="py-0">SGST:</td>
+                      <td className="text-right">₹{(Number(creditNote.totals?.totalSGST) || 0).toFixed(2)}</td>
+                    </tr>
+                  </>
+                )}
+                {(Number(creditNote.totals?.roundOff) || 0) !== 0 && (
+                  <tr>
+                    <td className="py-0">Round Off:</td>
+                    <td className="text-right font-mono">
+                      {Number(creditNote.totals.roundOff) >= 0
+                        ? `+₹${Number(creditNote.totals.roundOff).toFixed(2)}`
+                        : `-₹${Math.abs(Number(creditNote.totals.roundOff)).toFixed(2)}`}
+                    </td>
+                  </tr>
+                )}
                 <tr className="border-t border-black font-bold text-[11px]">
                   <td className="py-0.5">NET CREDIT:</td>
-                  <td className="text-right">₹{(Number(creditNote.totals?.netTotal) || 0).toFixed(2)}</td>
+                  <td className="text-right">₹{(Number(creditNote.totals?.netTotal) || 0).toLocaleString('en-IN', { minimumFractionDigits: creditNote.totals?.roundOff !== undefined ? 0 : 2, maximumFractionDigits: 2 })}</td>
                 </tr>
               </tbody>
             </table>
@@ -179,6 +200,10 @@ function SheetCreditNote({ creditNote, format = PRINT_FORMATS.A4, admin = null }
  */
 function ThermalCreditNote({ creditNote, format = PRINT_FORMATS.THERMAL_80, admin = null }) {
   const is58 = format === PRINT_FORMATS.THERMAL_58;
+  const isIGST = Boolean(creditNote.isIGST || (Number(creditNote.totals?.totalIGST) || 0) > 0);
+  const taxTotal = isIGST
+    ? (Number(creditNote.totals?.totalIGST ?? creditNote.totals?.totalGST) || 0)
+    : ((Number(creditNote.totals?.totalCGST) || 0) + (Number(creditNote.totals?.totalSGST) || 0));
   const firm = {
     firmName: admin?.firmName || creditNote.distributor?.firmName || 'BHARAT ENTERPRISE',
     firmPhone: admin?.firmPhone || creditNote.distributor?.firmPhone || '',
@@ -243,12 +268,22 @@ function ThermalCreditNote({ creditNote, format = PRINT_FORMATS.THERMAL_80, admi
           <span>₹{(Number(creditNote.totals?.totalTaxable) || 0).toFixed(2)}</span>
         </div>
         <div className="flex justify-between">
-          <span>Taxes:</span>
-          <span>₹{((Number(creditNote.totals?.totalCGST) || 0) + (Number(creditNote.totals?.totalSGST) || 0)).toFixed(2)}</span>
+          <span>{isIGST ? 'IGST:' : 'Taxes:'}</span>
+          <span>₹{taxTotal.toFixed(2)}</span>
         </div>
+        {(Number(creditNote.totals?.roundOff) || 0) !== 0 && (
+          <div className="flex justify-between">
+            <span>Round Off:</span>
+            <span>
+              {Number(creditNote.totals.roundOff) >= 0
+                ? `+₹${Number(creditNote.totals.roundOff).toFixed(2)}`
+                : `-₹${Math.abs(Number(creditNote.totals.roundOff)).toFixed(2)}`}
+            </span>
+          </div>
+        )}
         <div className="flex justify-between font-bold text-[10px] pt-0.5 border-t border-black">
           <span>CREDIT TOTAL:</span>
-          <span>₹{(Number(creditNote.totals?.netTotal) || 0).toFixed(2)}</span>
+          <span>₹{(Number(creditNote.totals?.netTotal) || 0).toLocaleString('en-IN', { minimumFractionDigits: creditNote.totals?.roundOff !== undefined ? 0 : 2, maximumFractionDigits: 2 })}</span>
         </div>
       </div>
 

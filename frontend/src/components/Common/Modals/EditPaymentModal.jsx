@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   X, 
@@ -13,16 +13,24 @@ import {
 import { createPortal } from 'react-dom';
 import { updatePayment, PAYMENT_METHODS } from '../../../services/credits/creditService';
 import { updateManualEntry } from '../../../services/entries/manualEntryService';
-import { formatCurrency } from '../../../utils/formatters';
+import { formatCurrency, formatDateForInput } from '../../../utils/formatters';
 
 export default function EditPaymentModal({
   isOpen,
   onClose,
   onSuccess,
-  payment, // { _id, amount, date, method, reference, invoiceNumber, invoiceId, notes, invoiceTotal, invoicePaidAmount, isManual }
+  payment,
   creditNotes = []
 }) {
-  const isManual = payment?.isManual || false;
+  const isManual = Boolean(payment?.isManual ?? payment?.isManualEntry);
+  const resolvedDate = payment?.date ?? payment?.paymentDate ?? payment?.entryDate;
+  const resolvedMethod = payment?.method ?? payment?.paymentMethod ?? 'Cash';
+  const resolvedReference = payment?.reference ?? payment?.referenceNumber ?? '';
+  const resolvedInvoiceId = payment?.invoiceId ?? payment?.invoice?._id ?? payment?.invoice;
+  const resolvedInvoiceNumber = payment?.invoiceNumber ?? payment?.invoice?.invoiceNumber ?? payment?.invoiceSnapshot?.invoiceNumber ?? '';
+  const resolvedInvoiceTotal = Number(payment?.invoiceTotal ?? payment?.invoice?.totals?.netTotal ?? payment?.invoiceSnapshot?.netTotal ?? 0);
+  const resolvedInvoicePaidAmount = Number(payment?.invoicePaidAmount ?? payment?.invoice?.paidAmount ?? 0);
+
   const [formData, setFormData] = useState({
     amount: '',
     paymentDate: '',
@@ -31,50 +39,54 @@ export default function EditPaymentModal({
     notes: ''
   });
   const [loading, setLoading] = useState(false);
+  const submitLockRef = useRef(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState(false);
 
-  // Populate form when modal opens with payment data
+  // Populate form when modal opens with payment data (normalizing both flat and populated shapes)
   useEffect(() => {
     if (isOpen && payment) {
       setFormData({
-        amount: payment.amount?.toString() || '',
-        paymentDate: payment.date 
-          ? new Date(payment.date).toISOString().split('T')[0] 
-          : new Date().toISOString().split('T')[0],
-        paymentMethod: payment.method || 'Cash',
-        referenceNumber: payment.reference || '',
-        notes: payment.notes || ''
+        amount: payment.amount !== undefined && payment.amount !== null ? String(payment.amount) : '',
+        paymentDate: resolvedDate
+          ? formatDateForInput(resolvedDate)
+          : formatDateForInput(new Date()),
+        paymentMethod: resolvedMethod,
+        referenceNumber: resolvedReference,
+        notes: payment.notes || payment.description || ''
       });
       setError('');
       setSuccess(false);
     }
-  }, [isOpen, payment]);
+  }, [isOpen, payment, resolvedDate, resolvedMethod, resolvedReference]);
 
   // Max allowed = effectively remaining on invoice + this payment's current amount
   const getMaxAmount = () => {
     if (!payment || isManual) return Infinity;
     
     // Calculate credit note deduction for this specific invoice
-    const cnDeduction = creditNotes.reduce((sum, cn) => {
-      const invId = cn.invoiceId?._id?.toString() || cn.invoiceId?.toString();
-      const targetId = payment.invoiceId?.toString();
-      if (invId === targetId) {
-        return sum + (cn.totals?.netTotal || 0);
-      }
-      return sum;
-    }, 0);
+    const targetId = resolvedInvoiceId?._id?.toString?.() || resolvedInvoiceId?.toString?.() || '';
+    const cnDeduction = targetId
+      ? creditNotes.reduce((sum, cn) => {
+          const invId = cn.invoiceId?._id?.toString() || cn.invoiceId?.toString();
+          if (invId === targetId) {
+            return sum + (Number(cn.totals?.netTotal) || 0);
+          }
+          return sum;
+        }, 0)
+      : 0;
 
-    const remaining = (payment.invoiceTotal || 0) - (payment.invoicePaidAmount || 0);
+    const remaining = resolvedInvoiceTotal - resolvedInvoicePaidAmount;
     const effectiveRemaining = Math.max(0, remaining - cnDeduction);
     
     // The max they can set this payment to is what's currently effectively remaining 
     // PLUS the amount of this payment itself (since we are replacing it)
-    return parseFloat((effectiveRemaining + (payment.amount || 0)).toFixed(2));
+    return parseFloat((effectiveRemaining + (Number(payment.amount) || 0)).toFixed(2));
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submitLockRef.current) return;
     setError('');
 
     const amount = parseFloat(formData.amount);
@@ -89,6 +101,7 @@ export default function EditPaymentModal({
       return;
     }
 
+    submitLockRef.current = true;
     setLoading(true);
 
     try {
@@ -121,6 +134,7 @@ export default function EditPaymentModal({
     } catch (err) {
       setError(err.message || 'Failed to update payment');
     } finally {
+      submitLockRef.current = false;
       setLoading(false);
     }
   };
@@ -169,7 +183,7 @@ export default function EditPaymentModal({
                 <div>
                   <h2 className="text-lg font-semibold text-slate-100">{isManual ? 'Edit Manual Entry' : 'Edit Payment'}</h2>
                   {payment && (
-                    <p className="text-sm text-slate-400">{isManual ? payment.reference : payment.invoiceNumber}</p>
+                    <p className="text-sm text-slate-400">{isManual ? resolvedReference : resolvedInvoiceNumber}</p>
                   )}
                 </div>
               </div>
@@ -221,7 +235,7 @@ export default function EditPaymentModal({
                         <div>
                           <span className="text-slate-400">Invoice Total:</span>
                           <span className="ml-2 text-slate-100 font-medium">
-                            {formatCurrency(payment.invoiceTotal || 0)}
+                            {formatCurrency(resolvedInvoiceTotal)}
                           </span>
                         </div>
                         <div>

@@ -39,6 +39,59 @@ Version 3.0.0 delivers a ground-up dual-plane architectural transformation, esta
 
 ---
 
+## 🚀 Release v2.14.0 — Financial Precision, Auto-Settled Cash Bills, Atomic Parallel FIFO & PWA
+
+Version 2.14.0 is a comprehensive stabilization release enforcing canonical rupee rounding, auto-settled Cash bills, atomic parallel FIFO payment allocation, transactional purchase/inventory safety, mobile buffering recovery, hardened exports/CI, and an installable PWA with the engraved **BharatBrandMark** seal icons.
+
+### 💎 Key Highlights (v2.14.0)
+
+- **Canonical Integer Rupee Rounding & Residual GST Split**  
+  Stores `totals.rawNetTotal`, `totals.roundOff`, and rounded integer `totals.netTotal` across invoices and credit notes with visible **Round Off** rows across create, view, print, thermal, and PDF views.
+- **Auto-Settled Cash Invoices & Atomic Parallel FIFO Payments**  
+  Cash bills automatically create a matching `Payment` record (`isCashBillPayment: true`) visible in Payments/Collections. Added `POST /api/payments/fifo` to allocate multi-bill FIFO payments atomically in parallel while preserving **separate individual records** per invoice and manual entry.
+- **Purchases, Inventory, Reports & Analytics Accuracy**  
+  Enforced `session.withTransaction` across purchases and stock adjustments, preserved `0%` exempt GST, scoped supplier spend/ledger to `COMPLETED`, fixed per-customer Credit Note capping and IST boundaries across reports/dashboard/analytics, and eliminated `3N` N+1 loops in employee analytics.
+- **Frontend Reliability, Mobile Buffering Recovery & PWA Installability**  
+  Fixed `ReferenceError` crashes, normalized `EditPaymentModal`, added `ErrorBoundary` + `vite:preloadError` recovery, eliminated infinite skeleton/timeout retry traps, isolated multi-tenant caches, and shipped `manifest.webmanifest`, safe Network-First `sw.js`, and **BharatBrandMark** statutory seal PNG icons (`192`, `512`, `512-maskable`, `apple-touch-icon`).
+- **Export, Tooling & CI Hardening**  
+  Added UTF-8 BOM + CSV formula neutralization, WinAnsi-safe `Rs.` PDF summaries, pre-fetch count/date-span guards, expanded `backend/tsconfig.json`, added `check:js` (`node --check`), tightened GitHub CI on `dev` and `master`, and guarded destructive seed/maintenance scripts.
+
+---
+
+## 🚀 Release v2.13.0 — Inter-State IGST Billing, Credit Note Inheritance & Exact GST Reporting
+
+Version 2.13.0 introduces first-class inter-state **IGST** billing across invoice creation, editing, viewing, printing, PDF/Excel/CSV exports, shared public links, credit notes, and GST slab reporting.
+
+### 💎 Key Highlights (v2.13.0)
+
+- **Out-of-State Bill (IGST) Toggle on Invoice View & Create/Edit**  
+  Added **"Out-of-State Bill (IGST)"** controls on `InvoiceViewPage` and `InvoiceCreatePage`, persisting `isIGST`, `items[].igstAmount`, and `totals.totalIGST` in MongoDB while routing 100% of GST to IGST with zero `netTotal` or ledger drift.
+- **Full Print, PDF, Public Share & Export Parity**  
+  Updated A4/A5 sheet (`1x Full`, `2x Half`, `1x Half`) and `80mm`/`58mm` thermal invoice/credit-note renderers, dynamic multi-line A4 Portrait PDFKit exports (`drawSingleInvoicePDF` with WinAnsi `-Rs.` parity & zero blank page overflow), sanitized public share DTOs (`PublicInvoicePage`), and Excel/CSV exports.
+- **Credit Note IGST Inheritance & Guardrail**  
+  Credit Notes inherit `isIGST` from the parent invoice, and tax-regime toggling on an invoice is locked once a Credit Note has been issued to prevent Section 34 GST mismatches.
+- **Exact DB-Aggregated GST Breakdown**  
+  Upgraded `gstReportController` and `GstReportPage` from an estimated 50/50 split to exact item-level `Taxable`, `CGST`, `SGST`, `IGST`, and `Total GST` aggregations.
+
+---
+
+## 🚀 Release v2.12.0 — Editorial Landing Redesign, Auth Sheet UI & Print Format Parity
+
+Version 2.12.0 introduces a tactile archival stationery visual identity across the public landing experience and authentication pages while replacing static mockup screenshots with interactive domain demonstrations.
+
+### 💎 Key Highlights (v2.12.0)
+
+- **Intaglio Editorial Surface & Typography System**  
+  Migrated the landing experience to calibrated archival paper, linen cotton twill, and matte graphite textures accented by oxidized copper and steel blueprint rules, pairing `Bricolage Grotesque`, `Archivo`, and `JetBrains Mono` typography (`DESIGN.md`, `PRODUCT.md`).
+- **Interactive Real-Format Billing & Print Atelier**  
+  Replaced static illustrations and 28 mockup PNG/WebP screenshots with live interactive previews across `A4 Dual Copy`, `A4 Full`, `80mm POS`, and `58mm POS` presets, GST slab unpacking (`0%`–`28%`), line discounts, 1–18 item scaling, and the A5 half-sheet 12-row capacity notice.
+- **Interactive FEFO Batch, Customer Khata & Telemetry Modules**  
+  Added live interactive demonstrations for keyboard-accessible workflow stages (`01`–`05`), Auto-FEFO vs manual multi-batch splits, party Khata statement reconciliation (`Debit`, `Credit`, `Balance`), SVG GST/sales visualizations, and billing-cycle plan pricing.
+- **Centered Split Stationery Authentication Pages**  
+  Redesigned `LoginPage` and `RegisterPage` on physical ivory ledger sheets with vertically and horizontally centered responsive split framing, referral banner support, invite key toggle, Light/Dark switching, and instant Demo Mode navigation.
+
+---
+
 ## 🚀 Release v2.11.0 — Enterprise Security Hardening & Session Protection
 
 Version 2.11.0 delivers a defense-in-depth security hardening suite protecting authentication, multi-tenant access, database resources, and financial transactions.
@@ -158,13 +211,13 @@ Access is gated at the API middleware and frontend UI navigation layers:
 
 | Layer | Technologies |
 | :--- | :--- |
-| **Frontend** | React 18, Vite, TanStack Query, TanStack Virtual, SWR, Tailwind CSS, Lucide Icons |
-| **Animation & Gestures** | Framer Motion with custom `usePerformanceMode` hardware throttle, Touch swipe listeners |
+| **Frontend** | React 19, Vite, TanStack Query, TanStack Virtual, SWR, Tailwind CSS, Lucide Icons |
+| **Animation & Gestures** | GSAP + Framer Motion with `usePerformanceMode` hardware throttle, Touch swipe listeners |
 | **Backend API** | Node.js, Express.js (v5), TypeScript (SaaS, Purchases, Inventory, Analytics, Exports) |
-| **Database** | MongoDB 6+ with Mongoose schemas, transactions, and Change Streams (`StockChangeStream`) |
-| **Authentication** | JWT cookies/headers, Bcrypt password hashing, Tenant isolation resolver |
-| **Payments & SaaS** | Razorpay Node.js SDK, Webhook HMAC signature verification |
-| **Document Export** | Modular Export Engine (ExcelJS, PDFKit, CSV streaming) with 50,000-row safety limits |
+| **Database** | MongoDB with Mongoose schemas, ACID transactions (`session.withTransaction`), Change Streams |
+| **Authentication** | Cookie-only `httpOnly` JWT sessions (`withCredentials: true`), Bcrypt password hashing, `tenantId` isolation |
+| **Payments & SaaS** | Razorpay Node.js SDK, Webhook HMAC verification, Direct support renewal workflow |
+| **Document Export** | Modular Export Engine (ExcelJS, PDFKit dynamic A4 Portrait layout, CSV streaming) with 50,000-row safety limits |
 
 ---
 
@@ -213,11 +266,14 @@ Access is gated at the API middleware and frontend UI navigation layers:
 - `GET /api/analytics/inventory/expiry-risk` — Upcoming batch expiry horizons (30/60/90 days)
 - `GET /api/analytics/inventory/velocity` — Fast-moving vs. slow-moving inventory analysis
 
-### Invoices, Customers & Payments
+### Invoices, Public Sharing, Customers & Payments
 - `GET /api/invoices` — Search invoices with server-side filtering
 - `GET /api/customers` — Paginated customer directory with relevance-ranked search and live outstanding balances
-- `POST /api/invoices` — Create invoice with automated or manual batch allocation
-- `POST /api/credit-notes` — Create sales return credit note
+- `POST /api/invoices` — Create invoice (Intra-State `CGST+SGST` or Out-of-State `IGST`) with automated FEFO or manual batch split
+- `PUT /api/invoices/:id/tax-type` — Toggle `isIGST` tax regime with optimistic concurrency & Credit Note lock guard
+- `GET /api/public/invoice/:token` & `/api/public/invoice/:token/pdf` — Tokenized public invoice DTO view & sanitized single-page A4 PDF
+- `POST /api/credit-notes` — Create sales return credit note (inherits `isIGST` from parent invoice)
+- `GET /api/reports/gst` — Exact item-level slab-wise GST aggregation (`Taxable`, `CGST`, `SGST`, `IGST`, `Total GST`)
 - `GET /api/customers/:id/ledger` — Unified running financial ledger
 - `GET /api/payments/collections` — Daily collections aggregated by payment mode
 
@@ -250,11 +306,25 @@ Frontend runs at `http://localhost:3000` (or `http://localhost:5173`).
 
 ---
 
-## 📄 Documentation
+## 📄 Documentation & AI Discovery
 
 - **User Guide**: [docs/USER_GUIDE.md](docs/USER_GUIDE.md)
+- **Print Positioning Architecture**: [frontend/PRINT-POSITIONING-GUIDE.md](frontend/PRINT-POSITIONING-GUIDE.md)
 - **Version History & Notes**: [CHANGELOG.md](CHANGELOG.md)
-- **Legal Terms**: Accessible in-app at `/terms` and `/privacy-policy`
+- **AI / LLM Discovery Index**: [`frontend/public/llms.txt`](frontend/public/llms.txt) & [`frontend/public/llms-full.txt`](frontend/public/llms-full.txt) (served live at `/llms.txt`, `/llms-full.txt`, `/landing.md`, and `/docs/*.md`)
+- **Legal Policies**: [PRIVACY_POLICY.md](PRIVACY_POLICY.md), [TERMS_AND_CONDITIONS.md](TERMS_AND_CONDITIONS.md), and in-app `/terms` & `/privacy-policy`
+
+---
+
+## 🧪 Verification Suites
+
+```bash
+cd backend
+npx tsc --noEmit
+npx tsx scripts/testInvoicePrintingRegression.ts
+npx tsx scripts/testInvoiceIGST.ts
+npx tsx scripts/testInvoiceSharing.ts
+```
 
 ---
 

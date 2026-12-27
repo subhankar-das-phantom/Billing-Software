@@ -1,10 +1,11 @@
 const mongoose = require('mongoose');
 const Invoice = require('../../models/Invoice');
 const CreditNote = require('../../models/CreditNote');
+const Payment = require('../../models/Payment');
 const Product = require('../../models/Product');
 const Customer = require('../../models/Customer');
 const Admin = require('../../models/Admin');
-const { calculateItemAmounts, calculateInvoiceTotals } = require('../../utils/invoiceCalculator');
+const { calculateItemAmounts, calculateInvoiceTotals, round } = require('../../utils/invoiceCalculator');
 const { numberToWords } = require('../../utils/numberToWords');
 const { getAttribution } = require('../../middleware/auth');
 const { trackActivity, ACTIVITY_TYPES } = require('../../utils/activityTracker');
@@ -65,8 +66,17 @@ const isRetryableInvoiceTransactionError = (error) => {
   );
 };
 
-const round2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
+const round2 = round;
 const getRoundedNumber = (n) => round2(Number(n) || 0);
+const getInvoiceCreditNoteTotal = async (invoiceId, tenantId, session = null) => {
+  const agg = CreditNote.aggregate([
+    { $match: { invoiceId, tenantId } },
+    { $group: { _id: null, total: { $sum: { $ifNull: ['$totals.netTotal', 0] } } } }
+  ]);
+  if (session) agg.session(session);
+  const result = await agg;
+  return getRoundedNumber(result[0]?.total);
+};
 const INVOICE_STATUSES = new Set(['Created', 'Printed', 'Cancelled']);
 const PAYMENT_STATUSES = new Set(['Unpaid', 'Partial', 'Paid']);
 
@@ -81,13 +91,15 @@ const buildInvoiceItem = ({
   expiryDate,
   schemeDiscount = 0,
   batchAllocations,
-  allocationMode
+  allocationMode,
+  isIGST = false
 }) => {
   const amounts = calculateItemAmounts(
     quantitySold,
     ratePerUnit,
     gstPercentage,
-    schemeDiscount
+    schemeDiscount,
+    isIGST
   );
 
   return {
@@ -111,7 +123,7 @@ const buildInvoiceItem = ({
   };
 };
 
-const splitInvoiceItemByBatchAllocations = ({ product, item, allocations, allocationMode }) => {
+const splitInvoiceItemByBatchAllocations = ({ product, item, allocations, allocationMode, isIGST = false }) => {
   let remainingSold = Number(item.quantitySold) || 0;
   const splitItemsByKey = new Map();
 
@@ -150,7 +162,8 @@ const splitInvoiceItemByBatchAllocations = ({ product, item, allocations, alloca
         existing.quantitySold,
         existing.ratePerUnit,
         existing.product.gstPercentage,
-        existing.schemeDiscount
+        existing.schemeDiscount,
+        isIGST
       ));
       continue;
     }
@@ -166,20 +179,22 @@ const splitInvoiceItemByBatchAllocations = ({ product, item, allocations, alloca
       expiryDate: allocation.expiryDate,
       schemeDiscount: item.schemeDiscount || 0,
       batchAllocations: [allocation],
-      allocationMode
+      allocationMode,
+      isIGST
     }));
   }
 
   return [...splitItemsByKey.values()];
 };
 
-const derivePaymentStatus = (totalAmount, paidAmount) => {
+const derivePaymentStatus = (totalAmount, paidAmount, creditNoteTotal = 0) => {
   const roundedTotal = getRoundedNumber(totalAmount);
   const roundedPaid = getRoundedNumber(paidAmount);
-  const remaining = round2(roundedTotal - roundedPaid);
+  const roundedCN = getRoundedNumber(creditNoteTotal);
+  const remaining = round2(roundedTotal - roundedPaid - roundedCN);
 
-  if (remaining <= 0 && roundedPaid > 0) return 'Paid';
-  if (roundedPaid > 0) return 'Partial';
+  if (remaining <= 0 && (roundedPaid > 0 || roundedCN > 0 || roundedTotal === 0)) return 'Paid';
+  if (roundedPaid > 0 || roundedCN > 0) return 'Partial';
   return 'Unpaid';
 };
 
@@ -371,7 +386,7 @@ exports.getInvoices = async (req, res, next) => {
       query.$or = primaryConditions;
     }
 
-    const sort = { invoiceDate: -1 };
+    const sort = { invoiceDate: -1, _id: -1 };
     const usePayableFilter = shouldUsePayableFilter(req.query, paymentStatuses);
     const { invoices, total } = usePayableFilter
       ? await getInvoicesWithCreditNotesPage(query, { sort, skip, limit, payableOnly: true })
@@ -484,7 +499,7 @@ exports.getCustomerInvoices = async (req, res, next) => {
     };
     const { paymentStatuses } = applyInvoiceStatusFilters(query, req.query);
 
-    const sort = { invoiceDate: -1 };
+    const sort = { invoiceDate: -1, _id: -1 };
     const usePayableFilter = shouldUsePayableFilter(req.query, paymentStatuses);
     const includeCreditNoteTotals = String(req.query.includeCreditNoteTotals || 'true').toLowerCase() !== 'false';
     const { invoices, total } = usePayableFilter || includeCreditNoteTotals
@@ -560,6 +575,7 @@ exports.createInvoice = async (req, res, next) => {
     try {
       const { customerId, items, paymentType, notes, isBatchTrackingEnabled } = req.body;
       const paymentTypeToUse = paymentType || 'Credit';
+      const isIGST = Boolean(req.body?.isIGST);
 
       // Validate customer
       const customer = await Customer.findOne({
@@ -632,7 +648,10 @@ exports.createInvoice = async (req, res, next) => {
     // Pre-merge identical items (same product + rate + discount)
     const mergedItemsMap = {};
     items.forEach((item) => {
-      const rate = item.ratePerUnit || productMap.get(String(item.productId))?.rate || productMap.get(String(item.productId))?.newMRP;
+      const productRef = productMap.get(String(item.productId));
+      const rate = item.ratePerUnit !== undefined && item.ratePerUnit !== null
+        ? Number(item.ratePerUnit)
+        : (productRef?.rate ?? productRef?.newMRP ?? 0);
       const key = `${item.productId}_${rate}_${item.schemeDiscount || 0}`;
       if (mergedItemsMap[key]) {
         mergedItemsMap[key].quantitySold += item.quantitySold;
@@ -684,7 +703,9 @@ exports.createInvoice = async (req, res, next) => {
       }
       stockDeductions.set(productId, nextReservedQty);
 
-      const rateToUse = item.ratePerUnit || product.rate || product.newMRP;
+      const rateToUse = item.ratePerUnit !== undefined && item.ratePerUnit !== null
+        ? Number(item.ratePerUnit)
+        : (product.rate ?? product.newMRP ?? 0);
 
       processedItems.push(buildInvoiceItem({
         product,
@@ -695,7 +716,8 @@ exports.createInvoice = async (req, res, next) => {
         gstPercentage: product.gstPercentage,
         batchNo: product.batchNo || '',
         expiryDate: product.expiryDate || null,
-        schemeDiscount: item.schemeDiscount || 0
+        schemeDiscount: item.schemeDiscount || 0,
+        isIGST
       }));
     }
 
@@ -730,6 +752,7 @@ exports.createInvoice = async (req, res, next) => {
       items: processedItems,
       totals,
       paymentType: paymentTypeToUse,
+      isIGST,
       paidAmount: initialPaidAmount,
       paymentStatus: initialPaymentStatus,
       notes,
@@ -758,7 +781,7 @@ exports.createInvoice = async (req, res, next) => {
 
       stockUpdateOperations.push({
         updateOne: {
-          filter: { _id: product._id, tenantId },
+          filter: { _id: product._id, tenantId, currentStockQty: { $gte: deductedQty } },
           update: {
             $inc: { currentStockQty: -deductedQty, stockVersion: 1 },
             $push: {
@@ -778,7 +801,14 @@ exports.createInvoice = async (req, res, next) => {
     }
 
     if (stockUpdateOperations.length > 0) {
-      await Product.bulkWrite(stockUpdateOperations, { session });
+      const bulkResult = await Product.bulkWrite(stockUpdateOperations, { session });
+      if ((bulkResult.modifiedCount || 0) !== stockUpdateOperations.length) {
+        await session.abortTransaction();
+        return res.status(400).json({
+          success: false,
+          message: 'Insufficient stock for one or more products due to a concurrent sale. Please retry.'
+        });
+      }
     }
 
     if (!enableBatchTracking) {
@@ -858,7 +888,8 @@ exports.createInvoice = async (req, res, next) => {
           product,
           item: originalItem,
           allocations,
-          allocationMode: originalItem.allocationMode || 'AUTO'
+          allocationMode: originalItem.allocationMode || 'AUTO',
+          isIGST
         }));
       }
 
@@ -874,16 +905,43 @@ exports.createInvoice = async (req, res, next) => {
 
     const effectivePayableTotal = totals.finalTotal ?? totals.netTotal;
 
+    // Auto-settle Cash invoices by creating a full Payment record visible in Payments tab
+    if (paymentTypeToUse === 'Cash') {
+      invoice[0].paidAmount = effectivePayableTotal;
+      invoice[0].paymentStatus = 'Paid';
+      await invoice[0].save({ session });
+
+      if (effectivePayableTotal > 0) {
+        await Payment.create([{
+          tenantId,
+          invoice: invoice[0]._id,
+          customer: customer._id,
+          amount: effectivePayableTotal,
+          paymentDate: invoice[0].invoiceDate,
+          paymentMethod: 'Cash',
+          referenceNumber: '',
+          notes: `Auto-recorded payment for Cash invoice ${invoiceNumber}`,
+          isCashBillPayment: true,
+          invoiceSnapshot: {
+            invoiceNumber,
+            invoiceDate: invoice[0].invoiceDate,
+            netTotal: effectivePayableTotal
+          },
+          createdBy: getAttribution(req)
+        }], { session });
+      }
+    }
+
     // Update customer stats
     const customerUpdate = {
-      $inc: { 
+      $inc: {
         totalPurchases: effectivePayableTotal,
         invoiceCount: 1
       },
       lastInvoiceDate: new Date()
     };
 
-    // If Credit invoice, add to outstanding balance
+    // If Credit invoice, add to outstanding balance (Cash bills are auto-settled above)
     if (paymentTypeToUse === 'Credit') {
       customerUpdate.$inc.outstandingBalance = effectivePayableTotal;
     }
@@ -901,8 +959,8 @@ exports.createInvoice = async (req, res, next) => {
 
     await session.commitTransaction();
 
-    // Invalidate GST report cache
-    invalidateGstReportCache(invoice[0].invoiceDate);
+    // Invalidate GST report cache (tenant-scoped)
+    invalidateGstReportCache(invoice[0].invoiceDate, tenantId);
 
     // Track employee activity
     trackActivity(req, ACTIVITY_TYPES.INVOICE_CREATED, { amount: effectivePayableTotal });
@@ -1222,8 +1280,15 @@ exports.updateInvoice = async (req, res, next) => {
     //   Same product + same rate + same discount → merge into one line
     //   Same product + different rate or discount → keep separate lines
     //
+    const resolvedIsIGST = req.body?.isIGST !== undefined
+      ? Boolean(req.body.isIGST)
+      : Boolean(existingInvoice.isIGST);
+
     const mergeKey = (item, index) => {
-      const rate = item.ratePerUnit || productMap[item.productId.toString()]?.rate || productMap[item.productId.toString()]?.newMRP;
+      const productRef = productMap[item.productId.toString()];
+      const rate = item.ratePerUnit !== undefined && item.ratePerUnit !== null
+        ? Number(item.ratePerUnit)
+        : (productRef?.rate ?? productRef?.newMRP ?? 0);
       return `${item.productId}_${rate}_${item.schemeDiscount || 0}`;
     };
 
@@ -1263,7 +1328,9 @@ exports.updateInvoice = async (req, res, next) => {
         });
       }
 
-      const rateToUse = item.ratePerUnit || product.rate || product.newMRP;
+      const rateToUse = item.ratePerUnit !== undefined && item.ratePerUnit !== null
+        ? Number(item.ratePerUnit)
+        : (product.rate ?? product.newMRP ?? 0);
       const pItem = buildInvoiceItem({
         product,
         quantitySold: item.quantitySold,
@@ -1273,7 +1340,8 @@ exports.updateInvoice = async (req, res, next) => {
         gstPercentage: product.gstPercentage,
         batchNo: product.batchNo || '',
         expiryDate: product.expiryDate || null,
-        schemeDiscount: item.schemeDiscount || 0
+        schemeDiscount: item.schemeDiscount || 0,
+        isIGST: resolvedIsIGST
       });
 
       const totalQty = item.quantitySold + (item.freeQuantity || 0);
@@ -1303,7 +1371,8 @@ exports.updateInvoice = async (req, res, next) => {
           product,
           item,
           allocations,
-          allocationMode: isManualMode ? 'MANUAL' : 'AUTO'
+          allocationMode: isManualMode ? 'MANUAL' : 'AUTO',
+          isIGST: resolvedIsIGST
         }));
         continue;
       } else if (batchManagedProducts.has(product._id.toString())) {
@@ -1325,7 +1394,7 @@ exports.updateInvoice = async (req, res, next) => {
       processedItems.push(pItem);
     }
 
-    // ── STEP 7: Calculate totals ───────────────────────────────────────
+    // ── STEP 7: Calculate totals & validate against existing payments/credit notes
     const totals = calculateInvoiceTotals(processedItems);
     totals.amountInWords = numberToWords(totals.finalTotal ?? totals.netTotal);
 
@@ -1340,9 +1409,62 @@ exports.updateInvoice = async (req, res, next) => {
       });
     }
 
+    const existingCreditNotes = await CreditNote.find({
+      invoiceId: existingInvoice._id,
+      tenantId
+    }).session(session).lean();
+    const creditNoteTotal = round2(existingCreditNotes.reduce((sum, cn) => sum + (Number(cn.totals?.netTotal) || 0), 0));
+
+    // Validate edited quantities do not drop below already-returned Credit Note quantities
+    if (existingCreditNotes.length > 0) {
+      const returnedByProduct = {};
+      for (const cn of existingCreditNotes) {
+        for (const cnItem of (cn.items || [])) {
+          const pid = cnItem.productId?.toString();
+          if (pid) returnedByProduct[pid] = (returnedByProduct[pid] || 0) + (Number(cnItem.quantityReturned) || 0);
+        }
+      }
+      const newSoldByProduct = {};
+      for (const pItem of processedItems) {
+        const pid = pItem.product._id.toString();
+        newSoldByProduct[pid] = (newSoldByProduct[pid] || 0) + (Number(pItem.quantitySold) || 0);
+      }
+      for (const [pid, returnedQty] of Object.entries(returnedByProduct)) {
+        if ((newSoldByProduct[pid] || 0) < returnedQty) {
+          await session.abortTransaction();
+          return res.status(400).json({
+            success: false,
+            message: `Cannot reduce quantity below already returned quantity (${returnedQty}) for product ${productMap[pid]?.productName || pid}`
+          });
+        }
+      }
+    }
+
+    const autoCashPayment = await Payment.findOne({
+      tenantId,
+      invoice: existingInvoice._id,
+      isCashBillPayment: true
+    }).session(session);
+    const oldPaidAmount = getRoundedNumber(existingInvoice.paidAmount);
+    const newPaymentType = paymentType || existingInvoice.paymentType;
+    const isCustomerChanging = Boolean(customerId && customerId !== existingInvoice.customer._id.toString());
+
     // ── STEP 8: Resolve customer ───────────────────────────────────────
     let customer = existingInvoice.customer;
-    if (customerId && customerId !== existingInvoice.customer._id.toString()) {
+    if (isCustomerChanging) {
+      const nonAutoPaymentCount = await Payment.countDocuments({
+        tenantId,
+        invoice: existingInvoice._id,
+        isCashBillPayment: { $ne: true }
+      }).session(session);
+      if (creditNoteTotal > 0 || nonAutoPaymentCount > 0) {
+        await session.abortTransaction();
+        return res.status(400).json({
+          success: false,
+          message: 'Cannot change customer on an invoice with recorded payments or credit notes'
+        });
+      }
+
       const newCustomer = await Customer.findOne({
         _id: customerId,
         tenantId
@@ -1350,6 +1472,10 @@ exports.updateInvoice = async (req, res, next) => {
       if (!newCustomer) {
         await session.abortTransaction();
         return res.status(404).json({ success: false, message: 'Customer not found' });
+      }
+      if (newCustomer.isActive === false) {
+        await session.abortTransaction();
+        return res.status(400).json({ success: false, message: 'Cannot assign invoice to an inactive customer' });
       }
       customer = {
         _id: newCustomer._id,
@@ -1361,51 +1487,118 @@ exports.updateInvoice = async (req, res, next) => {
       };
     }
 
-    // ── STEP 9: Update customer stats (delta-based) ────────────────────
-    const totalsDelta = totals.netTotal - existingInvoice.totals.netTotal;
-    if (totalsDelta !== 0) {
-      const updatedCust = await Customer.findOneAndUpdate(
-        { _id: customer._id, tenantId },
-        { $inc: { totalPurchases: totalsDelta }, lastInvoiceDate: new Date() },
-        { session, new: true }
-      );
-      // Clamp — never allow negative totalPurchases
-      if (updatedCust && updatedCust.totalPurchases < 0) {
-        await Customer.findOneAndUpdate(
-          { _id: customer._id, tenantId },
-          { $set: { totalPurchases: 0 } },
-          { session }
-        );
+    // ── STEP 9: Synchronize auto-cash payment & customer stats ─────────
+    let effectivePaidAmount = oldPaidAmount;
+    const manualPaidAmount = Math.max(0, round2(oldPaidAmount - (autoCashPayment ? getRoundedNumber(autoCashPayment.amount) : 0)));
+
+    if (newPaymentType === 'Cash') {
+      const targetAutoAmt = Math.max(0, round2(totals.netTotal - manualPaidAmount - creditNoteTotal));
+      if (totals.netTotal < round2(manualPaidAmount + creditNoteTotal)) {
+        await session.abortTransaction();
+        return res.status(400).json({
+          success: false,
+          message: `Invoice total (₹${totals.netTotal}) cannot be reduced below already paid and credited amount (₹${round2(manualPaidAmount + creditNoteTotal)})`
+        });
+      }
+
+      if (autoCashPayment) {
+        if (targetAutoAmt > 0) {
+          autoCashPayment.amount = targetAutoAmt;
+          autoCashPayment.customer = customer._id;
+          autoCashPayment.invoiceSnapshot = {
+            invoiceNumber: existingInvoice.invoiceNumber,
+            invoiceDate: existingInvoice.invoiceDate,
+            netTotal: totals.netTotal
+          };
+          await autoCashPayment.save({ session });
+        } else {
+          await Payment.deleteOne({ _id: autoCashPayment._id, tenantId }, { session });
+        }
+      } else if (targetAutoAmt > 0) {
+        await Payment.create([{
+          tenantId,
+          invoice: existingInvoice._id,
+          customer: customer._id,
+          amount: targetAutoAmt,
+          paymentDate: existingInvoice.invoiceDate || new Date(),
+          paymentMethod: 'Cash',
+          referenceNumber: '',
+          notes: `Auto-recorded payment for Cash invoice ${existingInvoice.invoiceNumber}`,
+          isCashBillPayment: true,
+          invoiceSnapshot: {
+            invoiceNumber: existingInvoice.invoiceNumber,
+            invoiceDate: existingInvoice.invoiceDate,
+            netTotal: totals.netTotal
+          },
+          createdBy: getAttribution(req)
+        }], { session });
+      }
+      effectivePaidAmount = round2(manualPaidAmount + targetAutoAmt);
+    } else {
+      // Credit invoice: remove auto-cash settlement if switching Cash -> Credit
+      if (autoCashPayment) {
+        await Payment.deleteOne({ _id: autoCashPayment._id, tenantId }, { session });
+        effectivePaidAmount = manualPaidAmount;
+      }
+      if (totals.netTotal < round2(effectivePaidAmount + creditNoteTotal)) {
+        await session.abortTransaction();
+        return res.status(400).json({
+          success: false,
+          message: `Invoice total (₹${totals.netTotal}) cannot be reduced below already paid and credited amount (₹${round2(effectivePaidAmount + creditNoteTotal)})`
+        });
       }
     }
 
-    // Recalculate paymentStatus based on new total vs existing paidAmount
-    const newPaymentStatus = derivePaymentStatus(totals.netTotal, existingPaidAmount);
+    const oldUnpaid = Math.max(0, round2(getRoundedNumber(existingInvoice.totals.netTotal) - oldPaidAmount - creditNoteTotal));
+    const newUnpaid = Math.max(0, round2(totals.netTotal - effectivePaidAmount - creditNoteTotal));
+    const newPaymentStatus = derivePaymentStatus(totals.netTotal, effectivePaidAmount, creditNoteTotal);
 
-    // Outstanding balance delta for Credit invoices
-    // Use actual unpaid amounts (not raw totalsDelta) to account for paidAmount
-    const oldPaymentType = existingInvoice.paymentType;
-    const newPaymentType = paymentType || existingInvoice.paymentType;
-    let outstandingDelta = 0;
-    if (oldPaymentType === 'Credit' && newPaymentType === 'Credit') {
-      // Old unpaid = what was still owed before edit
-      // New unpaid = what is owed after edit
-      const oldUnpaid = Math.max(0, existingInvoice.totals.netTotal - existingPaidAmount);
-      const newUnpaid = Math.max(0, totals.netTotal - existingPaidAmount);
-      outstandingDelta = newUnpaid - oldUnpaid;
-    } else if (oldPaymentType === 'Credit' && newPaymentType !== 'Credit') {
-      // Switching away from Credit — remove whatever was unpaid
-      outstandingDelta = -Math.max(0, existingInvoice.totals.netTotal - existingPaidAmount);
-    } else if (oldPaymentType !== 'Credit' && newPaymentType === 'Credit') {
-      // Switching to Credit — add the new unpaid amount
-      outstandingDelta = Math.max(0, totals.netTotal - existingPaidAmount);
-    }
-    if (outstandingDelta !== 0) {
+    if (isCustomerChanging) {
+      // Reverse full old invoice from old customer
+      const oldInc = {
+        totalPurchases: -getRoundedNumber(existingInvoice.totals.netTotal),
+        invoiceCount: -1
+      };
+      if (oldUnpaid > 0) oldInc.outstandingBalance = -oldUnpaid;
+      const prevCust = await Customer.findOneAndUpdate(
+        { _id: existingInvoice.customer._id, tenantId },
+        { $inc: oldInc },
+        { session, new: true }
+      );
+      if (prevCust && prevCust.totalPurchases < 0) {
+        await Customer.updateOne({ _id: prevCust._id, tenantId }, { $set: { totalPurchases: 0 } }, { session });
+      }
+
+      // Apply full new invoice to new customer
+      const newInc = {
+        totalPurchases: totals.netTotal,
+        invoiceCount: 1
+      };
+      if (newUnpaid > 0) newInc.outstandingBalance = newUnpaid;
       await Customer.findOneAndUpdate(
         { _id: customer._id, tenantId },
-        { $inc: { outstandingBalance: outstandingDelta } },
+        { $inc: newInc, lastInvoiceDate: new Date() },
         { session }
       );
+    } else {
+      const totalsDelta = round2(totals.netTotal - getRoundedNumber(existingInvoice.totals.netTotal));
+      const outstandingDelta = round2(newUnpaid - oldUnpaid);
+      const incFields = {};
+      if (totalsDelta !== 0) incFields.totalPurchases = totalsDelta;
+      if (outstandingDelta !== 0) incFields.outstandingBalance = outstandingDelta;
+
+      if (Object.keys(incFields).length > 0) {
+        const updateDoc = { $inc: incFields };
+        if (totalsDelta !== 0) updateDoc.lastInvoiceDate = new Date();
+        const updatedCust = await Customer.findOneAndUpdate(
+          { _id: customer._id, tenantId },
+          updateDoc,
+          { session, new: true }
+        );
+        if (updatedCust && updatedCust.totalPurchases < 0) {
+          await Customer.updateOne({ _id: updatedCust._id, tenantId }, { $set: { totalPurchases: 0 } }, { session });
+        }
+      }
     }
 
     // ── STEP 10: Update invoice document ───────────────────────────────
@@ -1416,6 +1609,8 @@ exports.updateInvoice = async (req, res, next) => {
         items: processedItems,
         totals,
         paymentType: newPaymentType,
+        isIGST: resolvedIsIGST,
+        paidAmount: effectivePaidAmount,
         paymentStatus: newPaymentStatus,
         notes: notes !== undefined ? notes : existingInvoice.notes,
         updatedAt: new Date()
@@ -1431,8 +1626,11 @@ exports.updateInvoice = async (req, res, next) => {
 
     await session.commitTransaction();
 
-      // Invalidate GST report cache
-      invalidateGstReportCache(updatedInvoice.invoiceDate);
+      // Invalidate GST report cache (tenant-scoped)
+      invalidateGstReportCache(updatedInvoice.invoiceDate, tenantId);
+      if (existingInvoice.invoiceDate && new Date(existingInvoice.invoiceDate).getTime() !== new Date(updatedInvoice.invoiceDate).getTime()) {
+        invalidateGstReportCache(existingInvoice.invoiceDate, tenantId);
+      }
 
       return res.status(200).json({
       success: true,
@@ -1486,17 +1684,61 @@ exports.updateInvoiceStatus = async (req, res, next) => {
       });
     }
 
-    // Cancellation requires multi-document changes (stock + customer stats),
-    // so use a transaction only when available (replica set / Atlas).
-    // Simple Created↔Printed toggles are single-document and need no transaction.
-    if (status === 'Cancelled' && invoice.status !== 'Cancelled') {
+    if (!INVOICE_STATUSES.has(status)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid invoice status'
+      });
+    }
+
+    if (invoice.status === 'Cancelled' && status !== 'Cancelled') {
+      return res.status(400).json({
+        success: false,
+        message: 'Cannot change status of a cancelled invoice'
+      });
+    }
+
+    // Cancellation requires multi-document changes (stock + customer stats + auto-cash cleanup).
+    if (status === 'Cancelled') {
+      if (invoice.status === 'Cancelled') {
+        return res.status(200).json({ success: true, invoice });
+      }
+
+      let cancelledInvoice = invoice;
       let session;
-      try {
-        session = await mongoose.startSession();
-        session.startTransaction();
+      const runCancellationWork = async (activeSession) => {
+        const claimed = await Invoice.findOneAndUpdate(
+          { _id: req.params.id, tenantId, status: { $ne: 'Cancelled' } },
+          { $set: { status: 'Cancelled' } },
+          activeSession ? { session: activeSession, new: true } : { new: true }
+        );
+        if (!claimed) {
+          const alreadyErr = new Error('Invoice is already cancelled');
+          alreadyErr.statusCode = 400;
+          throw alreadyErr;
+        }
+
+        const cnTotal = await getInvoiceCreditNoteTotal(claimed._id, tenantId, activeSession);
+        const originalPaid = getRoundedNumber(claimed.paidAmount);
+
+        // Remove any auto-generated Cash bill payment so cancelled Cash bills leave zero ghost collections
+        const autoCashQuery = Payment.find({
+          tenantId,
+          invoice: claimed._id,
+          isCashBillPayment: true
+        });
+        if (activeSession) autoCashQuery.session(activeSession);
+        const autoCashPayments = await autoCashQuery;
+        const removedAutoCashAmt = round2(autoCashPayments.reduce((sum, p) => sum + getRoundedNumber(p.amount), 0));
+        if (autoCashPayments.length > 0) {
+          await Payment.deleteMany(
+            { _id: { $in: autoCashPayments.map(p => p._id) }, tenantId },
+            activeSession ? { session: activeSession } : undefined
+          );
+        }
 
         // Restore stock for each item
-        for (const item of invoice.items) {
+        for (const item of claimed.items) {
           const totalQty = item.quantitySold + (item.freeQuantity || 0);
 
           if (item.batchAllocations && item.batchAllocations.length > 0) {
@@ -1506,10 +1748,10 @@ exports.updateInvoiceStatus = async (req, res, next) => {
               item.product._id,
               item.batchAllocations,
               totalQty,
-              invoice._id,
-              `${invoice.invoiceNumber} - Cancelled`,
+              claimed._id,
+              `${claimed.invoiceNumber} - Cancelled`,
               'invoice_cancelled',
-              session
+              activeSession || null
             );
           } else {
             await Product.findOneAndUpdate(
@@ -1519,14 +1761,14 @@ exports.updateInvoiceStatus = async (req, res, next) => {
                 $push: {
                   stockHistory: {
                     type: 'invoice_cancelled',
-                    invoiceId: invoice._id,
+                    invoiceId: claimed._id,
                     changeQty: totalQty,
-                    reference: `${invoice.invoiceNumber} - Cancelled`,
+                    reference: `${claimed.invoiceNumber} - Cancelled`,
                     timestamp: new Date()
                   }
                 }
               },
-              { session }
+              activeSession ? { session: activeSession } : undefined
             );
 
             const StockMovement = require('../../models/StockMovement').default || require('../../models/StockMovement');
@@ -1540,109 +1782,68 @@ exports.updateInvoiceStatus = async (req, res, next) => {
               rate,
               totalValue: rate * totalQty,
               referenceType: 'Invoice',
-              referenceId: String(invoice._id),
+              referenceId: String(claimed._id),
               createdBy: getAttribution(req),
               createdAt: new Date()
-            }], { session });
+            }], activeSession ? { session: activeSession } : undefined);
           }
         }
 
-        // Reverse customer stats
+        // Reverse customer stats (subtract credit notes & paid amount to avoid over-reversal)
         const customerUpdate = {
           $inc: {
-            totalPurchases: -invoice.totals.netTotal,
+            totalPurchases: -getRoundedNumber(claimed.totals.netTotal),
             invoiceCount: -1
           }
         };
 
-        // If it was a Credit invoice, reverse outstanding balance
-        if (invoice.paymentType === 'Credit') {
-          const unpaidAmount = (invoice.totals.netTotal || 0) - (invoice.paidAmount || 0);
-          if (unpaidAmount > 0) {
-            customerUpdate.$inc.outstandingBalance = -unpaidAmount;
-          }
+        const unpaidAmount = Math.max(0, round2(getRoundedNumber(claimed.totals.netTotal) - originalPaid - cnTotal));
+        if (unpaidAmount > 0) {
+          customerUpdate.$inc.outstandingBalance = -unpaidAmount;
         }
 
         await Customer.findOneAndUpdate(
-          { _id: invoice.customer._id, tenantId },
+          { _id: claimed.customer._id, tenantId },
           customerUpdate,
-          { session }
+          activeSession ? { session: activeSession } : undefined
         );
 
-        invoice.status = status;
-        await invoice.save({ session });
-
-        await session.commitTransaction();
-        invalidateGstReportCache(invoice.invoiceDate);
-      } catch (txError) {
-        if (session?.inTransaction()) {
-          await session.abortTransaction();
+        if (removedAutoCashAmt > 0) {
+          claimed.paidAmount = Math.max(0, round2(originalPaid - removedAutoCashAmt));
+          claimed.paymentStatus = claimed.paidAmount > 0 ? 'Partial' : 'Unpaid';
+          await claimed.save(activeSession ? { session: activeSession } : undefined);
         }
 
-        // Fallback: if transactions aren't supported (standalone MongoDB),
-        // perform the operations without a session
+        cancelledInvoice = claimed;
+      };
+
+      try {
+        session = await mongoose.startSession();
+        await session.withTransaction(async () => {
+          await runCancellationWork(session);
+        });
+        invalidateGstReportCache(cancelledInvoice.invoiceDate, tenantId);
+      } catch (txError) {
+        if (txError?.statusCode) {
+          return res.status(txError.statusCode).json({
+            success: false,
+            message: txError.message
+          });
+        }
         if (txError.code === 20 || txError.codeName === 'IllegalOperation') {
-          for (const item of invoice.items) {
-            const totalQty = item.quantitySold + (item.freeQuantity || 0);
-            await Product.findOneAndUpdate(
-              { _id: item.product._id, tenantId },
-              {
-                $inc: { currentStockQty: totalQty, stockVersion: 1 },
-                $push: {
-                  stockHistory: {
-                    type: 'invoice_cancelled',
-                    invoiceId: invoice._id,
-                    changeQty: totalQty,
-                    reference: `${invoice.invoiceNumber} - Cancelled`,
-                    timestamp: new Date()
-                  }
-                }
-              }
-            );
-
-            const StockMovement = require('../../models/StockMovement').default || require('../../models/StockMovement');
-            const rate = item.ratePerUnit || 0;
-            await StockMovement.create([{
-              tenantId,
-              productId: item.product._id,
-              batchId: null,
-              type: 'SALE_REVERSAL',
-              quantity: totalQty,
-              rate,
-              totalValue: rate * totalQty,
-              referenceType: 'Invoice',
-              referenceId: String(invoice._id),
-              createdBy: getAttribution(req),
-              createdAt: new Date()
-            }]);
-          }
-
-          const customerUpdate = {
-            $inc: {
-              totalPurchases: -invoice.totals.netTotal,
-              invoiceCount: -1
-            }
-          };
-          if (invoice.paymentType === 'Credit') {
-            const unpaidAmount = (invoice.totals.netTotal || 0) - (invoice.paidAmount || 0);
-            if (unpaidAmount > 0) {
-              customerUpdate.$inc.outstandingBalance = -unpaidAmount;
-            }
-          }
-          await Customer.findOneAndUpdate(
-            { _id: invoice.customer._id, tenantId },
-            customerUpdate
-          );
-
-          invoice.status = status;
-          await invoice.save();
-          invalidateGstReportCache(invoice.invoiceDate);
+          await runCancellationWork(null);
+          invalidateGstReportCache(cancelledInvoice.invoiceDate, tenantId);
         } else {
           throw txError;
         }
       } finally {
         if (session) session.endSession();
       }
+
+      return res.status(200).json({
+        success: true,
+        invoice: cancelledInvoice
+      });
     } else {
       // Simple status toggle (Created ↔ Printed) — single document, no transaction needed
       invoice.status = status;
@@ -1652,6 +1853,131 @@ exports.updateInvoiceStatus = async (req, res, next) => {
     res.status(200).json({
       success: true,
       invoice
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Toggle invoice tax regime between Intra-state (CGST+SGST) and Inter-state (IGST)
+// @route   PUT /api/invoices/:id/tax-type
+// @access  Private
+exports.updateInvoiceTaxType = async (req, res, next) => {
+  try {
+    const isIGST = Boolean(req.body?.isIGST);
+    const tenantId = getTenantId(req);
+
+    const existingInvoice = await Invoice.findOne({
+      _id: req.params.id,
+      tenantId
+    }).lean();
+
+    if (!existingInvoice) {
+      return res.status(404).json({
+        success: false,
+        message: 'Invoice not found'
+      });
+    }
+
+    if (existingInvoice.status === 'Cancelled') {
+      return res.status(400).json({
+        success: false,
+        message: 'Cannot change tax type of a cancelled invoice'
+      });
+    }
+
+    const hasCreditNote = await CreditNote.exists({
+      invoiceId: existingInvoice._id,
+      tenantId
+    });
+    if (hasCreditNote) {
+      return res.status(400).json({
+        success: false,
+        message: 'Cannot switch tax type after a credit note has been issued against this invoice'
+      });
+    }
+
+    if (Boolean(existingInvoice.isIGST) === isIGST && existingInvoice.totals?.totalIGST !== undefined) {
+      return res.status(200).json({
+        success: true,
+        invoice: existingInvoice,
+        message: isIGST
+          ? 'Invoice is already set to IGST (Out-of-state bill)'
+          : 'Invoice is already set to CGST + SGST (Intra-state bill)'
+      });
+    }
+
+    const updatedItems = (existingInvoice.items || []).map((item) => {
+      const gstAmt = getRoundedNumber(item.gstAmount);
+      if (isIGST) {
+        return {
+          ...item,
+          cgstAmount: 0,
+          sgstAmount: 0,
+          igstAmount: gstAmt
+        };
+      }
+
+      // Residual split preserves cgst + sgst === gstAmount === igstAmount invariantly
+      const cgstAmount = round2(gstAmt / 2);
+      const sgstAmount = round2(gstAmt - cgstAmount);
+
+      return {
+        ...item,
+        cgstAmount,
+        sgstAmount,
+        igstAmount: 0
+      };
+    });
+
+    let totalCGST = 0;
+    let totalSGST = 0;
+    let totalIGST = 0;
+    for (const item of updatedItems) {
+      totalCGST += Number(item.cgstAmount) || 0;
+      totalSGST += Number(item.sgstAmount) || 0;
+      totalIGST += Number(item.igstAmount) || 0;
+    }
+
+    const updatedTotals = {
+      ...(existingInvoice.totals || {}),
+      totalCGST: round2(totalCGST),
+      totalSGST: round2(totalSGST),
+      totalIGST: round2(totalIGST)
+    };
+
+    const updatedInvoice = await Invoice.findOneAndUpdate(
+      {
+        _id: req.params.id,
+        tenantId,
+        status: { $ne: 'Cancelled' },
+        updatedAt: existingInvoice.updatedAt
+      },
+      {
+        $set: {
+          isIGST,
+          items: updatedItems,
+          totals: updatedTotals
+        }
+      },
+      { new: true }
+    );
+
+    if (!updatedInvoice) {
+      return res.status(409).json({
+        success: false,
+        message: 'Invoice was modified concurrently. Please refresh and try again.'
+      });
+    }
+
+    invalidateGstReportCache(updatedInvoice.invoiceDate, tenantId);
+
+    return res.status(200).json({
+      success: true,
+      invoice: updatedInvoice,
+      message: isIGST
+        ? 'Invoice switched to IGST (Out-of-state bill)'
+        : 'Invoice switched to CGST + SGST (Intra-state bill)'
     });
   } catch (error) {
     next(error);

@@ -93,6 +93,7 @@ export default function CreditNoteCreatePage() {
               maxReturnable,
               quantityReturned: 0,
               rate: item.ratePerUnit,
+              schemeDiscount: Number(item.schemeDiscount) || 0,
               gstPercent: item.product.gstPercentage
             };
           }));
@@ -120,26 +121,54 @@ export default function CreditNoteCreatePage() {
     });
   };
 
+  const isIGST = Boolean(invoice?.isIGST || (Number(invoice?.totals?.totalIGST) || 0) > 0);
+
   const calculateReturnAmounts = () => {
+    const r2 = (n) => {
+      const num = Number(n);
+      if (!Number.isFinite(num)) return 0;
+      const v = Math.sign(num) * Math.round((Math.abs(num) + 1e-10) * 100) / 100;
+      return Object.is(v, -0) ? 0 : v;
+    };
+
     let totalTaxable = 0;
     let totalGST = 0;
-    let netTotal = 0;
+    let totalCGST = 0;
+    let totalSGST = 0;
+    let totalIGST = 0;
+    let rawNetTotal = 0;
 
     for (const item of returnItems) {
       if (item.quantityReturned <= 0) continue;
-      const taxable = item.rate * item.quantityReturned;
-      const gst = taxable * (item.gstPercent / 100);
+      const base = r2((Number(item.rate) || 0) * item.quantityReturned);
+      const disc = r2((base * (Number(item.schemeDiscount) || 0)) / 100);
+      const taxable = r2(base - disc);
+      const gst = r2((taxable * (Number(item.gstPercent) || 0)) / 100);
+      const cgst = isIGST ? 0 : r2(gst / 2);
+      const sgst = isIGST ? 0 : r2(gst - cgst);
+      const igst = isIGST ? gst : 0;
+
       totalTaxable += taxable;
       totalGST += gst;
-      netTotal += taxable + gst;
+      totalCGST += cgst;
+      totalSGST += sgst;
+      totalIGST += igst;
+      rawNetTotal += r2(taxable + gst);
     }
 
+    const roundedRawNet = r2(rawNetTotal);
+    const netTotal = Math.round(roundedRawNet);
+    const roundOff = r2(netTotal - roundedRawNet);
+
     return {
-      totalTaxable: Math.round(totalTaxable * 100) / 100,
-      totalGST: Math.round(totalGST * 100) / 100,
-      totalCGST: Math.round(totalGST * 50) / 100,
-      totalSGST: Math.round(totalGST * 50) / 100,
-      netTotal: Math.round(netTotal * 100) / 100
+      totalTaxable: r2(totalTaxable),
+      totalGST: r2(totalGST),
+      totalCGST: r2(totalCGST),
+      totalSGST: r2(totalSGST),
+      totalIGST: r2(totalIGST),
+      rawNetTotal: roundedRawNet,
+      roundOff,
+      netTotal
     };
   };
 
@@ -240,6 +269,13 @@ export default function CreditNoteCreatePage() {
             <span className="text-slate-500">Payment:</span>{' '}
             <span className="text-slate-300">{invoice.paymentType}</span>
           </div>
+          {isIGST && (
+            <div>
+              <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
+                IGST · Out-of-State
+              </span>
+            </div>
+          )}
         </div>
       </motion.div>
 
@@ -342,14 +378,31 @@ export default function CreditNoteCreatePage() {
               <span className="text-slate-400">Taxable Amount:</span>
               <span className="text-slate-200">{formatCurrency(returnTotals.totalTaxable)}</span>
             </div>
-            <div className="flex justify-between text-sm">
-              <span className="text-slate-400">CGST:</span>
-              <span className="text-slate-200">{formatCurrency(returnTotals.totalCGST)}</span>
-            </div>
-            <div className="flex justify-between text-sm">
-              <span className="text-slate-400">SGST:</span>
-              <span className="text-slate-200">{formatCurrency(returnTotals.totalSGST)}</span>
-            </div>
+            {isIGST ? (
+              <div className="flex justify-between text-sm">
+                <span className="text-slate-400">IGST:</span>
+                <span className="text-indigo-300 font-medium">{formatCurrency(returnTotals.totalIGST)}</span>
+              </div>
+            ) : (
+              <>
+                <div className="flex justify-between text-sm">
+                  <span className="text-slate-400">CGST:</span>
+                  <span className="text-slate-200">{formatCurrency(returnTotals.totalCGST)}</span>
+                </div>
+                <div className="flex justify-between text-sm">
+                  <span className="text-slate-400">SGST:</span>
+                  <span className="text-slate-200">{formatCurrency(returnTotals.totalSGST)}</span>
+                </div>
+              </>
+            )}
+            {returnTotals.roundOff !== 0 && (
+              <div className="flex justify-between text-sm">
+                <span className="text-slate-400">Round Off:</span>
+                <span className="font-mono text-slate-300">
+                  {returnTotals.roundOff >= 0 ? `+₹${returnTotals.roundOff.toFixed(2)}` : `-₹${Math.abs(returnTotals.roundOff).toFixed(2)}`}
+                </span>
+              </div>
+            )}
             <div className="border-t border-slate-700 pt-2 mt-2 flex justify-between text-lg">
               <span className="text-slate-100 font-semibold">Credit Amount:</span>
               <span className="text-emerald-400 font-bold">{formatCurrency(returnTotals.netTotal)}</span>

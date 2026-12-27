@@ -1,8 +1,24 @@
+const mongoose = require('mongoose');
 const ManualEntry = require('../models/ManualEntry');
 const Customer = require('../models/Customer');
 const { getAttribution } = require('../middleware/auth');
 const getTenantId = require('../utils/getTenantId');
 const { escapeRegex } = require('../utils/searchUtils');
+const { round } = require('../utils/invoiceCalculator');
+
+const parseISTDateBoundary = (dateInput, endOfDay = false) => {
+  if (!dateInput) return null;
+  const raw = String(dateInput).trim();
+  const ymdMatch = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (ymdMatch) {
+    const [, year, month, day] = ymdMatch;
+    const timePart = endOfDay ? '23:59:59.999' : '00:00:00.000';
+    const parsed = new Date(`${year}-${month}-${day}T${timePart}+05:30`);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  }
+  const parsed = new Date(raw);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+};
 
 // Preserve explicit recording time when date is provided without a time component
 const resolveEntryDate = (inputDate) => {
@@ -36,107 +52,104 @@ const resolveEntryDate = (inputDate) => {
  * @access  Private
  */
 exports.createManualEntry = async (req, res, next) => {
+  const session = await mongoose.startSession();
   try {
     const { customerId, entryType, paymentType, amount, entryDate, description, notes } = req.body;
     const tenantId = getTenantId(req);
-
-    // Validate customer exists
-    const customer = await Customer.findOne({ _id: customerId, tenantId });
-    if (!customer) {
-      return res.status(404).json({
-        success: false,
-        message: 'Customer not found'
-      });
+    const normalizedAmount = round(Number(amount));
+    if (!Number.isFinite(normalizedAmount) || normalizedAmount <= 0) {
+      return res.status(400).json({ success: false, message: 'Amount must be greater than 0' });
     }
 
-    if (customer.isActive === false) {
-      return res.status(400).json({
-        success: false,
-        message: 'Cannot create manual entry for an inactive customer'
-      });
-    }
+    let createdEntry = null;
+    let updatedCustomer = null;
 
-    // Calculate financial impact based on entry type and payment type
-    let outstandingChange = 0;
-    let totalPurchasesChange = 0;
+    await session.withTransaction(async () => {
+      const customer = await Customer.findOne({ _id: customerId, tenantId }).session(session);
+      if (!customer) {
+        const err = new Error('Customer not found');
+        err.statusCode = 404;
+        throw err;
+      }
 
-    switch (entryType) {
-      case 'opening_balance':
-      case 'manual_bill':
-        // Works like invoices: Cash = purchases only, Credit = purchases + outstanding
-        totalPurchasesChange = amount;
-        if (paymentType === 'Credit') {
-          outstandingChange = amount;
+      if (customer.isActive === false) {
+        const err = new Error('Cannot create manual entry for an inactive customer');
+        err.statusCode = 400;
+        throw err;
+      }
+
+      let outstandingChange = 0;
+      let totalPurchasesChange = 0;
+
+      switch (entryType) {
+        case 'opening_balance':
+        case 'manual_bill':
+          totalPurchasesChange = normalizedAmount;
+          if (paymentType === 'Credit') {
+            outstandingChange = normalizedAmount;
+          }
+          break;
+        case 'payment_adjustment':
+        case 'credit_adjustment':
+          outstandingChange = -normalizedAmount;
+          break;
+        default: {
+          const err = new Error('Invalid entry type');
+          err.statusCode = 400;
+          throw err;
         }
-        break;
+      }
 
-      case 'payment_adjustment':
-        // Always decreases outstanding (payment received)
-        outstandingChange = -amount;
-        break;
+      const [manualEntry] = await ManualEntry.create([{
+        tenantId,
+        customer: customerId,
+        entryType,
+        paymentType,
+        amount: normalizedAmount,
+        entryDate: resolveEntryDate(entryDate),
+        description,
+        notes: notes || '',
+        affectInventory: false,
+        excludeFromAnalytics: true,
+        customerSnapshot: {
+          customerName: customer.customerName,
+          phone: customer.phone,
+          outstandingBefore: customer.outstandingBalance || 0
+        },
+        createdBy: getAttribution(req)
+      }], { session });
+      createdEntry = manualEntry;
 
-      case 'credit_adjustment':
-        // Decreases outstanding (correction/discount)
-        outstandingChange = -amount;
-        break;
+      const incrementFields = {};
+      if (outstandingChange !== 0) incrementFields.outstandingBalance = outstandingChange;
+      if (totalPurchasesChange !== 0) incrementFields.totalPurchases = totalPurchasesChange;
 
-      default:
-        return res.status(400).json({
-          success: false,
-          message: 'Invalid entry type'
-        });
-    }
-
-    // Create the manual entry
-    const manualEntry = await ManualEntry.create({
-      tenantId,
-      customer: customerId,
-      entryType,
-      paymentType,
-      amount,
-      entryDate: resolveEntryDate(entryDate),
-      description,
-      notes: notes || '',
-      affectInventory: false,
-      excludeFromAnalytics: true,
-      customerSnapshot: {
-        customerName: customer.customerName,
-        phone: customer.phone,
-        outstandingBefore: customer.outstandingBalance || 0
-      },
-      createdBy: getAttribution(req)
+      if (Object.keys(incrementFields).length > 0) {
+        updatedCustomer = await Customer.findOneAndUpdate(
+          { _id: customerId, tenantId },
+          { $inc: incrementFields },
+          { new: true, session }
+        );
+      } else {
+        updatedCustomer = customer;
+      }
     });
-
-    // Update customer balances
-    const incrementFields = {};
-    if (outstandingChange !== 0) {
-      incrementFields.outstandingBalance = outstandingChange;
-    }
-    if (totalPurchasesChange !== 0) {
-      incrementFields.totalPurchases = totalPurchasesChange;
-    }
-
-    if (Object.keys(incrementFields).length > 0) {
-      await Customer.findOneAndUpdate(
-        { _id: customerId, tenantId },
-        { $inc: incrementFields },
-        { new: true }
-      );
-    }
-
-    // Fetch updated customer for response
-    const updatedCustomer = await Customer.findOne({ _id: customerId, tenantId });
 
     res.status(201).json({
       success: true,
-      manualEntry,
+      manualEntry: createdEntry,
       customerBalance: {
         outstandingBalance: updatedCustomer.outstandingBalance,
         totalPurchases: updatedCustomer.totalPurchases
       }
     });
   } catch (error) {
+    if (error?.statusCode) {
+      return res.status(error.statusCode).json({ success: false, message: error.message });
+    }
     next(error);
+  } finally {
+    session.endSession();
   }
 };
 
@@ -173,14 +186,19 @@ exports.getManualEntries = async (req, res, next) => {
       query.entryType = req.query.entryType;
     }
 
-    // Filter by date range
+    // Filter by date range using IST boundaries
     if (req.query.startDate || req.query.endDate) {
       query.entryDate = {};
       if (req.query.startDate) {
-        query.entryDate.$gte = new Date(req.query.startDate);
+        const start = parseISTDateBoundary(req.query.startDate, false);
+        if (start) query.entryDate.$gte = start;
       }
       if (req.query.endDate) {
-        query.entryDate.$lte = new Date(req.query.endDate);
+        const end = parseISTDateBoundary(req.query.endDate, true);
+        if (end) query.entryDate.$lte = end;
+      }
+      if (Object.keys(query.entryDate).length === 0) {
+        delete query.entryDate;
       }
     }
 
@@ -279,18 +297,15 @@ exports.getManualEntriesByCustomer = async (req, res, next) => {
 exports.getUnpaidOpeningBalances = async (req, res, next) => {
   try {
     const tenantId = getTenantId(req);
-    const manualEntries = await ManualEntry.find({
+    const unpaidEntries = await ManualEntry.find({
       tenantId,
       customer: req.params.customerId,
-      entryType: 'opening_balance',
-      paymentType: 'Credit'
-    }).sort({ entryDate: -1 });
-
-    // Filter to only those with remaining balance
-    const unpaidEntries = manualEntries.filter(entry => {
-      const remaining = entry.amount - (entry.paidAmount || 0);
-      return remaining > 0;
-    });
+      entryType: { $in: ['opening_balance', 'manual_bill'] },
+      paymentType: 'Credit',
+      $expr: { $gt: ['$amount', { $ifNull: ['$paidAmount', 0] }] }
+    })
+      .sort({ entryDate: -1 })
+      .limit(200);
 
     res.status(200).json({
       success: true,
@@ -302,114 +317,135 @@ exports.getUnpaidOpeningBalances = async (req, res, next) => {
 };
 
 /**
- * @desc    Record payment against an opening balance entry
+ * @desc    Record payment against an opening balance or credit manual bill entry
  * @route   POST /api/manual-entries/:id/payment
  * @access  Private
  */
 exports.recordPaymentAgainstEntry = async (req, res, next) => {
+  const session = await mongoose.startSession();
   try {
     const tenantId = getTenantId(req);
-    const manualEntry = await ManualEntry.findOne({
-      _id: req.params.id,
-      tenantId
-    });
-
-    if (!manualEntry) {
-      return res.status(404).json({
-        success: false,
-        message: 'Manual entry not found'
-      });
-    }
-
-    // Only allow payments for opening_balance or manual_bill with Credit type
-    if (manualEntry.paymentType !== 'Credit' || 
-        (manualEntry.entryType !== 'opening_balance' && manualEntry.entryType !== 'manual_bill')) {
-      return res.status(400).json({
-        success: false,
-        message: 'This entry type cannot accept payments'
-      });
-    }
-
     const { amount, paymentDate, paymentMethod, referenceNumber, notes } = req.body;
+    const normalizedAmount = round(Number(amount));
 
-    // Check if fully paid
-    if (manualEntry.amount <= (manualEntry.paidAmount || 0)) {
-      return res.status(400).json({
-        success: false,
-        message: 'This entry is already fully paid'
-      });
-    }
-
-    // Calculate remaining balance
-    const remainingBalance = manualEntry.amount - (manualEntry.paidAmount || 0);
-
-    if (amount <= 0) {
+    if (!Number.isFinite(normalizedAmount) || normalizedAmount <= 0) {
       return res.status(400).json({
         success: false,
         message: 'Payment amount must be greater than 0'
       });
     }
 
-    if (amount > remainingBalance) {
-      return res.status(400).json({
-        success: false,
-        message: `Payment amount cannot exceed remaining balance (₹${remainingBalance})`
-      });
-    }
+    let updatedEntry = null;
+    let paymentEntry = null;
+    let updatedCustomer = null;
 
-    // 1. Update the original manual entry's paid amount
-    manualEntry.paidAmount = (manualEntry.paidAmount || 0) + amount;
-    await manualEntry.save();
+    await session.withTransaction(async () => {
+      const existingEntry = await ManualEntry.findOne({
+        _id: req.params.id,
+        tenantId
+      }).session(session);
 
-    // 2. Create a new "payment_adjustment" entry to track this payment
-    const customer = await Customer.findOne({
-      _id: manualEntry.customer,
-      tenantId
+      if (!existingEntry) {
+        const err = new Error('Manual entry not found');
+        err.statusCode = 404;
+        throw err;
+      }
+
+      if (existingEntry.paymentType !== 'Credit' ||
+          (existingEntry.entryType !== 'opening_balance' && existingEntry.entryType !== 'manual_bill')) {
+        const err = new Error('This entry type cannot accept payments');
+        err.statusCode = 400;
+        throw err;
+      }
+
+      const customer = await Customer.findOne({
+        _id: existingEntry.customer,
+        tenantId
+      }).session(session);
+      if (!customer) {
+        const err = new Error('Associated customer not found');
+        err.statusCode = 404;
+        throw err;
+      }
+      if (customer.isActive === false) {
+        const err = new Error('Cannot record payment for an inactive customer');
+        err.statusCode = 400;
+        throw err;
+      }
+
+      const remainingBalance = round(existingEntry.amount - (existingEntry.paidAmount || 0));
+      if (remainingBalance <= 0) {
+        const err = new Error('This entry is already fully paid');
+        err.statusCode = 400;
+        throw err;
+      }
+      if (normalizedAmount > remainingBalance) {
+        const err = new Error(`Payment amount cannot exceed remaining balance (₹${remainingBalance})`);
+        err.statusCode = 400;
+        throw err;
+      }
+
+      // Atomic conditional increment prevents concurrent overpayments
+      updatedEntry = await ManualEntry.findOneAndUpdate(
+        {
+          _id: req.params.id,
+          tenantId,
+          paymentType: 'Credit',
+          entryType: { $in: ['opening_balance', 'manual_bill'] },
+          $expr: { $lte: [{ $add: [{ $ifNull: ['$paidAmount', 0] }, normalizedAmount] }, { $add: ['$amount', 0.001] }] }
+        },
+        { $inc: { paidAmount: normalizedAmount } },
+        { new: true, session }
+      );
+      if (!updatedEntry) {
+        const err = new Error('Payment conflicts with a concurrent update or exceeds remaining balance');
+        err.statusCode = 409;
+        throw err;
+      }
+
+      const [createdPay] = await ManualEntry.create([{
+        tenantId,
+        customer: existingEntry.customer,
+        entryType: 'payment_adjustment',
+        paymentType: 'Cash',
+        amount: normalizedAmount,
+        entryDate: resolveEntryDate(paymentDate),
+        description: `Payment for ${existingEntry.entryType === 'opening_balance' ? 'Opening Balance' : 'Manual Bill'}`,
+        notes: notes || '',
+        paymentMethod: paymentMethod || 'Cash',
+        referenceNumber: referenceNumber || '',
+        parentEntry: existingEntry._id,
+        customerSnapshot: {
+          customerName: customer.customerName,
+          phone: customer.phone,
+          outstandingBefore: customer.outstandingBalance || 0
+        },
+        createdBy: getAttribution(req)
+      }], { session });
+      paymentEntry = createdPay;
+
+      updatedCustomer = await Customer.findOneAndUpdate(
+        { _id: existingEntry.customer, tenantId },
+        { $inc: { outstandingBalance: -normalizedAmount } },
+        { new: true, session }
+      );
     });
-    if (!customer) {
-      return res.status(404).json({
-        success: false,
-        message: 'Associated customer not found'
-      });
-    }
-
-    const paymentEntry = await ManualEntry.create({
-      tenantId,
-      customer: manualEntry.customer,
-      entryType: 'payment_adjustment',
-      paymentType: 'Cash',
-      amount: amount,
-      entryDate: resolveEntryDate(paymentDate),
-      description: `Payment for ${manualEntry.entryType === 'opening_balance' ? 'Opening Balance' : 'Manual Bill'}`,
-      notes: notes || '',
-      paymentMethod: paymentMethod || 'Cash',
-      referenceNumber: referenceNumber || '',
-      parentEntry: manualEntry._id,
-      customerSnapshot: {
-        customerName: customer.customerName,
-        phone: customer.phone,
-        outstandingBefore: customer.outstandingBalance || 0
-      },
-      createdBy: getAttribution(req)
-    });
-
-    // 3. Update customer outstanding balance (decrease)
-    const updatedCustomer = await Customer.findOneAndUpdate(
-      { _id: manualEntry.customer, tenantId },
-      { $inc: { outstandingBalance: -amount } },
-      { new: true }
-    );
 
     res.status(200).json({
       success: true,
       message: 'Payment recorded successfully',
-      manualEntry,
+      manualEntry: updatedEntry,
       paymentEntry,
-      newRemainingBalance: manualEntry.amount - manualEntry.paidAmount,
+      newRemainingBalance: round(Math.max(0, updatedEntry.amount - updatedEntry.paidAmount)),
       customerOutstandingBalance: updatedCustomer.outstandingBalance
     });
   } catch (error) {
+    if (error?.statusCode) {
+      return res.status(error.statusCode).json({ success: false, message: error.message });
+    }
     next(error);
+  } finally {
+    session.endSession();
   }
 };
 
@@ -419,107 +455,117 @@ exports.recordPaymentAgainstEntry = async (req, res, next) => {
  * @access  Private/Admin
  */
 exports.updateManualEntry = async (req, res, next) => {
+  const session = await mongoose.startSession();
   try {
     const tenantId = getTenantId(req);
-    const manualEntry = await ManualEntry.findOne({
-      _id: req.params.id,
-      tenantId
-    });
-
-    if (!manualEntry) {
-      return res.status(404).json({
-        success: false,
-        message: 'Manual entry not found'
-      });
-    }
-
     const { amount, entryDate, description, notes, paymentMethod, referenceNumber } = req.body;
+    let updatedDoc = null;
 
-    // Calculate reverse of OLD financial impact
-    let oldOutstandingChange = 0;
-    let oldTotalPurchasesChange = 0;
-    switch (manualEntry.entryType) {
-      case 'opening_balance':
-      case 'manual_bill':
-        oldTotalPurchasesChange = manualEntry.amount;
-        if (manualEntry.paymentType === 'Credit') {
-          oldOutstandingChange = manualEntry.amount;
+    await session.withTransaction(async () => {
+      const manualEntry = await ManualEntry.findOne({
+        _id: req.params.id,
+        tenantId
+      }).session(session);
+
+      if (!manualEntry) {
+        const err = new Error('Manual entry not found');
+        err.statusCode = 404;
+        throw err;
+      }
+
+      if (amount !== undefined) {
+        const normalizedAmount = round(Number(amount));
+        if (!Number.isFinite(normalizedAmount) || normalizedAmount <= 0) {
+          const err = new Error('Amount must be greater than 0');
+          err.statusCode = 400;
+          throw err;
         }
-        break;
-      case 'payment_adjustment':
-        oldOutstandingChange = -manualEntry.amount;
-        break;
-      case 'credit_adjustment':
-        oldOutstandingChange = -manualEntry.amount;
-        break;
-    }
-
-    // Update fields
-    if (amount !== undefined && amount > 0) manualEntry.amount = amount;
-    if (entryDate !== undefined) manualEntry.entryDate = resolveEntryDate(entryDate);
-    if (description !== undefined) manualEntry.description = description;
-    if (notes !== undefined) manualEntry.notes = notes;
-    if (paymentMethod !== undefined) manualEntry.paymentMethod = paymentMethod;
-    if (referenceNumber !== undefined) manualEntry.referenceNumber = referenceNumber;
-
-    // Calculate NEW financial impact
-    let newOutstandingChange = 0;
-    let newTotalPurchasesChange = 0;
-    switch (manualEntry.entryType) {
-      case 'opening_balance':
-      case 'manual_bill':
-        newTotalPurchasesChange = manualEntry.amount;
-        if (manualEntry.paymentType === 'Credit') {
-          newOutstandingChange = manualEntry.amount;
+        if (['opening_balance', 'manual_bill'].includes(manualEntry.entryType) &&
+            normalizedAmount < round(manualEntry.paidAmount || 0)) {
+          const err = new Error(`Amount cannot be reduced below already paid amount (₹${round(manualEntry.paidAmount || 0)})`);
+          err.statusCode = 400;
+          throw err;
         }
-        break;
-      case 'payment_adjustment':
-        newOutstandingChange = -manualEntry.amount;
-        break;
-      case 'credit_adjustment':
-        newOutstandingChange = -manualEntry.amount;
-        break;
-    }
+      }
 
-    // Compute deltas (new impact - old impact)
-    const outstandingDelta = newOutstandingChange - oldOutstandingChange;
-    const totalPurchasesDelta = newTotalPurchasesChange - oldTotalPurchasesChange;
+      let oldOutstandingChange = 0;
+      let oldTotalPurchasesChange = 0;
+      switch (manualEntry.entryType) {
+        case 'opening_balance':
+        case 'manual_bill':
+          oldTotalPurchasesChange = manualEntry.amount;
+          if (manualEntry.paymentType === 'Credit') oldOutstandingChange = manualEntry.amount;
+          break;
+        case 'payment_adjustment':
+        case 'credit_adjustment':
+          oldOutstandingChange = -manualEntry.amount;
+          break;
+      }
 
-    await manualEntry.save();
+      if (amount !== undefined) manualEntry.amount = round(Number(amount));
+      if (entryDate !== undefined) manualEntry.entryDate = resolveEntryDate(entryDate);
+      if (description !== undefined) manualEntry.description = description;
+      if (notes !== undefined) manualEntry.notes = notes;
+      if (paymentMethod !== undefined) manualEntry.paymentMethod = paymentMethod;
+      if (referenceNumber !== undefined) manualEntry.referenceNumber = referenceNumber;
 
-    // If this is a payment_adjustment linked to a parent (opening_balance/manual_bill),
-    // update the parent's paidAmount by the amount delta
-    if (manualEntry.parentEntry && manualEntry.entryType === 'payment_adjustment' && amount !== undefined) {
-      // For payment_adjustment: oldOutstanding = -oldAmount, newOutstanding = -newAmount
-      // paymentDelta = newAmount - oldAmount
-      const paymentDelta = (-newOutstandingChange) - (-oldOutstandingChange);
-      if (paymentDelta !== 0) {
-        await ManualEntry.findOneAndUpdate(
-          { _id: manualEntry.parentEntry, tenantId },
-          { $inc: { paidAmount: paymentDelta } }
+      let newOutstandingChange = 0;
+      let newTotalPurchasesChange = 0;
+      switch (manualEntry.entryType) {
+        case 'opening_balance':
+        case 'manual_bill':
+          newTotalPurchasesChange = manualEntry.amount;
+          if (manualEntry.paymentType === 'Credit') newOutstandingChange = manualEntry.amount;
+          break;
+        case 'payment_adjustment':
+        case 'credit_adjustment':
+          newOutstandingChange = -manualEntry.amount;
+          break;
+      }
+
+      const outstandingDelta = round(newOutstandingChange - oldOutstandingChange);
+      const totalPurchasesDelta = round(newTotalPurchasesChange - oldTotalPurchasesChange);
+
+      await manualEntry.save({ session });
+
+      if (manualEntry.parentEntry && manualEntry.entryType === 'payment_adjustment' && amount !== undefined) {
+        const paymentDelta = round((-newOutstandingChange) - (-oldOutstandingChange));
+        if (paymentDelta !== 0) {
+          await ManualEntry.findOneAndUpdate(
+            { _id: manualEntry.parentEntry, tenantId },
+            { $inc: { paidAmount: paymentDelta } },
+            { session }
+          );
+        }
+      }
+
+      const incrementFields = {};
+      if (outstandingDelta !== 0) incrementFields.outstandingBalance = outstandingDelta;
+      if (totalPurchasesDelta !== 0) incrementFields.totalPurchases = totalPurchasesDelta;
+
+      if (Object.keys(incrementFields).length > 0) {
+        await Customer.findOneAndUpdate(
+          { _id: manualEntry.customer, tenantId },
+          { $inc: incrementFields },
+          { session }
         );
       }
-    }
 
-    // Update customer balances by delta
-    const incrementFields = {};
-    if (outstandingDelta !== 0) incrementFields.outstandingBalance = outstandingDelta;
-    if (totalPurchasesDelta !== 0) incrementFields.totalPurchases = totalPurchasesDelta;
-
-    if (Object.keys(incrementFields).length > 0) {
-      await Customer.findOneAndUpdate(
-        { _id: manualEntry.customer, tenantId },
-        { $inc: incrementFields }
-      );
-    }
+      updatedDoc = manualEntry;
+    });
 
     res.status(200).json({
       success: true,
       message: 'Manual entry updated successfully',
-      manualEntry
+      manualEntry: updatedDoc
     });
   } catch (error) {
+    if (error?.statusCode) {
+      return res.status(error.statusCode).json({ success: false, message: error.message });
+    }
     next(error);
+  } finally {
+    session.endSession();
   }
 };
 
@@ -529,74 +575,83 @@ exports.updateManualEntry = async (req, res, next) => {
  * @access  Private/Admin
  */
 exports.deleteManualEntry = async (req, res, next) => {
+  const session = await mongoose.startSession();
   try {
     const tenantId = getTenantId(req);
-    const manualEntry = await ManualEntry.findOne({
-      _id: req.params.id,
-      tenantId
+
+    await session.withTransaction(async () => {
+      // Prevent orphaning child payment_adjustment records linked to an opening_balance / manual_bill
+      const hasChildren = await ManualEntry.exists({
+        tenantId,
+        parentEntry: req.params.id
+      }).session(session);
+      if (hasChildren) {
+        const err = new Error('Delete linked payment adjustments first before deleting this entry');
+        err.statusCode = 400;
+        throw err;
+      }
+
+      // Atomic claim prevents double reversal on concurrent DELETE calls
+      const manualEntry = await ManualEntry.findOneAndDelete(
+        { _id: req.params.id, tenantId },
+        { session }
+      );
+
+      if (!manualEntry) {
+        const err = new Error('Manual entry not found');
+        err.statusCode = 404;
+        throw err;
+      }
+
+      let outstandingChange = 0;
+      let totalPurchasesChange = 0;
+
+      switch (manualEntry.entryType) {
+        case 'opening_balance':
+        case 'manual_bill':
+          totalPurchasesChange = -round(manualEntry.amount);
+          if (manualEntry.paymentType === 'Credit') {
+            const remaining = Math.max(0, round(manualEntry.amount - (manualEntry.paidAmount || 0)));
+            outstandingChange = -remaining;
+          }
+          break;
+        case 'payment_adjustment':
+        case 'credit_adjustment':
+          outstandingChange = round(manualEntry.amount);
+          break;
+      }
+
+      const incrementFields = {};
+      if (outstandingChange !== 0) incrementFields.outstandingBalance = outstandingChange;
+      if (totalPurchasesChange !== 0) incrementFields.totalPurchases = totalPurchasesChange;
+
+      if (Object.keys(incrementFields).length > 0) {
+        await Customer.findOneAndUpdate(
+          { _id: manualEntry.customer, tenantId },
+          { $inc: incrementFields },
+          { session }
+        );
+      }
+
+      if (manualEntry.parentEntry && manualEntry.entryType === 'payment_adjustment') {
+        await ManualEntry.findOneAndUpdate(
+          { _id: manualEntry.parentEntry, tenantId, paidAmount: { $gte: manualEntry.amount } },
+          { $inc: { paidAmount: -manualEntry.amount } },
+          { session }
+        );
+      }
     });
-
-    if (!manualEntry) {
-      return res.status(404).json({
-        success: false,
-        message: 'Manual entry not found'
-      });
-    }
-
-    // Calculate the reverse of financial impact
-    let outstandingChange = 0;
-    let totalPurchasesChange = 0;
-
-    switch (manualEntry.entryType) {
-      case 'opening_balance':
-      case 'manual_bill':
-        totalPurchasesChange = -manualEntry.amount;
-        if (manualEntry.paymentType === 'Credit') {
-          const remaining = manualEntry.amount - (manualEntry.paidAmount || 0);
-          outstandingChange = -remaining;
-        }
-        break;
-
-      case 'payment_adjustment':
-        outstandingChange = manualEntry.amount;
-        break;
-
-      case 'credit_adjustment':
-        outstandingChange = manualEntry.amount;
-        break;
-    }
-
-    // Update customer balances
-    const incrementFields = {};
-    if (outstandingChange !== 0) {
-      incrementFields.outstandingBalance = outstandingChange;
-    }
-    if (totalPurchasesChange !== 0) {
-      incrementFields.totalPurchases = totalPurchasesChange;
-    }
-
-    if (Object.keys(incrementFields).length > 0) {
-      await Customer.findOneAndUpdate(
-        { _id: manualEntry.customer, tenantId },
-        { $inc: incrementFields }
-      );
-    }
-
-    // If this is a payment_adjustment linked to a parent, reduce the parent's paidAmount
-    if (manualEntry.parentEntry && manualEntry.entryType === 'payment_adjustment') {
-      await ManualEntry.findOneAndUpdate(
-        { _id: manualEntry.parentEntry, tenantId },
-        { $inc: { paidAmount: -manualEntry.amount } }
-      );
-    }
-
-    await manualEntry.deleteOne();
 
     res.status(200).json({
       success: true,
       message: 'Manual entry deleted successfully'
     });
   } catch (error) {
+    if (error?.statusCode) {
+      return res.status(error.statusCode).json({ success: false, message: error.message });
+    }
     next(error);
+  } finally {
+    session.endSession();
   }
 };

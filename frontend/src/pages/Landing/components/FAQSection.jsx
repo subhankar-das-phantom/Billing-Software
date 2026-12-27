@@ -5,62 +5,74 @@ import { useTrialDaysQuery } from '../../../features/saas/queries/useSubscriptio
 
 export default function FAQSection() {
   const trialDays = useTrialDaysQuery();
-  const [openIndex, setOpenIndex] = useState(null);
+  const [openIndex, setOpenIndex] = useState(0);
 
   const toggleFAQ = (index) => {
-    setOpenIndex(openIndex === index ? null : index);
+    setOpenIndex((prev) => (prev === index ? null : index));
   };
 
   return (
-    <section id="faq" className="py-16 sm:py-20 lg:py-24 border-t border-slate-800/80 bg-slate-900/40 transition-colors">
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
-        {/* Section Header (No eyebrow kicker) */}
-        <div className="text-center max-w-3xl mx-auto mb-16">
-          <h2 className="text-3xl sm:text-4xl font-bold text-slate-50 tracking-tight leading-tight">
-            Frequently Asked Questions
-          </h2>
+    <section
+      id="faq"
+      className="material-ledger-ruled py-16 sm:py-24 border-b border-[var(--be-border)]"
+    >
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-start">
+          {/* Left 4 Columns: Section Lead */}
+          <div className="lg:col-span-4 space-y-3">
+            <h2 className="be-font-display text-3xl sm:text-4xl font-bold tracking-[-0.025em] leading-[1.08] text-[var(--be-text-primary)]">
+              Common questions on billing, batches, and Khata.
+            </h2>
+            <p className="text-sm text-[var(--be-text-secondary)] leading-relaxed">
+              Straightforward answers on how billing, expiry tracking, printing, and party accounts work inside Bharat Enterprise.
+            </p>
+          </div>
 
-          <p className="mt-4 text-base text-slate-400 leading-relaxed">
-            Direct, factual answers about invoicing mechanics, batch tracking, GST invoicing and tax calculations, and subscription accounts.
-          </p>
-        </div>
+          {/* Right 8 Columns: Hairline-Ruled CSS-Grid 0fr -> 1fr Disclosure Rows */}
+          <div className="lg:col-span-8 border-y border-[var(--be-border-strong)] divide-y divide-[var(--be-border)] bg-[var(--be-surface)] px-4 sm:px-6">
+            {FAQS.map((faq, idx) => {
+              const isOpen = openIndex === idx;
+              const panelId = `faq-panel-${idx}`;
+              const answerText = faq.answer.replace(
+                /initial trial period/g,
+                `initial ${trialDays}-day trial period`
+              );
 
-        {/* Accessible Accordion List */}
-        <div className="space-y-4">
-          {FAQS.map((faq, idx) => {
-            const isOpen = openIndex === idx;
-            return (
-              <div
-                key={idx}
-                className="rounded-xl border border-slate-800 bg-slate-900 overflow-hidden transition-colors"
-              >
-                <button
-                  type="button"
-                  onClick={() => toggleFAQ(idx)}
-                  className="w-full flex items-center justify-between p-5 sm:p-6 text-left focus:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-500"
-                  aria-expanded={isOpen}
-                >
-                  <span className="text-base font-semibold text-slate-100 pr-4">
-                    {faq.question}
-                  </span>
-                  <ChevronDown
-                    className={`w-5 h-5 text-slate-400 shrink-0 transition-transform duration-200 ${
-                      isOpen ? 'rotate-180 text-blue-400' : ''
-                    }`}
-                  />
-                </button>
+              return (
+                <div key={faq.question}>
+                  <button
+                    type="button"
+                    onClick={() => toggleFAQ(idx)}
+                    aria-expanded={isOpen}
+                    aria-controls={panelId}
+                    className="be-focus-ring w-full min-h-[56px] py-4 sm:py-5 flex items-center justify-between gap-4 text-left"
+                  >
+                    <span className="text-sm sm:text-base font-semibold text-[var(--be-text-primary)]">
+                      {faq.question}
+                    </span>
+                    <ChevronDown
+                      className={`w-4 h-4 text-[var(--be-copper)] shrink-0 transition-transform duration-200 pointer-events-none ${
+                        isOpen ? 'rotate-180' : ''
+                      }`}
+                      aria-hidden="true"
+                    />
+                  </button>
 
-                {isOpen && (
-                  <div className="px-5 pb-5 sm:px-6 sm:pb-6 text-sm text-slate-400 leading-relaxed border-t border-slate-800/80 pt-4">
-                    {faq.answer.replace(
-                      /initial trial period/g,
-                      `initial ${trialDays}-day trial period`
-                    )}
+                  <div
+                    id={panelId}
+                    className="be-accordion-grid"
+                    data-open={isOpen ? 'true' : 'false'}
+                  >
+                    <div className="be-accordion-inner">
+                      <p className="pb-5 text-xs sm:text-sm text-[var(--be-text-secondary)] leading-relaxed max-w-3xl">
+                        {answerText}
+                      </p>
+                    </div>
                   </div>
-                )}
-              </div>
-            );
-          })}
+                </div>
+              );
+            })}
+          </div>
         </div>
       </div>
     </section>

@@ -20,6 +20,7 @@ export interface IInvoiceItem {
   gstAmount: number;
   cgstAmount: number;
   sgstAmount: number;
+  igstAmount?: number;
   totalAmount: number;
 }
 
@@ -30,6 +31,9 @@ export interface IInvoiceTotals {
   totalGST: number;
   totalCGST: number;
   totalSGST: number;
+  totalIGST?: number;
+  rawNetTotal?: number;
+  roundOff?: number;
   netTotal: number;
   amountInWords?: string;
 }
@@ -67,6 +71,7 @@ export interface IInvoice {
   items: IInvoiceItem[];
   totals: IInvoiceTotals;
   paymentType?: 'Cash' | 'Credit';
+  isIGST?: boolean;
   status?: 'Created' | 'Printed' | 'Cancelled';
   notes?: string;
   paidAmount?: number;

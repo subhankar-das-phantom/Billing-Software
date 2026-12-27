@@ -1,36 +1,33 @@
-# Bharat Enterprise — SaaS Multi-Tenancy & Subscriptions
+# Bharat Enterprise — SaaS Multi-Tenancy & Subscriptions (v2.13.0)
 
-> SaaS tenant lifecycle, subscription states, write-access gating, and multi-tenant operational controls.
+> Tenant lifecycle states, write-access gating, zero-CLS banner hydration, payment activation, and referral extensions.
 
-Bharat Enterprise is built on a multi-tenant Software-as-a-Service (SaaS) architecture, allowing enterprises to manage billing and inventory under isolated tenancies.
+Bharat Enterprise operates as a multi-tenant Software-as-a-Service (SaaS) platform enforcing plan entitlements and lifecycle states consistently across both backend middleware and frontend guards.
 
 ---
 
 ## 1. Tenant Lifecycle & Statuses
 
-Each tenant account operates under a defined subscription status:
-
-| Status | Description | Read Access | Write Access |
+| Status | Description | Read / Export Access | Write Access |
 | :--- | :--- | :---: | :---: |
-| **`trial`** | Initial 14-day evaluation period with full operational capabilities. | Allowed | Allowed |
-| **`active`** | Paid, valid subscription tier (Monthly, Quarterly, or Annual). | Allowed | Allowed |
-| **`grace`** | Buffer period (typically 3–5 days) following subscription expiry. | Allowed | Allowed (Warning banner displayed) |
-| **`expired`** | Subscription has lapsed past the grace window. | Allowed | **Blocked** (`403 Forbidden: WRITE_ACCESS_LOCKED`) |
-| **`suspended`** | Account paused due to administrative or policy violation. | Blocked | Blocked |
+| **`trial`** | Initial 14-day evaluation period (`defaultTrialDays`) with full trial access. | Allowed | Allowed |
+| **`active`** | Active paid subscription tier (Starter, Business, or Professional). | Allowed | Allowed |
+| **`grace`** | Buffer window after subscription expiry displaying non-intrusive status banners. | Allowed | Allowed *(Warning displayed)* |
+| **`expired`** | Subscription lapsed beyond the grace window. | Allowed | **Blocked** (`403 WRITE_ACCESS_LOCKED`) |
+| **`suspended`** | Workspace disabled due to administrative or Terms violation. | Blocked | Blocked |
 
 ---
 
-## 2. Write-Access Middleware (`checkWriteAccess`)
+## 2. Write-Access Gating (`checkWriteAccess`)
 
-All mutating HTTP operations (`POST`, `PUT`, `DELETE`, `PATCH`) pass through SaaS gating middleware before execution:
+All mutating HTTP operations (`POST`, `PUT`, `DELETE`, `PATCH`) verify tenant subscription status server-side:
 
-* **Non-Blocking Reads**: Expired tenants can always log in and export historical invoices, customer ledgers, and financial reports (`GET` requests are never blocked).
-* **Guarded Writes**: Creation of new invoices, products, customers, or payments requires an `active`, `trial`, or `grace` subscription status.
-* **Instant State Synchrony**: Global subscription states are pre-seeded synchronously from `localStorage` on page mount to prevent visual layout shifts (zero CLS) or flashing upgrade modals.
+* **Non-Blocking Reads & Historical Exports**: Expired tenants retain full read and export rights for historical invoices, customer khata statements, inventory lists, and GST data (`GET` routes stay accessible).
+* **Frame-0 UI Synchronization**: Active subscription state (`cached_subscription`) pre-hydrates synchronously from `localStorage`, while banners and dialogs animate via compositor-only `opacity`/`transform` transitions with zero Cumulative Layout Shift (CLS).
 
 ---
 
-## 3. Subscription Management & Upgrades
+## 3. Upgrades, Gateways & Referral Credits
 
-* **Direct Support Upgrades & Renewals**: Subscription plan upgrades, extensions, and renewals are managed directly through our dedicated support team at `support.bharatenterprise@gmail.com`. Users can initiate pre-composed email requests directly from the Subscription page detailing their firm name, contact person, selected tier (Starter, Business, or Professional), and duration (Monthly, Quarterly, Semi-Annual, or Annual).
-* **Automatic Renewal & Referral Days**: Tenants can earn extended subscription validity through the enterprise referral program (e.g. +30 free days per qualifying business onboarded).
+* **Upgrades & Renewals**: Subscriptions support backend Razorpay order/verification endpoints (`POST /api/subscription/checkout`, `POST /api/subscription/verify`) as well as direct account upgrade/renewal coordination through `support.bharatenterprise@gmail.com` from **Subscription**.
+* **Enterprise Referrals**: Qualified referrals credit free subscription bonus days (`FREE_DAYS` adjustments up to configured policy ceilings) automatically onto the referring tenant's active term.

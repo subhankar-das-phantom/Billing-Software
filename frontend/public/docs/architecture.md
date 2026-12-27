@@ -1,8 +1,8 @@
-# Bharat Enterprise — System Architecture & Data Flow
+# Bharat Enterprise — System Architecture & Data Flow (v2.13.0)
 
-> High-level architecture, multi-tenancy model, transaction guarantees, and technology stack.
+> High-level topology, multi-tenancy isolation, ACID transaction boundaries, public DTO minimization, and frontend caching guarantees.
 
-Bharat Enterprise is architected as a distributed SaaS system comprising a lightweight single-page frontend (SPA), a stateless RESTful backend API service, and a document-oriented database with ACID transaction support.
+Bharat Enterprise is architected as a stateless SaaS web platform combining a fast Single-Page Application (SPA), a REST API layer, and a transactional MongoDB datastore.
 
 ---
 
@@ -11,47 +11,58 @@ Bharat Enterprise is architected as a distributed SaaS system comprising a light
 ```
 ┌─────────────────────────────────────────────────────────────────┐
 │                       Client Browser (SPA)                      │
-│            React 19 • Vite • TanStack Query • Tailwind          │
+│     React 19 • Vite • TanStack Query & SWR • Tailwind CSS       │
+│        Prerendered Public Marketing / Legal / AI Markdown       │
 └────────────────────────────────┬────────────────────────────────┘
-                                 │ HTTPS / REST (JSON)
+                                 │ HTTPS / REST + HTTP-Only Cookies
                                  ▼
 ┌─────────────────────────────────────────────────────────────────┐
 │                     Node.js / Express Backend                   │
-│          Auth (JWT) • SaaS Middleware • Domain Services         │
+│    Cookie JWT • Origin/CSRF Guard • SaaS Middleware • Services  │
 └────────────────────────────────┬────────────────────────────────┘
                                  │ MongoDB Wire Protocol (TLS)
                                  ▼
 ┌─────────────────────────────────────────────────────────────────┐
 │                    MongoDB Enterprise Database                  │
-│       Multi-Document ACID Transactions • Compound B-Tree Indexes│
+│   Multi-Document ACID Sessions • ESR Compound B-Tree Indexes    │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
 ---
 
-## 2. Multi-Tenancy & Data Isolation
+## 2. Multi-Tenancy & Compound B-Tree Indexing
 
-* **Tenant Resolution**: Every tenant represents a distinct business entity (an Admin account). All subsidiary entities—employees, customers, products, invoices, stock movements, and notes—possess a strictly typed and indexed `tenantId` field (`mongoose.Schema.Types.ObjectId`).
-* **Query-Level Isolation**: All database lookups, mutations, aggregations, and delete operations strictly prefix queries with `{ tenantId }`. No tenant can query or modify another tenant's documents.
-* **Compound B-Tree Indexing**: Indexes adhere to the **Equality → Sort → Range (ESR)** rule:
+* **Tenant Resolution**: Every Admin account owns an isolated workspace (`tenantId: ObjectId`). All domain entities—employees, customers, suppliers, products, product batches, invoices, purchases, credit notes, payments, stock movements, and shares—carry a required, indexed `tenantId`.
+* **Query-Level Boundary**: Controllers and domain services always read `tenantId` from the authenticated user context (`req.user.tenantId` / `req.admin._id`), never from request parameters or payloads.
+* **ESR Compound Indexes**: High-traffic collections apply **Equality → Sort → Range** indexes:
   * Invoices: `{ tenantId: 1, invoiceDate: -1 }`, `{ tenantId: 1, invoiceNumber: 1 }`
-  * Products: `{ tenantId: 1, isActive: 1, createdAt: -1 }`
+  * Products & Batches: `{ tenantId: 1, isActive: 1, createdAt: -1 }`, `{ tenantId: 1, productId: 1, expiryDate: 1 }`
   * Stock Movements: `{ tenantId: 1, productId: 1, createdAt: -1 }`
-  * Customers: `{ tenantId: 1, customerName: 1 }`
+  * Shares: Unique `{ tokenHash: 1 }` plus partial unique `{ tenantId: 1, resourceType: 1, resourceId: 1 }` (`revokedAt: null`)
 
 ---
 
-## 3. Transaction Guarantees & Concurrency
+## 3. ACID Concurrency, Deltas & Self-Healing Reads
 
-* **Atomic Stock & Balance Mutations**: The system forbids read-modify-write patterns in application memory. Financial balance adjustments and product stock updates execute directly on the database engine using native atomic operators (`$inc: { currentStockQty: -qty }`, `$inc: { outstandingBalance: delta }`).
-* **ACID Multi-Document Transactions**: Core workflows involving multiple collections (e.g. creating an invoice, which modifies `Invoice`, `Product`, `StockMovement`, and `Customer`) run within MongoDB ACID sessions (`session.withTransaction`). This ensures write conflicts and transient network glitches are automatically retried and partial writes are physically impossible.
-* **Idempotency Safeguards**: Sensitive operations (e.g., invoice creation) accept a unique client-generated `createRequestId`. If a network retry occurs, the unique compound index `{ tenantId: 1, createRequestId: 1 }` intercepts duplicates and returns the existing resource without double-charging or duplicate stock deduction.
+* **Zero Read-Modify-Write Financial Overwrites**: Stock levels and customer/supplier balances mutate strictly through atomic database `$inc` operators inside MongoDB ACID transactions (`session.withTransaction`), with automatic retries on transient conflicts.
+* **Delta-Based Edits**: Editing existing invoices computes strict item quantity differences (`newQty - oldQty`), adjusting stock lots and customer ledgers incrementally without double deductions.
+* **Dynamic Query Parity & Self-Healing**: Single-entity profile lookups compute live outstanding receivables from active invoices, credit notes, and manual entries; if cached summary counters diverge (`|stored - live| > 0.01`), a non-blocking background self-healing update reconciles the stored total.
+* **Optimistic Concurrency & Idempotency**: Invoice `isIGST` toggles verify `updatedAt` timestamps (`409 Conflict` on concurrent stale updates), while invoice creation accepts `createRequestId` idempotency keys.
 
 ---
 
-## 4. Frontend State & Anti-Stale Caching
+## 4. Document Rendering, Public DTO Sanitization & AI Discovery
 
-* **Dual-Tier Cache Strategy**:
-  * **Static & Master Data (`useSWR`)**: Entity directories (Employees, Products, Customers) use SWR with 30s TTL, Frame-0 `localStorage` pre-seeding, and background validation (`isValidating`).
-  * **Analytics & Intelligence (TanStack Query)**: Multi-tab analytics suites utilize `@tanstack/react-query` with a 60-second stale time to eliminate layout reflow flashes during tab switching.
-* **Cross-Tab Synchronization**: Mutations emit events across browser tabs via `BroadcastChannel`, automatically invalidating stale caches when actions are taken in concurrent tabs.
+* **Public DTO Adapter (`publicInvoiceSerializer.ts`)**: Shared invoice views and public PDF downloads (`publicShareController.ts`) strip all internal IDs, purchase costs, profit margins, and employee attributions, computing canonical whole-rupee `finalTotal`, exact `roundOff`, and balance `dueAmount`.
+* **Dynamic Server-Side PDF Layout (`drawSingleInvoicePDF`)**: Uses pre-measured PDFKit text metrics (`heightOfString`) before rendering card backgrounds so multi-line addresses and payment metadata wrap cleanly on A4 Portrait pages without overlapping or trailing blank pages.
+* **Build-Time SEO & AI Markdown Pipeline**: `vite.config.js` injects canonical deployment domains (`%DOMAIN%`) into `llms.txt`, `llms-full.txt`, `landing.md`, `/docs/*.md`, `robots.txt`, and `sitemap.xml`, while Puppeteer (`prerender.mjs`) snapshots public marketing/legal routes (`/landing`, `/privacy-policy`, `/terms`).
+
+---
+
+## 5. Frontend Performance, Zero-CLS & Caching
+
+* **Dual-Tier Caching**:
+  * **Operational Tables (`useSWR`)**: Frame-0 `localStorage` pre-seeding (`30s` TTL) eliminates blank skeleton flashes on repeat visits, paired with cross-tab `BroadcastChannel` cache invalidation on mutations.
+  * **Multi-Tab Analytics (TanStack Query)**: Configured with `staleTime: 60000` to keep analytics tabs responsive across tab switches.
+* **Anti-Flicker GPU Transitions**: Sticky banners, dropdowns, and dialogs use compositor-only `opacity`/`transform` transitions instead of height/spring animations to prevent CLS thrashing.
+* **Universal Debouncing & Virtualization**: All search inputs debounce (`250–300ms`) with 1-click clear controls, and long collections render via `@tanstack/react-virtual`.

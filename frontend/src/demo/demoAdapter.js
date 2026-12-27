@@ -546,18 +546,19 @@ export const demoMockAdapter = async (config) => {
     };
   } else if (path.match(/^\/products\/[^/]+\/stock-history/)) {
     const prodId = path.split('/')[2];
-    const filtered = DEMO_STOCK_MOVEMENTS.filter((m) => m.productId === prodId);
-    const productMovements = (filtered.length > 0 ? filtered : DEMO_STOCK_MOVEMENTS).map((m) => ({
-      _id: m._id,
-      timestamp: m.createdAt,
-      type: m.historyType || 'invoice',
-      changeQty: m.changeQty,
-      previousQty: m.previousQty,
-      newQty: m.newQty,
-      reference: m.referenceNumber,
-      invoiceId: m.invoiceId,
-      adjustedBy: m.adjustedBy || { userModel: 'Admin' },
-    }));
+    const productMovements = DEMO_STOCK_MOVEMENTS
+      .filter((m) => m.productId === prodId)
+      .map((m) => ({
+        _id: m._id,
+        timestamp: m.createdAt,
+        type: m.historyType || 'invoice',
+        changeQty: m.changeQty,
+        previousQty: m.previousQty,
+        newQty: m.newQty,
+        reference: m.referenceNumber,
+        invoiceId: m.invoiceId,
+        adjustedBy: m.adjustedBy || { userModel: 'Admin' },
+      }));
     responseData = {
       success: true,
       history: productMovements,
@@ -725,10 +726,9 @@ export const demoMockAdapter = async (config) => {
     };
   } else if (path.startsWith('/invoices/customer/')) {
     const custId = path.replace('/invoices/customer/', '').split('?')[0];
-    const customerInvoices = DEMO_INVOICES.filter(
+    const resultList = DEMO_INVOICES.filter(
       (inv) => inv.customerId === custId || inv.customer?._id === custId
     );
-    const resultList = customerInvoices.length > 0 ? customerInvoices : DEMO_INVOICES.slice(0, 3);
     responseData = {
       success: true,
       invoices: resultList,
@@ -753,6 +753,7 @@ export const demoMockAdapter = async (config) => {
       invoiceNumber: firstInvoice.invoiceNumber || 'INV-2026-001',
       invoiceDate: firstInvoice.invoiceDate || new Date(),
       paymentType: firstInvoice.paymentType || 'Credit',
+      isIGST: Boolean(firstInvoice.isIGST),
       status: firstInvoice.status || 'Created',
       distributor: {
         firmName: DEMO_ADMIN.firmName || 'BHARAT ENTERPRISES',
@@ -802,21 +803,30 @@ export const demoMockAdapter = async (config) => {
           taxableAmount: it.taxableAmount ?? 0,
           cgstAmount: it.cgstAmount ?? 0,
           sgstAmount: it.sgstAmount ?? 0,
+          igstAmount: it.igstAmount ?? 0,
           totalAmount: it.totalAmount ?? 0
         };
       }),
-      totals: {
-        baseAmount: firstInvoice.totals?.baseAmount || 0,
-        totalDiscount: firstInvoice.totals?.totalDiscount || 0,
-        totalTaxable: firstInvoice.totals?.totalTaxable || 0,
-        totalCGST: firstInvoice.totals?.totalCGST || 0,
-        totalSGST: firstInvoice.totals?.totalSGST || 0,
-        roundOff: 0,
-        netTotal: firstInvoice.totals?.netTotal || 0,
-        amountInWords: firstInvoice.totals?.amountInWords || ''
-      },
+      totals: (() => {
+        const rawNet = Number(firstInvoice.totals?.netTotal) || 0;
+        const finalTotal = Math.round(rawNet);
+        const roundOff = Math.round((finalTotal - rawNet) * 100) / 100;
+        return {
+          baseAmount: firstInvoice.totals?.baseAmount || 0,
+          totalDiscount: firstInvoice.totals?.totalDiscount || 0,
+          totalTaxable: firstInvoice.totals?.totalTaxable || 0,
+          totalCGST: firstInvoice.totals?.totalCGST || 0,
+          totalSGST: firstInvoice.totals?.totalSGST || 0,
+          totalIGST: firstInvoice.totals?.totalIGST || 0,
+          rawNetTotal: rawNet,
+          roundOff,
+          finalTotal,
+          netTotal: finalTotal,
+          amountInWords: firstInvoice.totals?.amountInWords || ''
+        };
+      })(),
       paidAmount: firstInvoice.paidAmount || 0,
-      dueAmount: Math.max(0, (firstInvoice.totals?.netTotal || 0) - (firstInvoice.paidAmount || 0)),
+      dueAmount: Math.max(0, Math.round(Number(firstInvoice.totals?.netTotal) || 0) - (Number(firstInvoice.paidAmount) || 0)),
       downloadPdfUrl: `/api/public/shares/demo/pdf`
     };
     responseData = {
@@ -1053,13 +1063,38 @@ export const demoMockAdapter = async (config) => {
     };
   }
 
-  // 12. Manual Entries & Operations
-  else if (
-    path === '/manual-entries' ||
-    path === '/entries' ||
-    path.startsWith('/manual-entries/customer/') ||
-    path.startsWith('/manual-entries/unpaid/')
-  ) {
+  // 12. Manual Entries & Operations (strictly isolated per customer ID)
+  else if (path.startsWith('/manual-entries/customer/')) {
+    const custId = path.replace('/manual-entries/customer/', '').split('?')[0];
+    const entries = DEMO_MANUAL_ENTRIES.filter(
+      (e) => e.customerId === custId || e.customer?._id === custId || e.customer === custId
+    );
+    responseData = {
+      success: true,
+      manualEntries: entries,
+      entries,
+      data: entries,
+      total: entries.length,
+      page: 1,
+      pages: 1,
+    };
+  } else if (path.startsWith('/manual-entries/unpaid/')) {
+    const custId = path.replace('/manual-entries/unpaid/', '').split('?')[0];
+    const entries = DEMO_MANUAL_ENTRIES.filter(
+      (e) =>
+        (e.customerId === custId || e.customer?._id === custId || e.customer === custId) &&
+        (Number(e.amount) || 0) - (Number(e.paidAmount) || 0) > 0
+    );
+    responseData = {
+      success: true,
+      manualEntries: entries,
+      entries,
+      data: entries,
+      total: entries.length,
+      page: 1,
+      pages: 1,
+    };
+  } else if (path === '/manual-entries' || path === '/entries') {
     responseData = {
       success: true,
       manualEntries: DEMO_MANUAL_ENTRIES,

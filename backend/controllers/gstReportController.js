@@ -7,7 +7,26 @@ const getTenantId = require('../utils/getTenantId');
 // ============================================================================
 
 const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
+const MAX_CACHE_ENTRIES = 500;
+const MAX_DATE_RANGE_MS = 366 * 24 * 60 * 60 * 1000;
 const cache = new Map();
+
+const setBoundedCache = (key, value) => {
+  const now = Date.now();
+  if (cache.size >= MAX_CACHE_ENTRIES && !cache.has(key)) {
+    for (const [k, entry] of cache) {
+      if ((now - entry.timestamp) >= CACHE_TTL_MS) {
+        cache.delete(k);
+      }
+    }
+    while (cache.size >= MAX_CACHE_ENTRIES) {
+      const oldestKey = cache.keys().next().value;
+      if (oldestKey === undefined) break;
+      cache.delete(oldestKey);
+    }
+  }
+  cache.set(key, value);
+};
 
 /**
  * Build a deterministic cache key from query parameters.
@@ -123,10 +142,18 @@ exports.getGstReport = async (req, res, next) => {
       });
     }
 
+    if ((endDate.getTime() - startDate.getTime()) > MAX_DATE_RANGE_MS) {
+      return res.status(400).json({
+        success: false,
+        message: 'Date range cannot exceed 365 days'
+      });
+    }
+
     // --- Parse excluded product IDs ---
     let excludedProductIds = [];
     if (excludedRaw) {
-      excludedProductIds = excludedRaw
+      const rawExcludedStr = Array.isArray(excludedRaw) ? excludedRaw.join(',') : String(excludedRaw);
+      excludedProductIds = rawExcludedStr
         .split(',')
         .map(id => id.trim())
         .filter(id => mongoose.Types.ObjectId.isValid(id));
@@ -153,12 +180,14 @@ exports.getGstReport = async (req, res, next) => {
         items: 1,
         invoiceDate: 1,
         status: 1,
-        invoiceNumber: 1
+        invoiceNumber: 1,
+        isIGST: 1,
+        'totals.totalIGST': 1
       }
     };
 
     const facetPipeline = {
-      // Facet 1: Invoice stats (total + cancelled count) — all statuses
+      // Facet 1: Invoice stats (total + cancelled + interState count) — all statuses
       stats: [
         {
           $group: {
@@ -166,6 +195,25 @@ exports.getGstReport = async (req, res, next) => {
             totalInvoices: { $sum: 1 },
             cancelledInvoices: {
               $sum: { $cond: [{ $eq: ['$status', 'Cancelled'] }, 1, 0] }
+            },
+            interStateInvoices: {
+              $sum: {
+                $cond: [
+                  {
+                    $and: [
+                      { $ne: ['$status', 'Cancelled'] },
+                      {
+                        $or: [
+                          { $eq: ['$isIGST', true] },
+                          { $gt: [{ $ifNull: ['$totals.totalIGST', 0] }, 0] }
+                        ]
+                      }
+                    ]
+                  },
+                  1,
+                  0
+                ]
+              }
             }
           }
         }
@@ -192,7 +240,12 @@ exports.getGstReport = async (req, res, next) => {
         {
           $group: {
             _id: '$items.product.gstPercentage',
-            sales: { $sum: { $add: ['$items.taxableAmount', '$items.gstAmount'] } }
+            sales: { $sum: { $add: ['$items.taxableAmount', '$items.gstAmount'] } },
+            taxable: { $sum: { $ifNull: ['$items.taxableAmount', 0] } },
+            cgst: { $sum: { $ifNull: ['$items.cgstAmount', 0] } },
+            sgst: { $sum: { $ifNull: ['$items.sgstAmount', 0] } },
+            igst: { $sum: { $ifNull: ['$items.igstAmount', 0] } },
+            totalGst: { $sum: { $ifNull: ['$items.gstAmount', 0] } }
           }
         }
       ],
@@ -220,11 +273,15 @@ exports.getGstReport = async (req, res, next) => {
     // --- Process results ---
 
     // Stats
-    const statsDoc = result.stats[0] || { totalInvoices: 0, cancelledInvoices: 0 };
+    const statsDoc = result.stats[0] || { totalInvoices: 0, cancelledInvoices: 0, interStateInvoices: 0 };
+    const activeInvoices = statsDoc.totalInvoices - statsDoc.cancelledInvoices;
+    const interStateInvoices = statsDoc.interStateInvoices || 0;
     const stats = {
       totalInvoices: statsDoc.totalInvoices,
       cancelledInvoices: statsDoc.cancelledInvoices,
-      activeInvoices: statsDoc.totalInvoices - statsDoc.cancelledInvoices
+      activeInvoices,
+      interStateInvoices,
+      intraStateInvoices: Math.max(0, activeInvoices - interStateInvoices)
     };
 
     // Range
@@ -234,26 +291,43 @@ exports.getGstReport = async (req, res, next) => {
       maxInvoice: rangeDoc.maxInvoice
     };
 
+    const round2 = (n) => Math.round(((Number(n) || 0) + Number.EPSILON) * 100) / 100;
+
     // Dynamic + fallback slab normalization:
     // Always include standard slabs, but also allow any unknown slabs
     // returned by the aggregation (future-proof).
     const slabs = {};
     for (const slab of STANDARD_SLABS) {
-      slabs[slab] = { sales: 0 };
+      slabs[slab] = { sales: 0, taxable: 0, cgst: 0, sgst: 0, igst: 0, totalGst: 0 };
     }
     for (const doc of result.slabSales) {
       const pct = doc._id;
       if (pct !== null && pct !== undefined) {
-        slabs[pct] = { sales: Math.round(doc.sales * 100) / 100 };
+        slabs[pct] = {
+          sales: round2(doc.sales),
+          taxable: round2(doc.taxable),
+          cgst: round2(doc.cgst),
+          sgst: round2(doc.sgst),
+          igst: round2(doc.igst),
+          totalGst: round2(doc.totalGst)
+        };
       }
     }
 
-    // Total sales across all slabs
-    const totalSales = Object.values(slabs).reduce((sum, s) => sum + s.sales, 0);
+    // Aggregate tax & sales totals across all slabs
+    const slabValues = Object.values(slabs);
+    const totalSales = slabValues.reduce((sum, s) => sum + s.sales, 0);
+    const taxTotals = {
+      taxable: round2(slabValues.reduce((sum, s) => sum + s.taxable, 0)),
+      cgst: round2(slabValues.reduce((sum, s) => sum + s.cgst, 0)),
+      sgst: round2(slabValues.reduce((sum, s) => sum + s.sgst, 0)),
+      igst: round2(slabValues.reduce((sum, s) => sum + s.igst, 0)),
+      totalGst: round2(slabValues.reduce((sum, s) => sum + s.totalGst, 0))
+    };
 
     // Excluded sales
     const excludedSales = excludedObjectIds.length > 0
-      ? Math.round(((result.excludedSales?.[0]?.total) || 0) * 100) / 100
+      ? round2(result.excludedSales?.[0]?.total)
       : 0;
 
     // --- Build response ---
@@ -262,12 +336,13 @@ exports.getGstReport = async (req, res, next) => {
       stats,
       range,
       slabs,
-      totalSales: Math.round(totalSales * 100) / 100,
+      taxTotals,
+      totalSales: round2(totalSales),
       excludedSales
     };
 
-    // Store in cache
-    cache.set(cacheKey, { data: responseData, timestamp: Date.now() });
+    // Store in cache (bounded to MAX_CACHE_ENTRIES)
+    setBoundedCache(cacheKey, { data: responseData, timestamp: Date.now() });
 
     res.status(200).json(responseData);
   } catch (error) {
