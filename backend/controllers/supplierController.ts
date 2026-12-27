@@ -5,6 +5,31 @@ import Purchase from '../models/Purchase';
 import getTenantId from '../utils/getTenantId';
 import { getSearchPattern } from '../utils/searchUtils';
 
+const ALLOWED_SUPPLIER_FIELDS = [
+  'name',
+  'contactPerson',
+  'phone',
+  'email',
+  'gstin',
+  'address',
+  'state',
+  'paymentTerms',
+  'openingBalance',
+  'notes',
+  'isActive'
+] as const;
+
+export const pickSupplierFields = (body: Record<string, any> | undefined): Record<string, any> => {
+  if (!body || typeof body !== 'object') return {};
+  const sanitized: Record<string, any> = {};
+  for (const field of ALLOWED_SUPPLIER_FIELDS) {
+    if (Object.prototype.hasOwnProperty.call(body, field) && body[field] !== undefined) {
+      sanitized[field] = body[field];
+    }
+  }
+  return sanitized;
+};
+
 export const createSupplier = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const tenantId = getTenantId(req);
@@ -15,8 +40,9 @@ export const createSupplier = async (req: Request, res: Response, next: NextFunc
       userModel: (admin ? 'Admin' : 'Employee') as 'Admin' | 'Employee'
     };
 
+    const supplierData = pickSupplierFields(req.body);
     const supplier = await Supplier.create({
-      ...req.body,
+      ...supplierData,
       tenantId,
       createdBy
     });
@@ -132,9 +158,10 @@ export const updateSupplier = async (req: Request, res: Response, next: NextFunc
       return res.status(404).json({ success: false, message: 'Supplier not found' });
     }
 
+    const updates = pickSupplierFields(req.body);
     supplier = await Supplier.findOneAndUpdate(
       { _id: req.params.id, tenantId },
-      { $set: req.body },
+      { $set: updates },
       { new: true, runValidators: true }
     );
 

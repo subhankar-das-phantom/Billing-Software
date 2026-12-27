@@ -14,13 +14,12 @@ import {
   triggerExpiryCron,
 } from '../controllers/adminSaasController';
 
-const { protect, adminOnly } = require('../../middleware/auth');
+const { protect, requireSuperAdmin } = require('../../middleware/auth');
 
 const router = express.Router();
 
-// All admin SaaS routes require admin auth
-// TODO: Add isSuperAdmin check when the flag is implemented
-router.use(protect, adminOnly);
+// All admin SaaS routes require verified super-admin privileges
+router.use(protect, requireSuperAdmin);
 
 // Tenants
 router.get('/tenants', listTenants);

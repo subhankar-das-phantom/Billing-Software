@@ -44,8 +44,8 @@ const protect = async (req, res, next) => {
   }
 
   try {
-    // Verify token
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    // Verify token strictly with HS256 to prevent algorithm confusion / "none" attacks
+    const decoded = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] });
 
     // Check role from token to determine user type
     if (decoded.role === 'employee') {
@@ -66,6 +66,15 @@ const protect = async (req, res, next) => {
         return res.status(401).json({
           success: false,
           message: 'Account has been deactivated. Please contact admin.'
+        });
+      }
+
+      // Invalidate tokens issued prior to a password change/reset
+      if ((decoded.tokenVersion ?? 0) !== (employee.tokenVersion || 0)) {
+        clearAuthCookie(res);
+        return res.status(401).json({
+          success: false,
+          message: 'Session expired due to password change. Please log in again.'
         });
       }
 
@@ -92,6 +101,15 @@ const protect = async (req, res, next) => {
         return res.status(401).json({
           success: false,
           message: 'Account has been deactivated'
+        });
+      }
+
+      // Invalidate tokens issued prior to a password change/reset
+      if ((decoded.tokenVersion ?? 0) !== (admin.tokenVersion || 0)) {
+        clearAuthCookie(res);
+        return res.status(401).json({
+          success: false,
+          message: 'Session expired due to password change. Please log in again.'
         });
       }
 
@@ -128,6 +146,20 @@ const adminOnly = (req, res, next) => {
     return res.status(403).json({
       success: false,
       message: 'Access denied. Admin privileges required.'
+    });
+  }
+  next();
+};
+
+/**
+ * Super-admin-only middleware - must be used AFTER protect middleware
+ * Restricts platform/SaaS administration routes strictly to verified super-admins
+ */
+const requireSuperAdmin = (req, res, next) => {
+  if (req.userRole !== 'admin' || req.admin?.isSuperAdmin !== true) {
+    return res.status(403).json({
+      success: false,
+      message: 'Access denied. Super-admin privileges required.'
     });
   }
   next();
@@ -184,4 +216,4 @@ const requirePermission = (moduleName, action, fallbackModule) => {
   };
 };
 
-module.exports = { protect, adminOnly, getAttribution, requirePermission };
+module.exports = { protect, adminOnly, requireSuperAdmin, getAttribution, requirePermission };
