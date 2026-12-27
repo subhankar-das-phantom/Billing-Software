@@ -55,3 +55,7 @@ Thumbs.db
 .cache
 artifacts/
 .impeccable/questions/
+
+# Local-only partner evaluation scripts (contain non-repo target/credentials config)
+backend/scripts/seedPartnerEval.ts
+backend/scripts/verifyPartnerEval.ts
