@@ -4,6 +4,25 @@ All notable changes to **Bharat Enterprise Billing System** are documented here.
 
 For full release notes with implementation details, see [GitHub Releases](https://github.com/subhankar-das-phantom/Billing-Software/releases).
 
+## [Unreleased]
+
+### Security Hardening (M5 — dev only, unreleased)
+- **Super-Admin RBAC Enforcement (`backend/models/Admin.js`, `backend/middleware/auth.js`, `backend/saas/routes/adminSaas.ts`, `backend/saas/routes/plans.ts`)**:
+  - Added `isSuperAdmin: { type: Boolean, default: false }` on `Admin` and exported `requireSuperAdmin` checking `req.userRole === 'admin' && req.admin?.isSuperAdmin === true`.
+  - Replaced `adminOnly` with `requireSuperAdmin` on `/api/saas/admin/*` and `POST/PUT /api/saas/plans`.
+- **JWT Algorithm Pinning & Instant Revocation (`backend/models/Admin.js`, `backend/models/Employee.js`, `backend/middleware/auth.js`, `backend/controllers/authController.js`, `backend/controllers/employeeController.js`)**:
+  - Pinned JWT signing and verification strictly to `HS256` to prevent algorithm confusion / `alg: "none"` attacks.
+  - Added `tokenVersion` (`default: 0`) to `Admin` and `Employee`, signed it into all auth cookies, checked `(decoded.tokenVersion ?? 0) !== (user.tokenVersion || 0)` in `protect`, incremented `tokenVersion` on password change (rotating the caller's cookie) and employee password reset.
+- **CSRF Origin Protection Fix (`backend/middleware/csrfProtection.js`)**:
+  - Parsed comma-separated `FRONTEND_URL` and `CORS_ORIGIN` values (with trailing-slash normalization) and checked explicit `Origin`/`Referer` before custom headers so `X-Requested-With` cannot bypass an explicit untrusted origin. Kept Razorpay webhooks exempt.
+- **Timing-Safe Registration Secret & Supplier Mass-Assignment Allowlist (`backend/middleware/registrationGuard.js`, `backend/controllers/supplierController.ts`)**:
+  - Switched `REGISTRATION_SECRET` comparison to `crypto.timingSafeEqual` with explicit equal-length UTF-8 buffer guards.
+  - Added `pickSupplierFields` allowlist (`name`, `contactPerson`, `phone`, `email`, `gstin`, `address`, `state`, `paymentTerms`, `openingBalance`, `notes`, `isActive`) replacing raw `...req.body` and `$set: req.body` writes.
+- **Offline Security Regression Suite (`backend/scripts/testSecurityHardening.ts`, `backend/package.json`)**:
+  - Added deterministic zero-DB tests covering `requireSuperAdmin`, JWT `HS256`/`tokenVersion`, `verifyRequestOrigin`, `registrationGuard`, and `pickSupplierFields`, wired into `npm run test:regression`.
+
+---
+
 ## [v2.14.0](https://github.com/subhankar-das-phantom/Billing-Software/releases/tag/v2.14.0) — 2026-12-27 — Financial Precision, Auto-Settled Cash Bills, Atomic Parallel FIFO & PWA
 
 ### Financial & Accounting Correctness (M0–M1)
