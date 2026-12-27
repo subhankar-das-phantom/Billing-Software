@@ -280,8 +280,9 @@ exports.resetPassword = async (req, res, next) => {
       });
     }
 
-    // Update password (will be hashed by pre-save hook)
+    // Update password (will be hashed by pre-save hook) and invalidate all existing JWTs
     employee.password = newPassword;
+    employee.tokenVersion = (employee.tokenVersion || 0) + 1;
     await employee.save();
 
     // Close all active sessions to force re-login

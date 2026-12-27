@@ -17,12 +17,14 @@ const getCookieOptions = () => ({
 });
 
 /**
- * Generate JWT Token with role
+ * Generate JWT Token with role and tokenVersion
  * @param {string} id - User ID
  * @param {string} role - 'admin' or 'employee'
+ * @param {number} tokenVersion - Current user token version for revocation
  */
-const generateToken = (id, role = 'admin') => {
-  return jwt.sign({ id, role }, process.env.JWT_SECRET, {
+const generateToken = (id, role = 'admin', tokenVersion = 0) => {
+  return jwt.sign({ id, role, tokenVersion }, process.env.JWT_SECRET, {
+    algorithm: 'HS256',
     expiresIn: process.env.JWT_EXPIRE || '7d'
   });
 };
@@ -112,8 +114,8 @@ exports.register = async (req, res, next) => {
       // We don't block registration, but this should ideally be logged to an error tracker
     }
 
-    // Generate token with admin role
-    const token = generateToken(admin._id, 'admin');
+    // Generate token with admin role and tokenVersion
+    const token = generateToken(admin._id, 'admin', admin.tokenVersion || 0);
 
     // Create session
     await createSession(admin._id, 'Admin', req);
@@ -188,8 +190,8 @@ exports.login = async (req, res, next) => {
       admin.lastLogin = new Date();
       await admin.save();
 
-      // Generate token with admin role
-      const token = generateToken(admin._id, 'admin');
+      // Generate token with admin role and tokenVersion
+      const token = generateToken(admin._id, 'admin', admin.tokenVersion || 0);
 
       // Create session
       await createSession(admin._id, 'Admin', req);
@@ -253,8 +255,8 @@ exports.login = async (req, res, next) => {
       employee.lastLogin = new Date();
       await employee.save();
 
-      // Generate token with employee role
-      const token = generateToken(employee._id, 'employee');
+      // Generate token with employee role and tokenVersion
+      const token = generateToken(employee._id, 'employee', employee.tokenVersion || 0);
 
       // Create session
       await createSession(employee._id, 'Employee', req);
@@ -341,8 +343,8 @@ exports.employeeLogin = async (req, res, next) => {
     employee.lastLogin = new Date();
     await employee.save();
 
-    // Generate token with employee role
-    const token = generateToken(employee._id, 'employee');
+    // Generate token with employee role and tokenVersion
+    const token = generateToken(employee._id, 'employee', employee.tokenVersion || 0);
 
     // Create session
     await createSession(employee._id, 'Employee', req);
@@ -491,9 +493,14 @@ exports.changePassword = async (req, res, next) => {
       });
     }
 
-    // Update password (will be hashed by pre-save hook)
+    // Update password (will be hashed by pre-save hook) and revoke all prior JWTs
     user.password = newPassword;
+    user.tokenVersion = (user.tokenVersion || 0) + 1;
     await user.save();
+
+    // Rotate current caller cookie so this session stays active while other sessions are invalidated
+    const refreshedToken = generateToken(user._id, req.userRole === 'employee' ? 'employee' : 'admin', user.tokenVersion);
+    res.cookie('token', refreshedToken, getCookieOptions());
 
     res.status(200).json({
       success: true,

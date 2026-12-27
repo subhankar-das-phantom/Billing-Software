@@ -39,6 +39,23 @@ Version 3.0.0 delivers a ground-up dual-plane architectural transformation, esta
 
 ---
 
+## 🚀 Release v2.14.1 — Critical Security Hardening
+
+Version 2.14.1 is a critical security patch closing cross-tenant SaaS admin exposure, enforcing strict JWT revocation and algorithm pinning, fixing CSRF origin validation, hardening registration secret checks, and blocking supplier mass-assignment writes.
+
+### 🔒 Key Highlights (v2.14.1)
+
+- **Super-Admin RBAC Gate (`requireSuperAdmin`)**  
+  Locked `/api/saas/admin/*` and `POST`/`PUT /api/saas/plans` behind `Admin.isSuperAdmin === true` (default `false`), preventing regular tenant admins from listing other tenants, modifying plans, or granting subscription adjustments.
+- **JWT `HS256` Pinning & Instant `tokenVersion` Revocation**  
+  Pinned JWT sign/verify strictly to `HS256` and added `tokenVersion` on `Admin` and `Employee` so password changes (rotating the caller's cookie) and employee password resets immediately invalidate all previously issued tokens.
+- **CSRF Explicit Origin Enforcement & Timing-Safe Invite Check**  
+  Validated explicit `Origin`/`Referer` headers (supporting comma-separated `FRONTEND_URL`/`CORS_ORIGIN`) before custom headers so `X-Requested-With` cannot bypass untrusted origins; upgraded `REGISTRATION_SECRET` checks to `crypto.timingSafeEqual`.
+- **Supplier Mass-Assignment Allowlist & Security Regression Suite**  
+  Restricted supplier create/update writes via `pickSupplierFields` (11 schema fields only) and added the offline `backend/scripts/testSecurityHardening.ts` suite (`31 PASSED, 0 FAILED`) into `npm run test:regression`.
+
+---
+
 ## 🚀 Release v2.14.0 — Financial Precision, Auto-Settled Cash Bills, Atomic Parallel FIFO & PWA
 
 Version 2.14.0 is a comprehensive stabilization release enforcing canonical rupee rounding, auto-settled Cash bills, atomic parallel FIFO payment allocation, transactional purchase/inventory safety, mobile buffering recovery, hardened exports/CI, and an installable PWA with the engraved **BharatBrandMark** seal icons.
