@@ -22,7 +22,7 @@ import { invoiceService } from '../../../services/invoices/invoiceService';
 import { manualEntryService } from '../../../services/entries/manualEntryService';
 import { customerService } from '../../../services/customers/customerService';
 import { creditNoteService } from '../../../services/credits/creditNoteService';
-import { formatCurrency, formatDate } from '../../../utils/formatters';
+import { formatCurrency, formatDate, formatDateForInput } from '../../../utils/formatters';
 import { invalidateCachePattern } from '../../../hooks';
 import CustomDropdown from '../Dropdowns/CustomDropdown';
 
@@ -97,7 +97,7 @@ export default function RecordPaymentModal({
     selectionId: targetInvoiceId || '', // Can be invoiceId or entryId
     selectionType: 'invoice', // 'invoice' or 'entry'
     amount: '',
-    paymentDate: new Date().toISOString().split('T')[0],
+    paymentDate: formatDateForInput(new Date()),
     paymentMethod: 'Cash',
     referenceNumber: '',
     notes: ''
@@ -175,9 +175,9 @@ export default function RecordPaymentModal({
   }
 
 
-  // Filter manual entries to only show unpaid opening balances
-  const unpaidEntries = manualEntries.filter(entry => 
-    entry.entryType === 'opening_balance' && 
+  // Filter manual entries to show unpaid opening balances and credit manual bills
+  const unpaidEntries = manualEntries.filter(entry =>
+    ['opening_balance', 'manual_bill'].includes(entry.entryType) &&
     entry.paymentType === 'Credit' &&
     roundCurrency(entry.amount - (entry.paidAmount || 0)) > 0
   );

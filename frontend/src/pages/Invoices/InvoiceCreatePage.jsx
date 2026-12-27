@@ -1961,6 +1961,8 @@ export default function InvoiceCreatePage() {
         totalCGST: 0,
         totalSGST: 0,
         totalIGST: 0,
+        rawNetTotal: 0,
+        roundOff: 0,
         netTotal: 0,
       };
     }
@@ -3020,6 +3022,17 @@ export default function InvoiceCreatePage() {
                     </span>
                   </div>
                 </>
+              )}
+
+              {Number(totals.roundOff) !== 0 && (
+                <div className="flex justify-between">
+                  <span className="text-slate-400">Round Off</span>
+                  <span className="font-mono text-slate-300">
+                    {Number(totals.roundOff) >= 0
+                      ? `+₹${Number(totals.roundOff).toFixed(2)}`
+                      : `-₹${Math.abs(Number(totals.roundOff)).toFixed(2)}`}
+                  </span>
+                </div>
               )}
 
               <div className="flex justify-between pt-3 border-t border-slate-700">
