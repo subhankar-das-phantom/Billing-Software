@@ -4,9 +4,9 @@ All notable changes to **Bharat Enterprise Billing System** are documented here.
 
 For full release notes with implementation details, see [GitHub Releases](https://github.com/subhankar-das-phantom/Billing-Software/releases).
 
-## [Unreleased]
+## [v2.14.1](https://github.com/subhankar-das-phantom/Billing-Software/releases/tag/v2.14.1) — 2026-12-27 — Critical Security Hardening: Super-Admin RBAC, JWT Revocation, CSRF & Supplier Allowlist
 
-### Security Hardening (M5 — dev only, unreleased)
+### 🔒 Critical Security Hardening & Access Control
 - **Super-Admin RBAC Enforcement (`backend/models/Admin.js`, `backend/middleware/auth.js`, `backend/saas/routes/adminSaas.ts`, `backend/saas/routes/plans.ts`)**:
   - Added `isSuperAdmin: { type: Boolean, default: false }` on `Admin` and exported `requireSuperAdmin` checking `req.userRole === 'admin' && req.admin?.isSuperAdmin === true`.
   - Replaced `adminOnly` with `requireSuperAdmin` on `/api/saas/admin/*` and `POST/PUT /api/saas/plans`.

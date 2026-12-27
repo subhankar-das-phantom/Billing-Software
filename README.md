@@ -1,10 +1,27 @@
 # Bharat Enterprise - Billing & Business Operations Platform
 
-[![GitHub Tag](https://img.shields.io/badge/version-v2.14.0-emerald.svg)](https://github.com/subhankar-das-phantom/Billing-Software/releases)
+[![GitHub Tag](https://img.shields.io/badge/version-v2.14.1-emerald.svg)](https://github.com/subhankar-das-phantom/Billing-Software/releases)
 [![CI](https://github.com/subhankar-das-phantom/Billing-Software/actions/workflows/ci.yml/badge.svg)](https://github.com/subhankar-das-phantom/Billing-Software/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-ISC-blue.svg)](LICENSE)
 
 A comprehensive, multi-tenant cloud business operations platform optimized for both high-speed desktop workflows and mobile accessibility. Evolved from an invoicing utility into an end-to-end enterprise solution featuring **inward purchasing, dual-mode inventory with automated FIFO & manual batch selection, an immutable stock movement ledger, format-aware multi-document printing, operational intelligence, granular RBAC, and tiered SaaS subscriptions**.
+
+---
+
+## 🚀 Release v2.14.1 — Critical Security Hardening
+
+Version 2.14.1 is a critical security patch closing cross-tenant SaaS admin exposure, enforcing strict JWT revocation and algorithm pinning, fixing CSRF origin validation, hardening registration secret checks, and blocking supplier mass-assignment writes.
+
+### 🔒 Key Highlights (v2.14.1)
+
+- **Super-Admin RBAC Gate (`requireSuperAdmin`)**  
+  Locked `/api/saas/admin/*` and `POST`/`PUT /api/saas/plans` behind `Admin.isSuperAdmin === true` (default `false`), preventing regular tenant admins from listing other tenants, modifying plans, or granting subscription adjustments.
+- **JWT `HS256` Pinning & Instant `tokenVersion` Revocation**  
+  Pinned JWT sign/verify strictly to `HS256` and added `tokenVersion` on `Admin` and `Employee` so password changes (rotating the caller's cookie) and employee password resets immediately invalidate all previously issued tokens.
+- **CSRF Explicit Origin Enforcement & Timing-Safe Invite Check**  
+  Validated explicit `Origin`/`Referer` headers (supporting comma-separated `FRONTEND_URL`/`CORS_ORIGIN`) before custom headers so `X-Requested-With` cannot bypass untrusted origins; upgraded `REGISTRATION_SECRET` checks to `crypto.timingSafeEqual`.
+- **Supplier Mass-Assignment Allowlist & Security Regression Suite**  
+  Restricted supplier create/update writes via `pickSupplierFields` (11 schema fields only) and added the offline `backend/scripts/testSecurityHardening.ts` suite (`31 PASSED, 0 FAILED`) into `npm run test:regression`.
 
 ---
 
