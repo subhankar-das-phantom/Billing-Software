@@ -50,7 +50,7 @@ const KPICard = ({ title, value, prefix = '', suffix = '', icon: Icon, color, gr
         <div className="flex items-baseline gap-1">
           {prefix && <span className="text-sm sm:text-lg font-medium text-slate-400">{prefix}</span>}
           <div className="text-lg sm:text-2xl font-bold font-mono text-slate-100 tracking-tight">
-            <AnimatedCounter value={value} />
+            <AnimatedCounter value={value} decimals={prefix === '₹' ? 2 : 0} />
           </div>
           {suffix && <span className="text-xs sm:text-sm font-medium text-slate-400">{suffix}</span>}
         </div>

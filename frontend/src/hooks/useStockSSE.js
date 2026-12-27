@@ -63,11 +63,12 @@ export function useStockSSE({ onStockUpdate, onReconnect, enabled = true }) {
    * @param {Object} versions — { [productId]: stockVersion }
    */
   const applyVersions = useCallback((versions) => {
+    if (!versions || typeof versions !== 'object') return;
     const map = versionMapRef.current;
     for (const [productId, version] of Object.entries(versions)) {
       const current = map.get(productId) || 0;
-      if (version > current) {
-        map.set(productId, version);
+      if (Number(version) > current) {
+        map.set(productId, Number(version));
       }
     }
   }, []);
@@ -135,9 +136,21 @@ export function useStockSSE({ onStockUpdate, onReconnect, enabled = true }) {
 
           console.log('[useStockSSE] Received stock update:', updates);
 
-          // Pass all updates (version filtering bypassed for now)
-          if (onStockUpdateRef.current) {
-            onStockUpdateRef.current(updates);
+          // Filter stale/duplicate events by stockVersion when present
+          const map = versionMapRef.current;
+          const freshUpdates = updates.filter((u) => {
+            if (!u || !u.productId) return false;
+            if (u.stockVersion === undefined || u.stockVersion === null) return true;
+            const prevVer = map.get(u.productId) || 0;
+            if (Number(u.stockVersion) > prevVer) {
+              map.set(u.productId, Number(u.stockVersion));
+              return true;
+            }
+            return false;
+          });
+
+          if (freshUpdates.length > 0 && onStockUpdateRef.current) {
+            onStockUpdateRef.current(freshUpdates);
           }
         } catch (err) {
           console.error('[useStockSSE] Error parsing stock-updated event:', err);
@@ -191,12 +204,28 @@ export function useStockSSE({ onStockUpdate, onReconnect, enabled = true }) {
       }, delay);
     }
 
+    // Recover immediately when device comes back online
+    const handleOnline = () => {
+      if (cancelled) return;
+      if (!eventSourceRef.current) {
+        retryCountRef.current = 0;
+        gaveUpRef.current = false;
+        if (retryTimerRef.current) {
+          clearTimeout(retryTimerRef.current);
+          retryTimerRef.current = null;
+        }
+        connect();
+      }
+    };
+    window.addEventListener('online', handleOnline);
+
     // Start the initial connection
     connect();
 
     // Cleanup: close EventSource and cancel any pending retry timer
     return () => {
       cancelled = true;
+      window.removeEventListener('online', handleOnline);
       if (retryTimerRef.current) {
         clearTimeout(retryTimerRef.current);
         retryTimerRef.current = null;

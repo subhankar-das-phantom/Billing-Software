@@ -143,14 +143,19 @@ export default function SubscriptionPage() {
           const isPro = plan.code === 'PROFESSIONAL';
           const isCurrentActive = activeDbSub && String(activeDbSub.planId) === String(plan._id) && !isExpired;
 
-          // Price calculations based on duration
-          const baseTotal = plan.baseMonthlyPrice * selectedDuration;
+          // Prefer canonical pricing tier from API when present
+          const matchedTier = Array.isArray(plan.pricing)
+            ? plan.pricing.find(t => Number(t.durationMonths ?? t.months ?? t.duration) === selectedDuration)
+            : null;
+          const baseTotal = (Number(plan.baseMonthlyPrice) || 0) * selectedDuration;
           let discount = 0;
           if (selectedDuration === 3) discount = 5;
           if (selectedDuration === 6) discount = 10;
           if (selectedDuration === 12) discount = 20;
 
-          const finalPrice = Math.round(baseTotal * (1 - discount / 100));
+          const finalPrice = matchedTier && matchedTier.price != null
+            ? Number(matchedTier.price)
+            : Math.round(baseTotal * (1 - discount / 100));
           const monthlyEquivalent = Math.round(finalPrice / selectedDuration);
 
           return (
@@ -185,11 +190,11 @@ export default function SubscriptionPage() {
 
               <div className="mb-5">
                 <div className="flex items-end gap-1">
-                  <span className="text-2xl sm:text-3xl font-bold text-slate-100">₹{monthlyEquivalent}</span>
+                  <span className="text-2xl sm:text-3xl font-bold text-slate-100">₹{monthlyEquivalent.toLocaleString('en-IN')}</span>
                   <span className="text-slate-400 text-xs mb-1">/mo</span>
                 </div>
                 <p className="text-[11px] text-slate-400 mt-1">
-                  ₹{finalPrice} for {selectedDuration} month{selectedDuration > 1 ? 's' : ''}
+                  ₹{finalPrice.toLocaleString('en-IN')} for {selectedDuration} month{selectedDuration > 1 ? 's' : ''}
                 </p>
               </div>
 

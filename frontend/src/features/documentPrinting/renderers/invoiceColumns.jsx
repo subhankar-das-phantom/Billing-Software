@@ -150,7 +150,7 @@ export const ALL_INVOICE_COLUMNS = [
     label: 'Rate',
     width: '7%',
     align: 'right',
-    render: (item) => ((item.ratePerUnit ?? item.rate) || 0).toFixed(2)
+    render: (item) => (Number(item.ratePerUnit ?? item.rate) || 0).toFixed(2)
   },
   {
     key: 'net',
@@ -203,8 +203,9 @@ export function resolveActiveColumns(columnsInput, { enableBatchTracking = false
 
   if (Array.isArray(columnsInput) && columnsInput.length > 0) {
     if (typeof columnsInput[0] === 'string') {
-      const keySet = new Set(columnsInput);
-      resolved = ALL_INVOICE_COLUMNS.filter(c => keySet.has(c.key));
+      const colMap = new Map(ALL_INVOICE_COLUMNS.map(c => [c.key, c]));
+      const ordered = columnsInput.map(k => colMap.get(k)).filter(Boolean);
+      resolved = ordered.length > 0 ? ordered : ALL_INVOICE_COLUMNS;
     } else if (typeof columnsInput[0] === 'object' && columnsInput[0]?.key) {
       resolved = columnsInput;
     }

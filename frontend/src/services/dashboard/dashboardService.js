@@ -1,4 +1,5 @@
 import api, { cachedRequest, clearCache } from '../api';
+import { formatDateForInput } from '../../utils/formatters';
 import { THEME } from '../../utils/themeColors';
 
 /**
@@ -437,7 +438,7 @@ export const dashboardUtils = {
 
       switch (period) {
         case 'day':
-          key = date.toISOString().split('T')[0];
+          key = formatDateForInput(date);
           break;
         case 'week':
           const week = dashboardUtils.getWeekNumber(date);
@@ -543,8 +544,7 @@ export const dashboardUtils = {
    */
   formatDateForAPI: (date) => {
     if (!date) return null;
-    const d = new Date(date);
-    return d.toISOString().split('T')[0];
+    return formatDateForInput(date);
   },
 
   /**

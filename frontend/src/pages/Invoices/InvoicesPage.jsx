@@ -680,7 +680,7 @@ export default function InvoicesPage() {
 
                           return (
                             <div className={`grid grid-cols-[120px_125px_minmax(210px,1.5fr)_100px_120px_115px_120px_90px_100px] items-center px-4 py-3 text-sm transition-colors ${isCancelled ? 'bg-red-500/10 hover:bg-red-500/20' : 'hover:bg-slate-700/50'}`}>
-                              <div onClick={() => navigate(`/invoices/${invoice._id}`)} className={`font-medium cursor-pointer hover:underline ${isCancelled ? 'text-red-400' : 'text-blue-400 hover:text-blue-300'}`}>
+                              <div onClick={() => navigate(`/invoices/${invoice._id}`, { state: { from: `${location.pathname}${location.search}` } })} className={`font-medium cursor-pointer hover:underline ${isCancelled ? 'text-red-400' : 'text-blue-400 hover:text-blue-300'}`}>
                                 <div className="flex items-center gap-2">
                                   <FileText className={`w-4 h-4 ${isCancelled ? 'text-red-400' : 'text-blue-400'}`} />
                                   {invoice.invoiceNumber}

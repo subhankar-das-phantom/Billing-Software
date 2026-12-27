@@ -27,7 +27,7 @@ import {
 } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { productService } from '../../services/products/productService';
-import { formatCurrency, formatDate, formatDateTime } from '../../utils/formatters';
+import { formatCurrency, formatDate, formatDateForInput, formatDateTime } from '../../utils/formatters';
 import { ProductDetailsPageSkeleton } from './ProductDetailsPageSkeleton';
 import { InfiniteVirtualizedList } from '../../components/Common/InfiniteVirtualizedList';
 import { ShimmerBone } from '../../features/salesAnalytics/components/SkeletonCards';
@@ -192,7 +192,7 @@ export default function ProductDetailsPage() {
     setEditingBatch(batch);
     setBatchForm({
       batchNo: batch.batchNo && batch.batchNo !== 'UNNAMED' ? batch.batchNo : '',
-      expiryDate: batch.expiryDate ? new Date(batch.expiryDate).toISOString().split('T')[0] : '',
+      expiryDate: batch.expiryDate ? formatDateForInput(batch.expiryDate) : '',
       mrp: batch.mrp?.toString() || '',
       rate: batch.rate?.toString() || '',
       gstPercent: batch.gstPercent?.toString() || '12',

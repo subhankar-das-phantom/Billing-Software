@@ -71,10 +71,7 @@ export const invoiceService = {
       //   throw new Error(`Validation failed: ${validationErrors.join(', ')}`);
       // }
 
-      // Calculate totals
-      const calculatedData = invoiceUtils.calculateInvoiceTotals(data);
-      
-      const response = await api.post('/invoices', calculatedData);
+      const response = await api.post('/invoices', data);
       
       // Clear cache after creation
       clearCache();
@@ -99,10 +96,7 @@ export const invoiceService = {
       //   throw new Error(`Validation failed: ${validationErrors.join(', ')}`);
       // }
 
-      // Recalculate totals if items changed
-      const calculatedData = data.items ? invoiceUtils.calculateInvoiceTotals(data) : data;
-      
-      const response = await api.put(`/invoices/${id}`, calculatedData);
+      const response = await api.put(`/invoices/${id}`, data);
       
       // Clear cache after update
       clearCache();
@@ -300,13 +294,16 @@ export const invoiceService = {
       const blob = await invoiceService.generatePDF(id);
       const url = window.URL.createObjectURL(blob);
       
-      // Open print dialog
+      // Open print dialog securely
       const printWindow = window.open(url, '_blank');
       if (printWindow) {
+        printWindow.opener = null;
         printWindow.onload = () => {
           printWindow.print();
-          window.URL.revokeObjectURL(url);
+          setTimeout(() => window.URL.revokeObjectURL(url), 5000);
         };
+      } else {
+        setTimeout(() => window.URL.revokeObjectURL(url), 5000);
       }
     } catch (error) {
       throw error;

@@ -726,36 +726,36 @@ export default function PublicInvoicePage() {
             <div className="space-y-1.5 text-xs">
               <div className="flex justify-between text-slate-400 py-1">
                 <span>Taxable Amount</span>
-                <span className="font-mono text-slate-300">₹{totals.totalTaxable.toFixed(2)}</span>
+                <span className="font-mono text-slate-300">₹{(Number(totals?.totalTaxable) || 0).toFixed(2)}</span>
               </div>
-              {totals.totalDiscount > 0 && (
+              {(Number(totals?.totalDiscount) || 0) > 0 && (
                 <div className="flex justify-between text-rose-400 py-1">
                   <span>Total Discount</span>
-                  <span className="font-mono">-₹{totals.totalDiscount.toFixed(2)}</span>
+                  <span className="font-mono">-₹{(Number(totals?.totalDiscount) || 0).toFixed(2)}</span>
                 </div>
               )}
               {isIGST ? (
                 <div className="flex justify-between text-slate-400 py-1">
                   <span>IGST</span>
-                  <span className="font-mono text-slate-300">₹{totalIGST.toFixed(2)}</span>
+                  <span className="font-mono text-slate-300">₹{(Number(totalIGST) || 0).toFixed(2)}</span>
                 </div>
               ) : (
                 <>
                   <div className="flex justify-between text-slate-400 py-1">
                     <span>CGST</span>
-                    <span className="font-mono text-slate-300">₹{(Number(totals.totalCGST) || 0).toFixed(2)}</span>
+                    <span className="font-mono text-slate-300">₹{(Number(totals?.totalCGST) || 0).toFixed(2)}</span>
                   </div>
                   <div className="flex justify-between text-slate-400 py-1">
                     <span>SGST</span>
-                    <span className="font-mono text-slate-300">₹{(Number(totals.totalSGST) || 0).toFixed(2)}</span>
+                    <span className="font-mono text-slate-300">₹{(Number(totals?.totalSGST) || 0).toFixed(2)}</span>
                   </div>
                 </>
               )}
-              {totals.roundOff !== 0 && (
+              {(Number(totals?.roundOff) || 0) !== 0 && (
                 <div className="flex justify-between text-slate-400 py-1">
                   <span>Round Off</span>
                   <span className="font-mono text-slate-300">
-                    {totals.roundOff >= 0 ? `+₹${totals.roundOff.toFixed(2)}` : `-₹${Math.abs(totals.roundOff).toFixed(2)}`}
+                    {(Number(totals?.roundOff) || 0) >= 0 ? `+₹${(Number(totals?.roundOff) || 0).toFixed(2)}` : `-₹${Math.abs(Number(totals?.roundOff) || 0).toFixed(2)}`}
                   </span>
                 </div>
               )}
@@ -995,36 +995,36 @@ export default function PublicInvoicePage() {
                     <tbody>
                       <tr>
                         <td className="py-0">Taxable:</td>
-                        <td className="text-right font-semibold">₹{totals.totalTaxable.toFixed(2)}</td>
+                        <td className="text-right font-semibold">₹{(Number(totals?.totalTaxable) || 0).toFixed(2)}</td>
                       </tr>
-                      {totals.totalDiscount > 0 && (
+                      {(Number(totals?.totalDiscount) || 0) > 0 && (
                         <tr>
                           <td className="py-0">Discount:</td>
-                          <td className="text-right" style={{ color: '#dc2626' }}>-₹{totals.totalDiscount.toFixed(2)}</td>
+                          <td className="text-right" style={{ color: '#dc2626' }}>-₹{(Number(totals?.totalDiscount) || 0).toFixed(2)}</td>
                         </tr>
                       )}
                       {isIGST ? (
                         <tr>
                           <td className="py-0">IGST:</td>
-                          <td className="text-right">₹{totalIGST.toFixed(2)}</td>
+                          <td className="text-right">₹{(Number(totalIGST) || 0).toFixed(2)}</td>
                         </tr>
                       ) : (
                         <>
                           <tr>
                             <td className="py-0">CGST:</td>
-                            <td className="text-right">₹{(Number(totals.totalCGST) || 0).toFixed(2)}</td>
+                            <td className="text-right">₹{(Number(totals?.totalCGST) || 0).toFixed(2)}</td>
                           </tr>
                           <tr>
                             <td className="py-0">SGST:</td>
-                            <td className="text-right">₹{(Number(totals.totalSGST) || 0).toFixed(2)}</td>
+                            <td className="text-right">₹{(Number(totals?.totalSGST) || 0).toFixed(2)}</td>
                           </tr>
                         </>
                       )}
-                      {totals.roundOff !== 0 && (
+                      {(Number(totals?.roundOff) || 0) !== 0 && (
                         <tr>
                           <td className="py-0">Round Off:</td>
                           <td className="text-right">
-                            {totals.roundOff >= 0 ? `+₹${totals.roundOff.toFixed(2)}` : `-₹${Math.abs(totals.roundOff).toFixed(2)}`}
+                            {(Number(totals?.roundOff) || 0) >= 0 ? `+₹${(Number(totals?.roundOff) || 0).toFixed(2)}` : `-₹${Math.abs(Number(totals?.roundOff) || 0).toFixed(2)}`}
                           </td>
                         </tr>
                       )}
