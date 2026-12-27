@@ -42,6 +42,14 @@ const adminSchema = new mongoose.Schema({
     type: Boolean,
     default: true
   },
+  isSuperAdmin: {
+    type: Boolean,
+    default: false
+  },
+  tokenVersion: {
+    type: Number,
+    default: 0
+  },
   preferences: {
     themeMode: {
       type: String,

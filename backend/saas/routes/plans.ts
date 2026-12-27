@@ -1,7 +1,7 @@
 import express from 'express';
 import { getPlans, getPlan, createPlan, updatePlan } from '../controllers/planController';
 
-const { protect, adminOnly } = require('../../middleware/auth');
+const { protect, requireSuperAdmin } = require('../../middleware/auth');
 
 const router = express.Router();
 
@@ -10,7 +10,7 @@ router.get('/', getPlans);
 router.get('/:id', getPlan);
 
 // Super-admin routes
-router.post('/', protect, adminOnly, createPlan);
-router.put('/:id', protect, adminOnly, updatePlan);
+router.post('/', protect, requireSuperAdmin, createPlan);
+router.put('/:id', protect, requireSuperAdmin, updatePlan);
 
 export default router;

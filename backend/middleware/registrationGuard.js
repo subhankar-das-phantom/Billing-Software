@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const rateLimit = require('express-rate-limit');
 const { isDisposableEmail } = require('../utils/disposableEmailBlocker');
 
@@ -44,13 +45,21 @@ const registrationGuard = (req, res, next) => {
     const providedSecret = req.headers['x-registration-secret'] || req.body?.registrationSecret;
     const configuredSecret = process.env.REGISTRATION_SECRET;
 
-    // If a valid registration secret is configured and supplied, allow registration to proceed
-    const isSecretValid = Boolean(
+    // Constant-time comparison to prevent timing side-channels against REGISTRATION_SECRET
+    let isSecretValid = false;
+    if (
       configuredSecret &&
       providedSecret &&
-      typeof providedSecret === 'string' &&
-      providedSecret.trim() === configuredSecret.trim()
-    );
+      typeof configuredSecret === 'string' &&
+      typeof providedSecret === 'string'
+    ) {
+      const configuredBuf = Buffer.from(configuredSecret.trim(), 'utf8');
+      const providedBuf = Buffer.from(providedSecret.trim(), 'utf8');
+      isSecretValid =
+        configuredBuf.length > 0 &&
+        configuredBuf.length === providedBuf.length &&
+        crypto.timingSafeEqual(configuredBuf, providedBuf);
+    }
 
     if (!isSecretValid) {
       return res.status(403).json({
