@@ -32,6 +32,8 @@ export interface IInvoiceTotals {
   totalCGST: number;
   totalSGST: number;
   totalIGST?: number;
+  rawNetTotal?: number;
+  roundOff?: number;
   netTotal: number;
   amountInWords?: string;
 }

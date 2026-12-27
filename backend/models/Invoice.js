@@ -158,6 +158,13 @@ const invoiceSchema = new mongoose.Schema({
       type: Number,
       default: 0
     },
+    rawNetTotal: {
+      type: Number
+    },
+    roundOff: {
+      type: Number,
+      default: 0
+    },
     netTotal: {
       type: Number,
       required: true

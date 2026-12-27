@@ -279,7 +279,7 @@ const updateInvoiceStatusValidator = [
     .isMongoId()
     .withMessage('Invalid invoice ID'),
   body('status')
-    .isIn(['Created', 'Printed', 'Cancelled', 'PAID', 'UNPAID', 'PARTIAL', 'CANCELLED'])
+    .isIn(['Created', 'Printed', 'Cancelled'])
     .withMessage('Invalid status'),
   validate
 ];
@@ -407,8 +407,8 @@ const createCreditNoteValidator = [
   body('items.*.quantityReturned')
     .notEmpty()
     .withMessage('Return quantity is required')
-    .isFloat({ min: 0.001 })
-    .withMessage('Return quantity must be greater than 0'),
+    .isInt({ min: 1 })
+    .withMessage('Return quantity must be a positive integer'),
   body('items.*.invoiceItemId')
     .optional({ checkFalsy: true })
     .isMongoId()

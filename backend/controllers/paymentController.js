@@ -8,22 +8,23 @@ const { getAttribution } = require('../middleware/auth');
 const { trackActivity, ACTIVITY_TYPES } = require('../utils/activityTracker');
 const getTenantId = require('../utils/getTenantId');
 
-// Round to 2 decimal places safely
-const round2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
+const { round } = require('../utils/invoiceCalculator');
+const round2 = round;
 const getRoundedNumber = (n) => round2(Number(n) || 0);
 
-const derivePaymentStatus = (totalAmount, paidAmount) => {
+const derivePaymentStatus = (totalAmount, paidAmount, creditNoteTotal = 0) => {
   const roundedTotal = getRoundedNumber(totalAmount);
   const roundedPaid = getRoundedNumber(paidAmount);
-  const remaining = round2(roundedTotal - roundedPaid);
+  const roundedCN = getRoundedNumber(creditNoteTotal);
+  const remaining = round2(roundedTotal - roundedPaid - roundedCN);
 
-  if (remaining <= 0 && roundedPaid > 0) return 'Paid';
-  if (roundedPaid > 0) return 'Partial';
+  if (remaining <= 0 && (roundedPaid > 0 || roundedCN > 0 || roundedTotal === 0)) return 'Paid';
+  if (roundedPaid > 0 || roundedCN > 0) return 'Partial';
   return 'Unpaid';
 };
 
-const getInvoiceCreditNoteTotal = async (invoiceId, tenantId) => {
-  const result = await CreditNote.aggregate([
+const getInvoiceCreditNoteTotal = async (invoiceId, tenantId, session = null) => {
+  const agg = CreditNote.aggregate([
     { $match: { invoiceId, tenantId } },
     {
       $group: {
@@ -32,6 +33,8 @@ const getInvoiceCreditNoteTotal = async (invoiceId, tenantId) => {
       }
     }
   ]);
+  if (session) agg.session(session);
+  const result = await agg;
 
   return getRoundedNumber(result[0]?.total);
 };
@@ -239,9 +242,10 @@ exports.getCollections = async (req, res, next) => {
         paymentOr.push({ customer: { $in: matchingCustomerIds } });
       }
 
-      // Check if user searched for a numeric amount (e.g. 1500 or 500.50)
-      const numericAmount = parseFloat(rawSearch);
-      if (!isNaN(numericAmount) && numericAmount > 0) {
+      // Strict numeric amount parsing so strings like "500mg" don't match ₹500 payments
+      const isStrictNumber = /^\d+(\.\d+)?$/.test(rawSearch);
+      const numericAmount = isStrictNumber ? Number(rawSearch) : NaN;
+      if (isStrictNumber && Number.isFinite(numericAmount) && numericAmount > 0) {
         paymentOr.push({ amount: numericAmount });
       }
 
@@ -253,7 +257,7 @@ exports.getCollections = async (req, res, next) => {
       if (matchingCustomerIds.length > 0) {
         meOr.push({ customer: { $in: matchingCustomerIds } });
       }
-      if (!isNaN(numericAmount) && numericAmount > 0) {
+      if (isStrictNumber && Number.isFinite(numericAmount) && numericAmount > 0) {
         meOr.push({ amount: numericAmount });
       }
 
@@ -266,109 +270,190 @@ exports.getCollections = async (req, res, next) => {
 
     const isFiltered = hasMethodFilter || hasSearchFilter;
 
-    // Run bounded queries in parallel with cashier attribution
-    const queryPromises = [
-      Payment.find(paymentQuery)
-        .populate('customer', 'customerName phone')
-        .populate('invoice', 'invoiceNumber totals.netTotal')
-        .populate('createdBy.user', 'name email')
-        .sort({ paymentDate: -1, createdAt: -1, _id: -1 })
-        .lean(),
-      ManualEntry.find(meQuery)
-        .populate('customer', 'customerName phone')
-        .populate('createdBy.user', 'name email')
-        .sort({ entryDate: -1, createdAt: -1, _id: -1 })
-        .lean()
-    ];
-
-    if (isFiltered) {
-      queryPromises.push(
-        Payment.find(basePaymentQuery).select('amount paymentMethod').lean(),
-        ManualEntry.find(baseMeQuery).select('amount paymentMethod').lean()
-      );
-    }
-
-    const queryResults = await Promise.all(queryPromises);
-    const payments = queryResults[0];
-    const manualEntries = queryResults[1];
-    const scopeRecords = isFiltered ? [...queryResults[2], ...queryResults[3]] : null;
-
-    // Normalize both collections into UnifiedCollectionRecord DTO
-    const getEffectiveDate = (primaryDate, fallbackCreatedAt) => {
-      if (primaryDate && hasExplicitTime(primaryDate)) return primaryDate;
-      if (fallbackCreatedAt) return fallbackCreatedAt;
-      return primaryDate;
-    };
-
-    const normalizedPayments = payments.map(p => ({
-      id: p._id.toString(),
-      sourceType: 'payment',
-      paymentDate: p.paymentDate,
-      createdAt: p.createdAt,
-      effectiveDate: getEffectiveDate(p.paymentDate, p.createdAt),
-      amount: round2(p.amount),
-      paymentMethod: p.paymentMethod || 'Cash',
-      referenceNumber: p.referenceNumber ? String(p.referenceNumber).trim() : null,
-      notes: p.notes ? String(p.notes).trim() : null,
-      customer: {
-        id: p.customer?._id?.toString() || '',
-        name: p.customer?.customerName || 'Unknown',
-        phone: p.customer?.phone || ''
+    // DB-side aggregation with $unionWith + $facet avoids loading unbounded tenant history into RAM
+    const summaryPipeline = (pMatch, mMatch) => Payment.aggregate([
+      { $match: pMatch },
+      { $project: { amount: 1, paymentMethod: { $ifNull: ['$paymentMethod', 'Cash'] } } },
+      {
+        $unionWith: {
+          coll: ManualEntry.collection.name,
+          pipeline: [
+            { $match: mMatch },
+            { $project: { amount: 1, paymentMethod: { $ifNull: ['$paymentMethod', 'Cash'] } } }
+          ]
+        }
       },
-      invoice: p.invoice ? {
-        id: p.invoice._id?.toString() || '',
-        invoiceNumber: p.invoice.invoiceNumber || p.invoiceSnapshot?.invoiceNumber || '-',
-        netTotal: p.invoice.totals?.netTotal ?? p.invoiceSnapshot?.netTotal ?? null
-      } : (p.invoiceSnapshot?.invoiceNumber ? {
-        id: null,
-        invoiceNumber: p.invoiceSnapshot.invoiceNumber,
-        netTotal: p.invoiceSnapshot.netTotal ?? null
-      } : null),
-      entryType: null,
-      recordedBy: p.createdBy?.user ? {
-        name: p.createdBy.user.name || 'Admin',
-        email: p.createdBy.user.email || '',
-        role: p.createdBy.userModel || 'Admin'
-      } : null
-    }));
+      {
+        $group: {
+          _id: '$paymentMethod',
+          count: { $sum: 1 },
+          total: { $sum: '$amount' }
+        }
+      }
+    ]).allowDiskUse(true);
 
-    const normalizedME = manualEntries.map(me => ({
-      id: me._id.toString(),
-      sourceType: 'manual_entry',
-      paymentDate: me.entryDate,
-      createdAt: me.createdAt,
-      effectiveDate: getEffectiveDate(me.entryDate, me.createdAt),
-      amount: round2(me.amount),
-      paymentMethod: me.paymentMethod || 'Cash',
-      referenceNumber: me.referenceNumber ? String(me.referenceNumber).trim() : null,
-      notes: (me.description || me.notes) ? String(me.description || me.notes).trim() : null,
-      customer: {
-        id: me.customer?._id?.toString() || '',
-        name: me.customer?.customerName || 'Unknown',
-        phone: me.customer?.phone || ''
+    const paginatedPipeline = Payment.aggregate([
+      { $match: paymentQuery },
+      {
+        $addFields: {
+          sourceType: 'payment',
+          sortDate: buildCollectionSortDateExpression('paymentDate')
+        }
       },
-      invoice: null,
-      entryType: me.entryType,
-      recordedBy: me.createdBy?.user ? {
-        name: me.createdBy.user.name || 'Admin',
-        email: me.createdBy.user.email || '',
-        role: me.createdBy.userModel || 'Admin'
-      } : null
-    }));
+      {
+        $project: {
+          _id: 1,
+          sourceType: 1,
+          paymentDate: 1,
+          createdAt: 1,
+          sortDate: 1,
+          amount: 1,
+          paymentMethod: { $ifNull: ['$paymentMethod', 'Cash'] },
+          referenceNumber: 1,
+          notes: 1,
+          customer: 1,
+          invoice: 1,
+          invoiceSnapshot: 1,
+          isCashBillPayment: 1,
+          entryType: { $literal: null },
+          createdBy: 1
+        }
+      },
+      {
+        $unionWith: {
+          coll: ManualEntry.collection.name,
+          pipeline: [
+            { $match: meQuery },
+            {
+              $addFields: {
+                sourceType: 'manual_entry',
+                paymentDate: '$entryDate',
+                sortDate: buildCollectionSortDateExpression('entryDate')
+              }
+            },
+            {
+              $project: {
+                _id: 1,
+                sourceType: 1,
+                paymentDate: 1,
+                createdAt: 1,
+                sortDate: 1,
+                amount: 1,
+                paymentMethod: { $ifNull: ['$paymentMethod', 'Cash'] },
+                referenceNumber: 1,
+                notes: { $ifNull: ['$description', '$notes'] },
+                customer: 1,
+                invoice: { $literal: null },
+                invoiceSnapshot: { $literal: null },
+                isCashBillPayment: { $literal: false },
+                entryType: 1,
+                createdBy: 1
+              }
+            }
+          ]
+        }
+      },
+      {
+        $facet: {
+          items: [
+            { $sort: { sortDate: -1, createdAt: -1, _id: -1 } },
+            { $skip: (page - 1) * limit },
+            { $limit: limit },
+            {
+              $lookup: {
+                from: Customer.collection.name,
+                localField: 'customer',
+                foreignField: '_id',
+                as: 'customerDoc'
+              }
+            },
+            { $unwind: { path: '$customerDoc', preserveNullAndEmptyArrays: true } },
+            {
+              $lookup: {
+                from: Invoice.collection.name,
+                localField: 'invoice',
+                foreignField: '_id',
+                as: 'invoiceDoc'
+              }
+            },
+            { $unwind: { path: '$invoiceDoc', preserveNullAndEmptyArrays: true } },
+            {
+              $lookup: {
+                from: 'admins',
+                localField: 'createdBy.user',
+                foreignField: '_id',
+                as: 'adminRecorder'
+              }
+            },
+            {
+              $lookup: {
+                from: 'employees',
+                localField: 'createdBy.user',
+                foreignField: '_id',
+                as: 'employeeRecorder'
+              }
+            }
+          ],
+          metadata: [{ $count: 'total' }]
+        }
+      }
+    ]).allowDiskUse(true);
 
-    // Deterministic sort: event time DESC -> creation time DESC -> ID tie-breaker
-    const allRecords = [...normalizedPayments, ...normalizedME].sort((a, b) => {
-      const dateA = getCollectionSortDate(a).getTime();
-      const dateB = getCollectionSortDate(b).getTime();
-      if (dateB !== dateA) return dateB - dateA;
-      const createdA = new Date(a.createdAt || 0).getTime();
-      const createdB = new Date(b.createdAt || 0).getTime();
-      if (createdB !== createdA) return createdB - createdA;
-      return String(b.id).localeCompare(String(a.id));
+    const [pageAggResult, summaryGroups] = await Promise.all([
+      paginatedPipeline,
+      summaryPipeline(isFiltered ? basePaymentQuery : paymentQuery, isFiltered ? baseMeQuery : meQuery)
+    ]);
+
+    const pageResult = pageAggResult[0] || { items: [], metadata: [] };
+    const total = pageResult.metadata?.[0]?.total || 0;
+
+    const paginatedRecords = (pageResult.items || []).map((rec) => {
+      const recorderDoc = rec.createdBy?.userModel === 'Employee'
+        ? rec.employeeRecorder?.[0]
+        : (rec.adminRecorder?.[0] || rec.employeeRecorder?.[0]);
+      const invoiceObj = rec.sourceType === 'payment'
+        ? (rec.invoiceDoc
+            ? {
+                id: rec.invoiceDoc._id?.toString() || '',
+                invoiceNumber: rec.invoiceDoc.invoiceNumber || rec.invoiceSnapshot?.invoiceNumber || '-',
+                netTotal: rec.invoiceDoc.totals?.netTotal ?? rec.invoiceSnapshot?.netTotal ?? null
+              }
+            : (rec.invoiceSnapshot?.invoiceNumber
+                ? {
+                    id: null,
+                    invoiceNumber: rec.invoiceSnapshot.invoiceNumber,
+                    netTotal: rec.invoiceSnapshot.netTotal ?? null
+                  }
+                : null))
+        : null;
+
+      return {
+        id: rec._id.toString(),
+        sourceType: rec.sourceType,
+        paymentDate: rec.paymentDate,
+        createdAt: rec.createdAt,
+        effectiveDate: rec.sortDate || rec.paymentDate || rec.createdAt,
+        amount: round2(rec.amount),
+        paymentMethod: rec.paymentMethod || 'Cash',
+        referenceNumber: rec.referenceNumber ? String(rec.referenceNumber).trim() : null,
+        notes: rec.notes ? String(rec.notes).trim() : null,
+        isCashBillPayment: Boolean(rec.isCashBillPayment),
+        customer: {
+          id: rec.customerDoc?._id?.toString() || (rec.customer ? String(rec.customer) : ''),
+          name: rec.customerDoc?.customerName || 'Unknown',
+          phone: rec.customerDoc?.phone || ''
+        },
+        invoice: invoiceObj,
+        entryType: rec.entryType || null,
+        recordedBy: recorderDoc
+          ? {
+              name: recorderDoc.name || recorderDoc.firmName || 'Admin',
+              email: recorderDoc.email || '',
+              role: rec.createdBy?.userModel || 'Admin'
+            }
+          : null
+      };
     });
-
-    // Compute executive summary metrics with reconciliation invariants (scoped to the period)
-    const summarySource = isFiltered ? scopeRecords : allRecords;
 
     let cashCollected = 0;
     let cashCount = 0;
@@ -383,26 +468,24 @@ exports.getCollections = async (req, res, next) => {
       'NEFT/RTGS': { count: 0, total: 0 }
     };
 
-    for (const rec of summarySource) {
-      const m = (rec.paymentMethod in byMethod) ? rec.paymentMethod : 'Cash';
-      const amt = Number(rec.amount || 0);
-      byMethod[m].count += 1;
+    for (const grp of (summaryGroups || [])) {
+      const m = (grp._id in byMethod) ? grp._id : 'Cash';
+      const amt = round2(grp.total || 0);
+      const cnt = Number(grp.count) || 0;
+      byMethod[m].count += cnt;
       byMethod[m].total = round2(byMethod[m].total + amt);
 
       if (m === 'Cash') {
         cashCollected = round2(cashCollected + amt);
-        cashCount += 1;
+        cashCount += cnt;
       } else {
         nonCashCollected = round2(nonCashCollected + amt);
-        nonCashCount += 1;
+        nonCashCount += cnt;
       }
     }
 
     const totalCollected = round2(cashCollected + nonCashCollected);
     const paymentCount = cashCount + nonCashCount;
-
-    const total = allRecords.length;
-    const paginatedRecords = allRecords.slice((page - 1) * limit, page * limit);
 
     res.status(200).json({
       success: true,
@@ -470,7 +553,7 @@ exports.createPayment = async (req, res, next) => {
         throw err;
       }
 
-      creditNoteTotal = await getInvoiceCreditNoteTotal(invoice._id, tenantId);
+      creditNoteTotal = await getInvoiceCreditNoteTotal(invoice._id, tenantId, session);
       invoiceNetTotal = getRoundedNumber(invoice.totals?.netTotal);
 
       // Calculate effective remaining amount after payments and credit note returns
@@ -533,7 +616,7 @@ exports.createPayment = async (req, res, next) => {
       createdPaymentDoc = payment;
 
       newPaidAmount = getRoundedNumber(getRoundedNumber(invoice.paidAmount) + normalizedAmount);
-      newPaymentStatus = derivePaymentStatus(invoice.totals?.netTotal, newPaidAmount);
+      newPaymentStatus = derivePaymentStatus(invoice.totals?.netTotal, newPaidAmount, creditNoteTotal);
 
       await Invoice.findOneAndUpdate({
         _id: invoiceId,
@@ -543,7 +626,7 @@ exports.createPayment = async (req, res, next) => {
         $set: { paymentStatus: newPaymentStatus }
       }, { session });
 
-      // Update customer outstanding balance only for Credit invoices via atomic decrement
+      // Update customer outstanding balance atomically when invoice is settled
       if (invoice.paymentType === 'Credit') {
         await Customer.findOneAndUpdate(
           { _id: invoice.customer._id, tenantId },
@@ -584,8 +667,23 @@ exports.createPayment = async (req, res, next) => {
         }
         const creditNoteTotal = await getInvoiceCreditNoteTotal(invoice._id, tenantId);
         const normalizedAmount = getRoundedNumber(amount);
+        const invoiceNet = getRoundedNumber(invoice.totals?.netTotal);
+        const remainingAmount = Math.max(0, round2(invoiceNet - getRoundedNumber(invoice.paidAmount) - creditNoteTotal));
+        if (remainingAmount <= 0) {
+          return res.status(400).json({ success: false, message: 'Invoice is already fully paid or settled by credit notes' });
+        }
+        if (normalizedAmount > remainingAmount) {
+          return res.status(400).json({ success: false, message: `Payment amount (₹${normalizedAmount}) exceeds remaining balance (₹${remainingAmount})` });
+        }
+        const customer = await Customer.findOne({ _id: invoice.customer._id, tenantId });
+        if (!customer) {
+          return res.status(404).json({ success: false, message: 'Associated customer not found' });
+        }
+        if (customer.isActive === false) {
+          return res.status(400).json({ success: false, message: 'Cannot record payment for an inactive customer' });
+        }
         const newPaidAmount = getRoundedNumber(getRoundedNumber(invoice.paidAmount) + normalizedAmount);
-        const newPaymentStatus = derivePaymentStatus(invoice.totals?.netTotal, newPaidAmount);
+        const newPaymentStatus = derivePaymentStatus(invoice.totals?.netTotal, newPaidAmount, creditNoteTotal);
 
         const payment = await Payment.create({
           tenantId,
@@ -653,24 +751,32 @@ exports.getPayments = async (req, res, next) => {
 
     const query = { tenantId };
 
-    // Filter by customer
+    // Filter by customer (cast to ObjectId so aggregate $match matches!)
     if (req.query.customerId) {
-      query.customer = req.query.customerId;
+      if (!mongoose.Types.ObjectId.isValid(String(req.query.customerId))) {
+        return res.status(400).json({ success: false, message: 'Invalid customer ID' });
+      }
+      query.customer = new mongoose.Types.ObjectId(String(req.query.customerId));
     }
 
     // Filter by payment method
     if (req.query.paymentMethod) {
-      query.paymentMethod = req.query.paymentMethod;
+      query.paymentMethod = String(req.query.paymentMethod);
     }
 
-    // Filter by date range
+    // Filter by date range using IST boundaries
     if (req.query.startDate || req.query.endDate) {
       query.paymentDate = {};
       if (req.query.startDate) {
-        query.paymentDate.$gte = new Date(req.query.startDate);
+        const start = parseISTDateBoundary(req.query.startDate, false);
+        if (start) query.paymentDate.$gte = start;
       }
       if (req.query.endDate) {
-        query.paymentDate.$lte = new Date(req.query.endDate);
+        const end = parseISTDateBoundary(req.query.endDate, true);
+        if (end) query.paymentDate.$lte = end;
+      }
+      if (Object.keys(query.paymentDate).length === 0) {
+        delete query.paymentDate;
       }
     }
 
@@ -932,13 +1038,15 @@ exports.getPaymentsByInvoice = async (req, res, next) => {
     const payments = await Payment.find({ invoice: req.params.invoiceId, tenantId })
       .sort({ paymentDate: -1 });
 
-    const totalPaid = payments.reduce((sum, p) => sum + p.amount, 0);
-    const remainingAmount = invoice.totals.netTotal - totalPaid;
+    const creditNoteTotal = await getInvoiceCreditNoteTotal(invoice._id, tenantId);
+    const totalPaid = round2(payments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0));
+    const remainingAmount = Math.max(0, round2(getRoundedNumber(invoice.totals.netTotal) - totalPaid - creditNoteTotal));
 
     res.status(200).json({
       success: true,
       count: payments.length,
       invoiceTotal: invoice.totals.netTotal,
+      creditNoteTotal,
       totalPaid,
       remainingAmount,
       paymentStatus: invoice.paymentStatus,
@@ -999,8 +1107,9 @@ exports.updatePayment = async (req, res, next) => {
           throw err;
         }
 
-        // How much room is available?  remaining + old payment amount
-        const currentRemaining = round2(getRoundedNumber(invoice.totals?.netTotal) - getRoundedNumber(invoice.paidAmount));
+        // How much room is available after payments AND credit notes?
+        const creditNoteTotal = await getInvoiceCreditNoteTotal(invoice._id, tenantId, session);
+        const currentRemaining = Math.max(0, round2(getRoundedNumber(invoice.totals?.netTotal) - getRoundedNumber(invoice.paidAmount) - creditNoteTotal));
         const maxAllowed = round2(currentRemaining + getRoundedNumber(payment.amount));
 
         if (newAmount > maxAllowed) {
@@ -1012,7 +1121,7 @@ exports.updatePayment = async (req, res, next) => {
         // Update invoice paidAmount by the delta
         const delta = round2(newAmount - getRoundedNumber(payment.amount));
         if (delta !== 0) {
-          if (invoice.paymentType === 'Credit') {
+          if (invoice.paymentType === 'Credit' || !payment.isCashBillPayment) {
             const customer = await Customer.findOne({
               _id: payment.customer,
               tenantId
@@ -1033,7 +1142,7 @@ exports.updatePayment = async (req, res, next) => {
           }
 
           const newPaidAmount = round2(getRoundedNumber(invoice.paidAmount) + delta);
-          const newPaymentStatus = derivePaymentStatus(invoice.totals?.netTotal, newPaidAmount);
+          const newPaymentStatus = derivePaymentStatus(invoice.totals?.netTotal, newPaidAmount, creditNoteTotal);
 
           await Invoice.findOneAndUpdate({
             _id: invoice._id,
@@ -1108,9 +1217,10 @@ exports.deletePayment = async (req, res, next) => {
         throw err;
       }
 
-      // Reverse the payment on invoice
+      // Reverse the payment on invoice (accounting for Credit Notes)
+      const creditNoteTotal = await getInvoiceCreditNoteTotal(invoice._id, tenantId, session);
       const newPaidAmount = Math.max(0, round2(getRoundedNumber(invoice.paidAmount) - getRoundedNumber(payment.amount)));
-      const newPaymentStatus = derivePaymentStatus(invoice.totals?.netTotal, newPaidAmount);
+      const newPaymentStatus = derivePaymentStatus(invoice.totals?.netTotal, newPaidAmount, creditNoteTotal);
 
       await Invoice.findOneAndUpdate({
         _id: payment.invoice,
@@ -1120,8 +1230,8 @@ exports.deletePayment = async (req, res, next) => {
         $set: { paymentStatus: newPaymentStatus }
       }, { session });
 
-      // Increase customer outstanding balance only for Credit invoices atomically
-      if (invoice.paymentType === 'Credit') {
+      // Increase customer outstanding balance atomically (reversing a Cash bill payment re-opens its due!)
+      if (invoice.status !== 'Cancelled') {
         await Customer.findOneAndUpdate({
           _id: payment.customer,
           tenantId

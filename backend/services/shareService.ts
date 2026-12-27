@@ -198,15 +198,6 @@ export const shareService = {
       return null;
     }
 
-    // Non-blocking fire-and-forget access audit
-    Share.updateOne(
-      { _id: share._id },
-      {
-        $inc: { accessCount: 1 },
-        $set: { lastAccessedAt: new Date() }
-      }
-    ).exec().catch((e) => console.warn('[ShareService] Non-blocking accessCount update failed:', e));
-
     if (share.resourceType === 'invoice') {
       const invoice = await Invoice.findOne({
         _id: share.resourceId,
@@ -217,15 +208,30 @@ export const shareService = {
         return null;
       }
 
-      const [distributor, admin] = await Promise.all([
+      // Non-blocking fire-and-forget access audit (only after confirming target exists)
+      Share.updateOne(
+        { _id: share._id },
+        {
+          $inc: { accessCount: 1 },
+          $set: { lastAccessedAt: new Date() }
+        }
+      ).exec().catch((e) => console.warn('[ShareService] Non-blocking accessCount update failed:', e));
+
+      const CreditNote = require('../models/CreditNote');
+      const [distributor, admin, cnAgg] = await Promise.all([
         getDistributorByTenantId(invoice, share.tenantId),
-        Admin.findById(share.tenantId).select('preferences.invoiceColumns preferences.allowPublicInvoicePrint').lean() as any
+        Admin.findById(share.tenantId).select('preferences.invoiceColumns preferences.allowPublicInvoicePrint').lean() as any,
+        CreditNote.aggregate([
+          { $match: { invoiceId: invoice._id, tenantId: share.tenantId } },
+          { $group: { _id: null, total: { $sum: { $ifNull: ['$totals.netTotal', 0] } } } }
+        ])
       ]);
+      const creditNoteTotal = cnAgg?.[0]?.total || 0;
       const invoiceColumns = admin?.preferences?.invoiceColumns || [
         'qty', 'free', 'productName', 'hsn', 'batchNo', 'expiry', 'mrp', 'rate', 'net', 'disc', 'gst', 'amount'
       ];
       const allowPublicPrint = admin?.preferences?.allowPublicInvoicePrint === true;
-      const publicData = serializePublicInvoice(invoice, distributor, rawToken, invoiceColumns, allowPublicPrint);
+      const publicData = serializePublicInvoice(invoice, distributor, rawToken, invoiceColumns, allowPublicPrint, creditNoteTotal);
 
       return {
         share,
