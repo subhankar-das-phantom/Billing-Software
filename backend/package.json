@@ -6,7 +6,9 @@
   "scripts": {
     "start": "tsx server.js",
     "dev": "tsx watch server.js",
-    "lint": "eslint ",
+    "lint": "tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "test:regression": "tsx scripts/testFinancialRegression.ts && tsx scripts/testInvoiceIGST.ts && tsx scripts/testInvoiceSharing.ts && tsx scripts/testInvoicePrintingRegression.ts",
     "seed:admin": "node scripts/seedAdmin.js",
     "seed:showcase": "tsx scripts/seedShowcase.ts",
     "verify:showcase": "tsx scripts/verifyShowcase.ts",
@@ -39,7 +41,8 @@
     "mongoose": "^9.0.1",
     "morgan": "^1.10.1",
     "pdfkit": "^0.18.0",
-    "razorpay": "^2.9.6"
+    "razorpay": "^2.9.6",
+    "tsx": "^4.19.0"
   },
   "devDependencies": {
     "@types/express": "^5.0.0",
@@ -47,7 +50,6 @@
     "@types/pdfkit": "^0.17.6",
     "axios": "^1.13.2",
     "puppeteer-core": "^25.11.0",
-    "tsx": "^4.19.0",
     "typescript": "^5.8.0"
   }
 }

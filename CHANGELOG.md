@@ -4,6 +4,60 @@ All notable changes to **Bharat Enterprise Billing System** are documented here.
 
 For full release notes with implementation details, see [GitHub Releases](https://github.com/subhankar-das-phantom/Billing-Software/releases).
 
+## [Unreleased]
+
+### Financial & Accounting Correctness (M0–M1)
+- **Canonical Integer Rupee Rounding (`backend/utils/invoiceCalculator.js`, `backend/models/Invoice.js`, `backend/models/CreditNote.js`, `frontend/src/utils/calculations.js`)**:
+  - Switched rounding to sign-safe decimal rounding and residual CGST/SGST splitting (`sgst = round(gst - cgst)`) to eliminate odd-paisa drift.
+  - Persisted `totals.rawNetTotal`, `totals.roundOff`, and canonical rounded integer `totals.netTotal` (used across customer balances, payments, ledgers, reports, print views, PDFs, and public sharing).
+  - Hardened `backend/utils/numberToWords.js` against `NaN`/`undefined`/`Infinity`, negatives, sub-paise values, and overflow.
+- **Auto-Settled Cash Invoices (`backend/controllers/invoice/invoiceController.js`, `backend/models/Payment.js`, `backend/controllers/paymentController.js`)**:
+  - Automatically generates a full `Payment` record (`isCashBillPayment: true`) when creating a `'Cash'` invoice so Cash bills appear settled in the Payments tab and keep balances accurate.
+  - Synchronizes Cash↔Credit edits and total deltas, removes auto-cash payments on cancellation, and aligns `createPayment`/`updatePayment`/`deletePayment` customer `outstandingBalance` adjustments symmetrically for non-cancelled invoices.
+- **Credit Note Rounding & Visibility (`backend/controllers/creditNoteController.js`, `frontend/src/pages/CreditNotes/CreditNoteCreatePage.jsx`, `CreditNoteViewPage.jsx`, `CreditNoteDocument.jsx`)**:
+  - Applied integer rupee rounding (`rawNetTotal`, `roundOff`, `netTotal`), `schemeDiscount`, duplicate-line return guards, LIFO batch restoration capped per allocation, and transactional `session.withTransaction` execution.
+  - Displayed `Round Off` visibly across Credit Note and Invoice create, view, and print views (including thermal layouts).
+- **Manual Entries, Payments & Customer Balance Parity (`backend/controllers/manualEntryController.js`, `backend/models/ManualEntry.js`, `backend/controllers/customerController.js`, `backend/utils/serializers/publicInvoiceSerializer.ts`, `backend/services/shareService.ts`)**:
+  - Wrapped manual entry mutations in `session.withTransaction` with atomic conditional `$inc` guards and included `'manual_bill'` across unpaid balance virtuals, `RecordPaymentModal.jsx`, and dynamic `liveDue`.
+  - Replaced unbounded `getCollections` RAM loading with `$unionWith` + `$facet` DB aggregation and strict numeric search parsing; prevented `shareService` access-count increments on missing tokens and subtracted Credit Notes from public due balances.
+- **Offline Regression Suite (`backend/scripts/testFinancialRegression.ts`)**: Added zero-DB regression suite covering invoice rounding, odd-paisa GST split, `numberToWords`, public serializer/PDF adapter parity, Credit Note rounding, payment status derivation, IST year boundaries, CSV formula escaping/BOM, and shared PDF pagination/WinAnsi currency.
+
+### Purchases, Inventory, Reports & Analytics Accuracy (M2)
+- **Purchase & Inventory Transactional Safety (`backend/controllers/purchase*Controller.ts`, `backend/services/purchase*Service.ts`, `backend/controllers/productController.js`, `backend/controllers/supplierController.ts`, `backend/middleware/validators.js`)**:
+  - Enforced `session.withTransaction` across purchase create/complete/cancel, server-side recomputed totals, `DRAFT`-only guards, atomic conditional batch/product `$inc`, allowlisted edit fields, `COMPLETED`-only supplier spend/ledger, `ObjectId` validation, and IST boundaries.
+  - Fixed `PurchaseCreatePage.jsx` `0%` exempt GST coercion (`0` → `12`), added immutable item updates, quantity validation, and `useRef` double-submit locks on create/details pages.
+  - Fixed `productController.js` partial update batch overwrites, wrapped `adjustStock` in a transaction, added purchase stock history types, and aligned GST slab validation (`[0, 5, 12, 18, 28]`).
+- **Reports, Dashboard & Analytics (`backend/controllers/reportsController.js`, `gstReportController.js`, `dashboardController.js`, `employeeAnalyticsController.js`, `backend/services/employeeActivityService.ts`, `inventoryAnalyticsService.ts`, `backend/src/modules/salesAnalytics/*`)**:
+  - Fixed `getOutstandingReport` / `getCreditStats` to include unpaid Credit `opening_balance`/`manual_bill`, cap Credit Notes **per customer**, and cap `overdueAmount <= totalOutstanding`.
+  - Bounded GST report cache to 500 entries with array-param guard and 365-day span cap; stopped dashboard `createdAt` filter from skewing today/yesterday/month sales; fixed IST date boundaries and `lastMonth` March overflow in Sales Analytics.
+  - Eliminated `3N` N+1 loops in `employeeAnalyticsController.js` and excluded `'Cancelled'` invoices from employee sales totals.
+  - Fixed `inventoryAnalyticsService.ts` `'Cancelled'` casing, `$totals.*` fields, effective batch stock aggregation, and deterministic tie-breakers.
+
+### Frontend Reliability, Mobile Buffering & PWA Installability (M3)
+- **Runtime Crashes & Data-Loss Fixes (`ReceiptDocument.jsx`, `SupplierDetailsPage.jsx`, `EditPaymentModal.jsx`, `ReferralPage.jsx`, `ManualEntryModal.jsx`, `ErrorBoundary.jsx`, `main.jsx`)**:
+  - Fixed undefined `isA5` (`ReceiptDocument.jsx`) and undefined `user` (`SupplierDetailsPage.jsx`) `ReferenceError` crashes.
+  - Normalized all 6 mismatched payload fields in `EditPaymentModal.jsx`; fixed `/#/register?ref=` → `/register?ref=` with clipboard fallback in `ReferralPage.jsx`; fixed `ManualEntryModal.jsx` reopen reset and added `useRef` submit locks.
+  - Added global `ErrorBoundary.jsx` and one-shot `vite:preloadError` reload recovery.
+- **Mobile Infinite Buffering & Multi-Tenant Cache Isolation (`useSWR.js`, `AuthContext.jsx`, `SubscriptionContext.jsx`, `App.jsx`, `api.js`, `authService.js`, `demoState.js`, `DashboardPage.jsx`)**:
+  - Prevented retrying `ECONNABORTED` timeouts (`timeout: 20000`, `retries: 2`), replaced `{ ...error }` spreading with `Object.assign`, scoped `cachedRequest` by active `userId`, and cleared all client caches (`useSWR`, `api.js`, React Query) on logout/login/401.
+  - Fixed `App.jsx` truthy `localStorage.getItem('isDemoMode')` check and infinite `<AppShellSkeleton />` trap when `!user && !loading`; added 6s safety fallback on `SubscriptionContext`; cleared corrupted JSON profiles in `AuthContext`; unblocked `DashboardPage` from `lowStockLoading` with retry UI on error.
+- **PWA Manifest, Brand Icons & Safe Service Worker (`frontend/public/manifest.webmanifest`, `sw.js`, `icons/*.png`, `frontend/index.html`, `frontend/vercel.json`)**:
+  - Added web app manifest, PNG icons (`192`, `512`, `512-maskable`, `apple-touch-icon`), mobile meta tags, minimal Network-First Service Worker (never intercepting `/api/`, SSE, cross-origin, or non-GET requests), and Vercel MIME/cache headers with rewrite exclusions.
+- **Print, KPI, Feature Map, Demo & Hook Parity (`PrintTransport.js`, `InvoiceDocument.jsx`, `invoiceColumns.jsx`, `invoiceService.js`, `PublicInvoicePage.jsx`, `KPICards.jsx`, `DashboardKPIGrid.jsx`, `CreditsPage.jsx`, `SubscriptionPage.jsx`, `features.js`, `demoAdapter.js`, `demoData.js`, `useStockSSE.js`, `ToastContext.jsx`, `useListFilterParams.js`, `useQueryAccumulatedList.js`, `scrollUtils.js`)**:
+  - Removed destructive 5s print cleanup timer, honored stored `roundOff`/`finalTotal` with thermal Round Off rows and `'en-IN'` formatting, enforced `decimals={2}` on currency KPIs, mapped `/invoices/:id/return` to `CREDIT_NOTES`, fixed demo entity-ID isolation and `DEMO_ADMIN.firm*` fields, replaced remaining UTC `toISOString().split('T')[0]` calls with IST `formatDateForInput`, and added `rel="noopener noreferrer"` on external target links.
+
+### Exports, Tooling, CI & Script Safety (M4)
+- **Export Engine Hardening (`backend/utils/export/*`, `backend/utils/excelExport.js`, `backend/controllers/*ExportController.ts`)**:
+  - Added UTF-8 BOM, CSV formula-injection neutralization (text cells only, leaving pure numeric cells unprefixed), and full quote escaping (`""`).
+  - Added WinAnsi-safe `Rs.` currency formatting for shared `buildPDF`, dynamic summary-box clearance, bottom-margin footer guard, and `doc.on('error')` forwarding.
+  - Enforced pre-fetch `countDocuments` ceilings, 365-day caps, IST date boundaries, sanitized quoted `Content-Disposition` filenames, `charset=utf-8` on CSV responses, `DRAFT` exclusion from purchase export spend, and strict numeric search parity on collection exports.
+- **Tooling, CI & Safety Guards (`backend/tsconfig.json`, `backend/package.json`, `.github/workflows/ci.yml`, `frontend/vite.config.js`, `frontend/scripts/prerender.mjs`, `frontend/eslint.config.js`, `backend/scripts/*`)**:
+  - Removed stray root `test.js`; expanded `backend/tsconfig.json` to cover `services/**/*.ts`, `models/**/*.ts`, and `routes/**/*.ts`; moved `tsx` to `dependencies`; added `typecheck` and `test:regression` scripts and made CI run them strictly on `dev` and `master`.
+  - Added path-traversal guard to `dynamicSeoPlugin` in `vite.config.js`, per-route `snapshots/` fallback hydration in `prerender.mjs`, and Node globals ESLint override for `vite.config.js` & `scripts/**/*.{js,mjs}`.
+  - Guarded destructive tracked scripts (`fixStock.js` + `remainingQty` fix, `resetCustomerBalances.js`, `seedAdmin.js`, `seedShowcase.ts`, `seedSaasPlans.ts`, `seedTestAccountsSubscriptions.ts`, `testActivityLogRegression.ts` + delete-order fix) with `--confirm-non-prod`, `--dry-run` defaults, and removed hardcoded fallback passwords.
+
+---
+
 ## [v2.13.0](https://github.com/subhankar-das-phantom/Billing-Software/releases/tag/v2.13.0) — 2026-12-19 — Inter-State IGST Billing, Credit Note Inheritance & Exact GST Reporting
 
 ### Inter-State Tax Regime (IGST) Support

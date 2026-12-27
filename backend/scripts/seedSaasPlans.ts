@@ -31,6 +31,10 @@ import {
 } from '../saas/shared/features';
 
 async function seed() {
+  if (process.env.NODE_ENV === 'production' || !process.argv.slice(2).includes('--confirm-non-prod')) {
+    console.error('❌ Refusing to run seedSaasPlans.ts without --confirm-non-prod (and never in production).');
+    process.exit(1);
+  }
   try {
     await mongoose.connect(process.env.MONGODB_URI);
     console.log('MongoDB connected');
