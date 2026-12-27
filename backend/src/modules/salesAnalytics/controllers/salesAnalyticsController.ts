@@ -1,7 +1,7 @@
 import { Response, NextFunction } from 'express';
 import { validationResult } from 'express-validator';
 import { AuthenticatedRequest } from '../types';
-import { parseDateFilter } from '../utils/dateUtils';
+import { parseDateFilter, getCurrentISTYear } from '../utils/dateUtils';
 import { SalesAnalyticsService } from '../services/salesAnalyticsService';
 const getTenantId = require('../../../../utils/getTenantId');
 
@@ -33,7 +33,7 @@ export class SalesAnalyticsController {
       }
 
       const tenantId = getTenantId(req);
-      const year = req.query.year ? parseInt(req.query.year as string, 10) : new Date().getFullYear();
+      const year = req.query.year ? parseInt(req.query.year as string, 10) : getCurrentISTYear();
 
       const data = await SalesAnalyticsService.getMonthlySales(tenantId, year);
       res.status(200).json({ success: true, data });

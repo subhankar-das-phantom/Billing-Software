@@ -1,6 +1,8 @@
 import { Request, Response } from 'express';
 import { inventoryAnalyticsService } from '../services/inventoryAnalyticsService';
 
+const getTenantId = require('../utils/getTenantId');
+
 interface AuthRequest extends Request {
   user?: any;
   admin?: any;
@@ -8,7 +10,7 @@ interface AuthRequest extends Request {
 
 export const getBatchExpiryIntelligence = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const tenantId = req.user?.tenantId || req.user?._id || req.admin?._id;
+    const tenantId = getTenantId(req);
     const data = await inventoryAnalyticsService.getBatchExpiryIntelligence(tenantId);
     res.status(200).json({ success: true, data });
   } catch (error: any) {
@@ -18,7 +20,7 @@ export const getBatchExpiryIntelligence = async (req: AuthRequest, res: Response
 
 export const getProductVelocity = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const tenantId = req.user?.tenantId || req.user?._id || req.admin?._id;
+    const tenantId = getTenantId(req);
     const { dateFrom, dateTo } = req.query;
     const data = await inventoryAnalyticsService.getProductVelocity(tenantId, {
       dateFrom: dateFrom as string,
@@ -32,7 +34,7 @@ export const getProductVelocity = async (req: AuthRequest, res: Response): Promi
 
 export const getStockRiskIndicators = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const tenantId = req.user?.tenantId || req.user?._id || req.admin?._id;
+    const tenantId = getTenantId(req);
     const data = await inventoryAnalyticsService.getStockRiskIndicators(tenantId);
     res.status(200).json({ success: true, data });
   } catch (error: any) {
@@ -42,7 +44,7 @@ export const getStockRiskIndicators = async (req: AuthRequest, res: Response): P
 
 export const getSupplierProcurementActivity = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const tenantId = req.user?.tenantId || req.user?._id || req.admin?._id;
+    const tenantId = getTenantId(req);
     const { dateFrom, dateTo } = req.query;
     const data = await inventoryAnalyticsService.getSupplierProcurementActivity(tenantId, {
       dateFrom: dateFrom as string,

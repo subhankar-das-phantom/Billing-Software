@@ -627,7 +627,7 @@ exports.createPayment = async (req, res, next) => {
       }, { session });
 
       // Update customer outstanding balance atomically when invoice is settled
-      if (invoice.paymentType === 'Credit') {
+      if (invoice.status !== 'Cancelled') {
         await Customer.findOneAndUpdate(
           { _id: invoice.customer._id, tenantId },
           { $inc: { outstandingBalance: -normalizedAmount } },
@@ -710,7 +710,7 @@ exports.createPayment = async (req, res, next) => {
           $set: { paymentStatus: newPaymentStatus }
         });
 
-        if (invoice.paymentType === 'Credit') {
+        if (invoice.status !== 'Cancelled') {
           await Customer.findOneAndUpdate(
             { _id: invoice.customer._id, tenantId },
             { $inc: { outstandingBalance: -normalizedAmount } }
@@ -958,7 +958,7 @@ exports.getPaymentsByCustomer = async (req, res, next) => {
                 notes: 1,
                 customer: {
                   $cond: [
-                    '$isManualEntry',
+                    { $ifNull: ['$customerDoc._id', false] },
                     {
                       _id: '$customerDoc._id',
                       customerName: '$customerDoc.customerName',
@@ -1121,7 +1121,7 @@ exports.updatePayment = async (req, res, next) => {
         // Update invoice paidAmount by the delta
         const delta = round2(newAmount - getRoundedNumber(payment.amount));
         if (delta !== 0) {
-          if (invoice.paymentType === 'Credit' || !payment.isCashBillPayment) {
+          if (invoice.status !== 'Cancelled') {
             const customer = await Customer.findOne({
               _id: payment.customer,
               tenantId

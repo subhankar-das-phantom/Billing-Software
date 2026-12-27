@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const Employee = require('../models/Employee');
 const Session = require('../models/Session');
 const Invoice = require('../models/Invoice');
@@ -6,6 +7,12 @@ const Product = require('../models/Product');
 const getTenantId = require('../utils/getTenantId');
 const employeeActivityService = require('../services/employeeActivityService');
 const getActivityLogService = employeeActivityService.getActivityLog || employeeActivityService.default?.getActivityLog;
+
+const IST_OFFSET_MS = (5 * 60 + 30) * 60 * 1000;
+const getISTStartOfToday = () => {
+  const shifted = new Date(Date.now() + IST_OFFSET_MS);
+  return new Date(Date.UTC(shifted.getUTCFullYear(), shifted.getUTCMonth(), shifted.getUTCDate()) - IST_OFFSET_MS);
+};
 
 // @desc    Get detailed activity log with session and work attribution (Activity-First)
 // @route   GET /api/analytics/activity-log
@@ -29,58 +36,63 @@ exports.getActivityLog = async (req, res, next) => {
   }
 };
 
-// @desc    Get all employees with analytics summary
+// @desc    Get all employees with analytics summary (batched, zero N+1)
 // @route   GET /api/analytics/employees
 // @access  Private (Admin only)
 exports.getEmployeeAnalytics = async (req, res, next) => {
   try {
     const tenantId = getTenantId(req);
-    const employees = await Employee.find({ createdByAdmin: tenantId }).select('-password').sort({ createdAt: -1 });
+    const employees = await Employee.find({ createdByAdmin: tenantId }).select('-password').sort({ createdAt: -1 }).lean();
+    const empIds = employees.map(e => e._id);
 
-    // Get session stats for each employee
-    const employeeAnalytics = await Promise.all(
-      employees.map(async (emp) => {
-        // Get active session if any
-        const activeSession = await Session.getActiveSession(emp._id, 'Employee');
-        
-        // Get today's sessions
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
-        const todaySessions = await Session.find({
-          user: emp._id,
-          userModel: 'Employee',
-          loginTime: { $gte: today }
-        });
-        const todayDuration = todaySessions.reduce((sum, s) => sum + (s.sessionDuration || 0), 0);
+    const today = getISTStartOfToday();
+    const thirtyDaysAgo = new Date(today.getTime() - 30 * 24 * 60 * 60 * 1000);
 
-        // Get last 30 days sessions
-        const thirtyDaysAgo = new Date();
-        thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
-        const monthSessions = await Session.find({
-          user: emp._id,
-          userModel: 'Employee',
-          loginTime: { $gte: thirtyDaysAgo }
-        });
-        const monthDuration = monthSessions.reduce((sum, s) => sum + (s.sessionDuration || 0), 0);
+    const [activeSessions, monthSessions] = empIds.length > 0
+      ? await Promise.all([
+          Session.find({ user: { $in: empIds }, userModel: 'Employee', isActive: true }).select('user').lean(),
+          Session.find({
+            user: { $in: empIds },
+            userModel: 'Employee',
+            loginTime: { $gte: thirtyDaysAgo }
+          }).select('user loginTime sessionDuration').lean()
+        ])
+      : [[], []];
 
-        return {
-          id: emp._id,
-          name: emp.name,
-          email: emp.email,
-          userId: emp.userId,
-          isActive: emp.isActive,
-          lastLogin: emp.lastLogin,
-          isOnline: !!activeSession,
-          metrics: emp.metrics,
-          sessionStats: {
-            todayLogins: todaySessions.length,
-            todayDuration, // minutes
-            monthLogins: monthSessions.length,
-            monthDuration // minutes
-          }
-        };
-      })
-    );
+    const onlineSet = new Set(activeSessions.map(s => s.user.toString()));
+    const statsByEmp = new Map();
+    for (const s of monthSessions) {
+      const key = s.user.toString();
+      const entry = statsByEmp.get(key) || { todayLogins: 0, todayDuration: 0, monthLogins: 0, monthDuration: 0 };
+      const dur = s.sessionDuration || 0;
+      entry.monthLogins += 1;
+      entry.monthDuration += dur;
+      if (new Date(s.loginTime) >= today) {
+        entry.todayLogins += 1;
+        entry.todayDuration += dur;
+      }
+      statsByEmp.set(key, entry);
+    }
+
+    const employeeAnalytics = employees.map((emp) => {
+      const key = emp._id.toString();
+      return {
+        id: emp._id,
+        name: emp.name,
+        email: emp.email,
+        userId: emp.userId,
+        isActive: emp.isActive,
+        lastLogin: emp.lastLogin,
+        isOnline: onlineSet.has(key),
+        metrics: emp.metrics,
+        sessionStats: statsByEmp.get(key) || {
+          todayLogins: 0,
+          todayDuration: 0,
+          monthLogins: 0,
+          monthDuration: 0
+        }
+      };
+    });
 
     res.status(200).json({
       success: true,
@@ -97,7 +109,11 @@ exports.getEmployeeAnalytics = async (req, res, next) => {
 // @access  Private (Admin only)
 exports.getEmployeeDetails = async (req, res, next) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid employee ID' });
+    }
     const tenantId = getTenantId(req);
+    const limit = Math.min(200, Math.max(1, parseInt(req.query.limit, 10) || 100));
     const employee = await Employee.findOne({ _id: req.params.id, createdByAdmin: tenantId }).select('-password');
 
     if (!employee) {
@@ -107,40 +123,34 @@ exports.getEmployeeDetails = async (req, res, next) => {
       });
     }
 
-    // Get session statistics
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    
-    const thisWeek = new Date();
-    thisWeek.setDate(thisWeek.getDate() - 7);
-    
-    const thisMonth = new Date();
-    thisMonth.setDate(thisMonth.getDate() - 30);
+    // Get session statistics (IST boundaries)
+    const now = new Date();
+    const today = getISTStartOfToday();
+    const thisWeek = new Date(today.getTime() - 7 * 24 * 60 * 60 * 1000);
+    const thisMonth = new Date(today.getTime() - 30 * 24 * 60 * 60 * 1000);
 
-    // Session stats by period
-    const [dailyStats, weeklyStats, monthlyStats] = await Promise.all([
-      Session.getSessionStats(employee._id, 'Employee', today, new Date()),
-      Session.getSessionStats(employee._id, 'Employee', thisWeek, new Date()),
-      Session.getSessionStats(employee._id, 'Employee', thisMonth, new Date())
+    // Session stats & bounded recent activity in parallel
+    const [dailyStats, weeklyStats, monthlyStats, invoicesCreated, paymentsRecorded] = await Promise.all([
+      Session.getSessionStats(employee._id, 'Employee', today, now),
+      Session.getSessionStats(employee._id, 'Employee', thisWeek, now),
+      Session.getSessionStats(employee._id, 'Employee', thisMonth, now),
+      Invoice.find({
+        tenantId,
+        'createdBy.user': employee._id,
+        'createdBy.userModel': 'Employee'
+      })
+        .sort({ createdAt: -1 })
+        .limit(limit)
+        .select('invoiceNumber invoiceDate totals.netTotal customer.customerName status createdAt'),
+      Payment.find({
+        tenantId,
+        'createdBy.user': employee._id,
+        'createdBy.userModel': 'Employee'
+      })
+        .sort({ createdAt: -1 })
+        .limit(limit)
+        .select('amount paymentDate paymentMethod invoiceSnapshot.invoiceNumber createdAt')
     ]);
-
-    // Get ALL invoices created by this employee
-    const invoicesCreated = await Invoice.find({
-      tenantId,
-      'createdBy.user': employee._id,
-      'createdBy.userModel': 'Employee'
-    })
-      .sort({ createdAt: -1 })
-      .select('invoiceNumber invoiceDate totals.netTotal customer.customerName createdAt');
-
-    // Get ALL payments recorded by this employee
-    const paymentsRecorded = await Payment.find({
-      tenantId,
-      'createdBy.user': employee._id,
-      'createdBy.userModel': 'Employee'
-    })
-      .sort({ createdAt: -1 })
-      .select('amount paymentDate paymentMethod invoiceSnapshot.invoiceNumber createdAt');
 
     res.status(200).json({
       success: true,
@@ -165,6 +175,9 @@ exports.getEmployeeDetails = async (req, res, next) => {
 // @access  Private (Admin only)
 exports.getEmployeeSessions = async (req, res, next) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid employee ID' });
+    }
     const tenantId = getTenantId(req);
     const page = Math.max(1, parseInt(req.query.page, 10) || 1);
     const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 20));
@@ -226,61 +239,99 @@ exports.getEmployeeSessions = async (req, res, next) => {
 exports.getEmployeeComparison = async (req, res, next) => {
   try {
     const tenantId = getTenantId(req);
-    // Get date range (default to last 30 days)
+    const tenantObjectId = new mongoose.Types.ObjectId(String(tenantId));
+    const days = Math.min(365, Math.max(1, parseInt(req.query.days, 10) || 30));
     const endDate = new Date();
-    const startDate = new Date();
-    startDate.setDate(startDate.getDate() - (parseInt(req.query.days) || 30));
+    const startDate = new Date(endDate.getTime() - days * 24 * 60 * 60 * 1000);
 
-    const employees = await Employee.find({ isActive: true, createdByAdmin: tenantId }).select('-password');
+    const employees = await Employee.find({ isActive: true, createdByAdmin: tenantId }).select('-password').lean();
+    const empIds = employees.map(e => e._id);
 
-    const comparison = await Promise.all(
-      employees.map(async (emp) => {
-        // Get session stats for the period
-        const sessionStats = await Session.getSessionStats(
-          emp._id, 'Employee', startDate, endDate
-        );
+    const [sessionAgg, invoiceAgg, paymentAgg] = empIds.length > 0
+      ? await Promise.all([
+          Session.aggregate([
+            {
+              $match: {
+                user: { $in: empIds },
+                userModel: 'Employee',
+                loginTime: { $gte: startDate, $lte: endDate }
+              }
+            },
+            {
+              $group: {
+                _id: '$user',
+                totalSessions: { $sum: 1 },
+                totalDuration: { $sum: { $ifNull: ['$sessionDuration', 0] } },
+                avgDuration: { $avg: { $ifNull: ['$sessionDuration', 0] } }
+              }
+            }
+          ]),
+          Invoice.aggregate([
+            {
+              $match: {
+                tenantId: tenantObjectId,
+                'createdBy.user': { $in: empIds },
+                'createdBy.userModel': 'Employee',
+                status: { $ne: 'Cancelled' },
+                createdAt: { $gte: startDate, $lte: endDate }
+              }
+            },
+            {
+              $group: {
+                _id: '$createdBy.user',
+                invoiceCount: { $sum: 1 },
+                totalSales: { $sum: { $ifNull: ['$totals.netTotal', 0] } }
+              }
+            }
+          ]),
+          Payment.aggregate([
+            {
+              $match: {
+                tenantId: tenantObjectId,
+                'createdBy.user': { $in: empIds },
+                'createdBy.userModel': 'Employee',
+                createdAt: { $gte: startDate, $lte: endDate }
+              }
+            },
+            {
+              $group: {
+                _id: '$createdBy.user',
+                paymentCount: { $sum: 1 },
+                totalPayments: { $sum: { $ifNull: ['$amount', 0] } }
+              }
+            }
+          ])
+        ])
+      : [[], [], []];
 
-        // Get invoices in period
-        const invoices = await Invoice.find({
-          tenantId,
-          'createdBy.user': emp._id,
-          'createdBy.userModel': 'Employee',
-          createdAt: { $gte: startDate, $lte: endDate }
-        });
+    const sessionMap = new Map(sessionAgg.map(r => [r._id.toString(), r]));
+    const invoiceMap = new Map(invoiceAgg.map(r => [r._id.toString(), r]));
+    const paymentMap = new Map(paymentAgg.map(r => [r._id.toString(), r]));
 
-        const invoiceCount = invoices.length;
-        const totalSales = invoices.reduce((sum, inv) => sum + (inv.totals?.netTotal || 0), 0);
+    const comparison = employees.map((emp) => {
+      const key = emp._id.toString();
+      const s = sessionMap.get(key) || { totalSessions: 0, totalDuration: 0, avgDuration: 0 };
+      const inv = invoiceMap.get(key) || { invoiceCount: 0, totalSales: 0 };
+      const pay = paymentMap.get(key) || { paymentCount: 0, totalPayments: 0 };
 
-        // Get payments in period
-        const payments = await Payment.find({
-          tenantId,
-          'createdBy.user': emp._id,
-          'createdBy.userModel': 'Employee',
-          createdAt: { $gte: startDate, $lte: endDate }
-        });
-
-        const paymentCount = payments.length;
-        const totalPayments = payments.reduce((sum, p) => sum + (p.amount || 0), 0);
-
-        return {
-          id: emp._id,
-          name: emp.name,
-          userId: emp.userId,
-          period: {
-            startDate,
-            endDate,
-            invoicesCreated: invoiceCount,
-            salesGenerated: totalSales,
-            paymentsRecorded: paymentCount,
-            paymentsAmount: totalPayments,
-            sessionsCount: sessionStats.totalSessions,
-            totalSessionTime: sessionStats.totalDuration, // minutes
-            avgSessionTime: sessionStats.avgDuration // minutes
-          },
-          allTimeMetrics: emp.metrics
-        };
-      })
-    );
+      return {
+        id: emp._id,
+        name: emp.name,
+        userId: emp.userId,
+        period: {
+          startDate,
+          endDate,
+          invoicesCreated: inv.invoiceCount,
+          salesGenerated: inv.totalSales,
+          paymentsRecorded: pay.paymentCount,
+          paymentsAmount: pay.totalPayments,
+          sessionsCount: s.totalSessions,
+          totalSessionTime: s.totalDuration,
+          avgSessionTime: Math.round(s.avgDuration || 0)
+        },
+        allTimeMetrics: emp.metrics
+      };
+    });
 
     // Sort by total sales generated in period
     comparison.sort((a, b) => b.period.salesGenerated - a.period.salesGenerated);
@@ -290,7 +341,7 @@ exports.getEmployeeComparison = async (req, res, next) => {
       period: {
         startDate,
         endDate,
-        days: parseInt(req.query.days) || 30
+        days
       },
       employees: comparison
     });

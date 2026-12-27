@@ -7,7 +7,26 @@ const getTenantId = require('../utils/getTenantId');
 // ============================================================================
 
 const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
+const MAX_CACHE_ENTRIES = 500;
+const MAX_DATE_RANGE_MS = 366 * 24 * 60 * 60 * 1000;
 const cache = new Map();
+
+const setBoundedCache = (key, value) => {
+  const now = Date.now();
+  if (cache.size >= MAX_CACHE_ENTRIES && !cache.has(key)) {
+    for (const [k, entry] of cache) {
+      if ((now - entry.timestamp) >= CACHE_TTL_MS) {
+        cache.delete(k);
+      }
+    }
+    while (cache.size >= MAX_CACHE_ENTRIES) {
+      const oldestKey = cache.keys().next().value;
+      if (oldestKey === undefined) break;
+      cache.delete(oldestKey);
+    }
+  }
+  cache.set(key, value);
+};
 
 /**
  * Build a deterministic cache key from query parameters.
@@ -123,10 +142,18 @@ exports.getGstReport = async (req, res, next) => {
       });
     }
 
+    if ((endDate.getTime() - startDate.getTime()) > MAX_DATE_RANGE_MS) {
+      return res.status(400).json({
+        success: false,
+        message: 'Date range cannot exceed 365 days'
+      });
+    }
+
     // --- Parse excluded product IDs ---
     let excludedProductIds = [];
     if (excludedRaw) {
-      excludedProductIds = excludedRaw
+      const rawExcludedStr = Array.isArray(excludedRaw) ? excludedRaw.join(',') : String(excludedRaw);
+      excludedProductIds = rawExcludedStr
         .split(',')
         .map(id => id.trim())
         .filter(id => mongoose.Types.ObjectId.isValid(id));
@@ -314,8 +341,8 @@ exports.getGstReport = async (req, res, next) => {
       excludedSales
     };
 
-    // Store in cache
-    cache.set(cacheKey, { data: responseData, timestamp: Date.now() });
+    // Store in cache (bounded to MAX_CACHE_ENTRIES)
+    setBoundedCache(cacheKey, { data: responseData, timestamp: Date.now() });
 
     res.status(200).json(responseData);
   } catch (error) {

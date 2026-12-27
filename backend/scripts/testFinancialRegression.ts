@@ -255,7 +255,8 @@ async function run() {
   console.log('\n🔹 8. CSV Formula Injection, Quote Escaping & UTF-8 BOM');
   const csvDef: ExportDefinition<any> = {
     title: 'Test Export',
-    metadata: { firmName: 'Test Firm', generatedAt: new Date(), generatedBy: 'Tester' },
+    filename: 'test-export',
+    metadata: { firmName: 'Test Firm', generatedAt: new Date(), generatedBy: 'Tester', filters: {} },
     columns: [
       { key: 'name', header: 'Name', format: 'text' },
       { key: 'amount', header: 'Amount', format: 'number' },
@@ -265,7 +266,8 @@ async function run() {
       { name: '=SUM(A1:A2)', amount: 1050, diff: -0.40 },
       { name: '+CMD|"calc"!A0', amount: 200, diff: 0 },
       { name: '@SUM(1+1)', amount: 300, diff: 5 }
-    ]
+    ],
+    summary: []
   };
   const builtCsv = buildCSV(csvDef);
   assert(builtCsv.startsWith('\uFEFF'), 'buildCSV prepends UTF-8 BOM');
@@ -302,7 +304,8 @@ async function run() {
   });
   const pdfDef: ExportDefinition<any> = {
     title: 'Collections Test Report',
-    metadata: { firmName: 'Test Firm', generatedAt: new Date(), generatedBy: 'Tester' },
+    filename: 'collections-test',
+    metadata: { firmName: 'Test Firm', generatedAt: new Date(), generatedBy: 'Tester', filters: {} },
     columns: [
       { key: 'name', header: 'Customer', width: 40 },
       { key: 'amount', header: 'Amount', width: 20, format: 'currency', align: 'right' }
