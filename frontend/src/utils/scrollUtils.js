@@ -173,7 +173,7 @@ export function useInfiniteScrollSentinel({
 
           // If within the prefetch margin during fast scrolling, trigger loadMore.
           if (distanceFromBottom <= 300) {
-            if (hasMoreRef.current && !isFetchingRef.current && !isValidatingRef.current) {
+            if (hasMoreRef.current && !isFetchingRef.current && !isValidatingRef.current && !triggerConsumedRef.current) {
               triggerConsumedRef.current = true;
               onLoadMoreRef.current?.();
             }

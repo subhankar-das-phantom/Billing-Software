@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { motion } from 'framer-motion';
 import { 
   Gift, 
@@ -22,6 +22,7 @@ import ReferralPageSkeleton from './ReferralPageSkeleton';
 export default function ReferralPage() {
   const [applyCodeStr, setApplyCodeStr] = useState('');
   const [applying, setApplying] = useState(false);
+  const applyingRef = useRef(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
   const [hideApplyCode, setHideApplyCode] = useState(false);
@@ -53,8 +54,9 @@ export default function ReferralPage() {
 
   const handleApplyCode = async (e) => {
     e.preventDefault();
-    if (!applyCodeStr) return;
+    if (!applyCodeStr || applyingRef.current) return;
     
+    applyingRef.current = true;
     setApplying(true);
     try {
       const res = await subscriptionService.applyReferralCode(applyCodeStr);
@@ -70,15 +72,43 @@ export default function ReferralPage() {
         setHideApplyCode(true); // Don't show if they already applied one
       }
     } finally {
+      applyingRef.current = false;
       setApplying(false);
       setApplyCodeStr('');
     }
   };
 
-  const shareLink = `${window.location.origin}/#/register?ref=${referralCode}`;
+  const shareLink = `${window.location.origin}/register?ref=${referralCode}`;
 
-  const copyToClipboard = (text, type) => {
-    navigator.clipboard.writeText(text);
+  const copyToClipboard = async (text, type) => {
+    let copied = false;
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(text);
+        copied = true;
+      }
+    } catch {
+      copied = false;
+    }
+    if (!copied) {
+      try {
+        const textarea = document.createElement('textarea');
+        textarea.value = text;
+        textarea.setAttribute('readonly', '');
+        textarea.style.position = 'fixed';
+        textarea.style.left = '-9999px';
+        document.body.appendChild(textarea);
+        textarea.select();
+        copied = document.execCommand('copy');
+        document.body.removeChild(textarea);
+      } catch {
+        copied = false;
+      }
+    }
+    if (!copied) {
+      showError('Could not copy automatically. Please copy the text manually.');
+      return;
+    }
     if (type === 'link') {
       setCopiedLink(true);
       setTimeout(() => setCopiedLink(false), 2000);

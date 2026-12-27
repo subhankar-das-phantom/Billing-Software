@@ -250,7 +250,23 @@ async function run() {
         succeededRoutes.push(route);
       } catch (routeErr) {
         console.warn(`  ⚠ Warning: Failed to pre-render ${route}: ${routeErr.message}`);
-        failedRoutes.push(route);
+        const snapFile = path.join(SNAPSHOTS_DIR, route.slice(1), 'index.html');
+        const distTargetDir = path.join(DIST_DIR, route.slice(1));
+        const distTargetFile = path.join(distTargetDir, 'index.html');
+        try {
+          let snapContent = await fs.readFile(snapFile, 'utf-8');
+          snapContent = reconcileSnapshotAssets(snapContent, viteAssets);
+          if (productionOrigin) {
+            snapContent = snapContent.replaceAll('%VITE_FRONTEND_URL%', productionOrigin);
+          }
+          await fs.mkdir(distTargetDir, { recursive: true });
+          await fs.writeFile(distTargetFile, snapContent, 'utf-8');
+          console.log(`  ✓ Fallback snapshot hydrated & reconciled: ${route} -> dist/${route.slice(1)}/index.html`);
+          succeededRoutes.push(route);
+        } catch (snapErr) {
+          console.warn(`  ⚠ Warning: Could not hydrate fallback snapshot for ${route}: ${snapErr.message}`);
+          failedRoutes.push(route);
+        }
       }
     }
 

@@ -135,16 +135,8 @@ export async function executeBrowserPrint({ format = PRINT_FORMATS.A4, container
 
       window.addEventListener('afterprint', handleAfterPrint, { once: true });
 
-      // Immediate browser print call
+      // Immediate browser print call (do NOT destroy print DOM after 5s — slow preview/Save-as-PDF needs it intact until afterprint)
       window.print();
-
-      // Guard: Some older webviews or headless test runners may not dispatch afterprint
-      // We set a passive check that ensures resolved state does not hang indefinitely
-      setTimeout(() => {
-        if (!resolved) {
-          handleAfterPrint();
-        }
-      }, 5000);
     });
   } catch (err) {
     document.body.classList.remove('is-printing-document');

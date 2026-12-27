@@ -179,6 +179,7 @@ exports.getStats = async (req, res, next) => {
     }
 
     const nonCancelledInvoiceQuery = { ...matchStage, status: { $ne: 'Cancelled' } };
+    const tenantNonCancelledQuery = { tenantId, status: { $ne: 'Cancelled' } };
 
     // Helper function to calculate percentage change
     const calculateGrowth = (current, previous) => {
@@ -212,33 +213,33 @@ exports.getStats = async (req, res, next) => {
         { $group: { _id: null, total: { $sum: '$totals.netTotal' } } }
       ]),
       
-      // Today's invoices
-      Invoice.countDocuments({ invoiceDate: { $gte: todayStart, $lt: tomorrowStart }, ...nonCancelledInvoiceQuery }),
+      // Today's invoices (strictly scoped by invoiceDate, ignoring createdAt range filter)
+      Invoice.countDocuments({ ...tenantNonCancelledQuery, invoiceDate: { $gte: todayStart, $lt: tomorrowStart } }),
       
       // Yesterday's invoices
-      Invoice.countDocuments({ invoiceDate: { $gte: yesterdayStart, $lt: todayStart }, ...nonCancelledInvoiceQuery }),
+      Invoice.countDocuments({ ...tenantNonCancelledQuery, invoiceDate: { $gte: yesterdayStart, $lt: todayStart } }),
       
       // Today's sales
       Invoice.aggregate([
-        { $match: { invoiceDate: { $gte: todayStart, $lt: tomorrowStart }, ...nonCancelledInvoiceQuery } },
+        { $match: { ...tenantNonCancelledQuery, invoiceDate: { $gte: todayStart, $lt: tomorrowStart } } },
         { $group: { _id: null, total: { $sum: '$totals.netTotal' } } }
       ]),
       
       // Yesterday's sales
       Invoice.aggregate([
-        { $match: { invoiceDate: { $gte: yesterdayStart, $lt: todayStart }, ...nonCancelledInvoiceQuery } },
+        { $match: { ...tenantNonCancelledQuery, invoiceDate: { $gte: yesterdayStart, $lt: todayStart } } },
         { $group: { _id: null, total: { $sum: '$totals.netTotal' } } }
       ]),
       
       // This month's sales
       Invoice.aggregate([
-        { $match: { invoiceDate: { $gte: monthStart, $lt: nextMonthStart }, ...nonCancelledInvoiceQuery } },
+        { $match: { ...tenantNonCancelledQuery, invoiceDate: { $gte: monthStart, $lt: nextMonthStart } } },
         { $group: { _id: null, total: { $sum: '$totals.netTotal' } } }
       ]),
       
       // Previous month's sales
       Invoice.aggregate([
-        { $match: { invoiceDate: { $gte: prevMonthStart, $lt: monthStart }, ...nonCancelledInvoiceQuery } },
+        { $match: { ...tenantNonCancelledQuery, invoiceDate: { $gte: prevMonthStart, $lt: monthStart } } },
         { $group: { _id: null, total: { $sum: '$totals.netTotal' } } }
       ]),
       
@@ -319,7 +320,10 @@ exports.getLowStock = async (req, res, next) => {
       }
     }
 
-    const threshold = parseInt(req.query.threshold) || LOW_STOCK_THRESHOLD;
+    const parsedThreshold = parseInt(req.query.threshold, 10);
+    const threshold = (req.query.threshold !== undefined && !Number.isNaN(parsedThreshold) && parsedThreshold >= 0)
+      ? parsedThreshold
+      : LOW_STOCK_THRESHOLD;
     const tenantId = getTenantId(req);
     const tenant = await Admin.findById(tenantId).select('preferences').lean();
     const enableBatchTracking = tenant?.preferences?.enableBatchTracking === true;
@@ -343,6 +347,20 @@ exports.getLowStock = async (req, res, next) => {
   }
 };
 
+const parseISTDateBoundary = (dateInput, endOfDay = false) => {
+  const raw = String(dateInput || '').trim();
+  if (!raw) return null;
+  const ymdMatch = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (ymdMatch) {
+    const [, year, month, day] = ymdMatch;
+    const timePart = endOfDay ? '23:59:59.999' : '00:00:00.000';
+    const parsed = new Date(`${year}-${month}-${day}T${timePart}+05:30`);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  }
+  const parsed = new Date(raw);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+};
+
 // @desc    Get invoice count for date range
 // @route   GET /api/dashboard/invoice-count
 // @access  Private
@@ -360,10 +378,11 @@ exports.getInvoiceCount = async (req, res, next) => {
     const query = { ...matchStage };
     
     if (startDate && endDate) {
-      query.invoiceDate = {
-        $gte: new Date(startDate),
-        $lte: new Date(endDate)
-      };
+      const start = parseISTDateBoundary(startDate, false);
+      const end = parseISTDateBoundary(endDate, true);
+      if (start && end) {
+        query.invoiceDate = { $gte: start, $lte: end };
+      }
     }
     query.status = { $ne: 'Cancelled' };
     

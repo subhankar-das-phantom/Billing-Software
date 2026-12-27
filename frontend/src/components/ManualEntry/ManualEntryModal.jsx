@@ -14,6 +14,7 @@ import { createPortal } from 'react-dom';
 import { manualEntryService, calculateImpact } from '../../services/entries/manualEntryService';
 import { customerService } from '../../services/customers/customerService';
 import { clearCache } from '../../services/api';
+import { formatDateForInput } from '../../utils/formatters';
 
 export default function ManualEntryModal({
   isOpen,
@@ -26,7 +27,7 @@ export default function ManualEntryModal({
     entryType: 'opening_balance',
     paymentType: 'Credit',
     amount: '',
-    entryDate: new Date().toISOString().split('T')[0],
+    entryDate: formatDateForInput(new Date()),
     description: '',
     notes: ''
   });
@@ -35,17 +36,27 @@ export default function ManualEntryModal({
   const [customerSearch, setCustomerSearch] = useState('');
   const [, setSelectedCustomer] = useState(null);
   const [loading, setLoading] = useState(false);
+  const submitLockRef = useRef(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState(false);
   const [showCustomerDropdown, setShowCustomerDropdown] = useState(false);
   const latestCustomerSearchRequest = useRef(0);
 
-  // Reset form when modal opens
+  // Reset form cleanly whenever modal opens (including preSelectedCustomer)
   useEffect(() => {
     if (isOpen) {
+      const todayIST = formatDateForInput(new Date());
       if (preSelectedCustomer) {
         setSelectedCustomer(preSelectedCustomer);
-        setFormData(prev => ({ ...prev, customerId: preSelectedCustomer._id }));
+        setFormData({
+          customerId: preSelectedCustomer._id,
+          entryType: 'opening_balance',
+          paymentType: 'Credit',
+          amount: '',
+          entryDate: todayIST,
+          description: '',
+          notes: ''
+        });
         setCustomerSearch(preSelectedCustomer.customerName);
       } else {
         setSelectedCustomer(null);
@@ -54,7 +65,7 @@ export default function ManualEntryModal({
           entryType: 'opening_balance',
           paymentType: 'Credit',
           amount: '',
-          entryDate: new Date().toISOString().split('T')[0],
+          entryDate: todayIST,
           description: '',
           notes: ''
         });
@@ -108,6 +119,7 @@ export default function ManualEntryModal({
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submitLockRef.current) return;
     setError('');
 
     // Validation
@@ -127,6 +139,7 @@ export default function ManualEntryModal({
       return;
     }
 
+    submitLockRef.current = true;
     setLoading(true);
 
     try {
@@ -154,6 +167,7 @@ export default function ManualEntryModal({
     } catch (err) {
       setError(err.message || 'Failed to create manual entry');
     } finally {
+      submitLockRef.current = false;
       setLoading(false);
     }
   };

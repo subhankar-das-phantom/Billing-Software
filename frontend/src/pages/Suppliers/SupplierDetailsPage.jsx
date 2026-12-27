@@ -31,7 +31,7 @@ import {
 } from 'lucide-react';
 import { supplierService } from '../../services/suppliers/supplierService';
 import purchaseService from '../../services/purchaseService';
-import { formatCurrency, formatDate, formatPhone } from '../../utils/formatters';
+import { formatCurrency, formatDate, formatDateForInput, formatPhone } from '../../utils/formatters';
 import SupplierFormModal from '../../components/Suppliers/SupplierFormModal';
 import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../contexts/ToastContext';
@@ -304,7 +304,7 @@ export default function SupplierDetailsPage() {
 
   const [showPrintDialog, setShowPrintDialog] = useState(false);
   const configuredFormat = resolveDocumentPrintFormat(
-    user?.preferences || admin?.preferences,
+    admin?.preferences,
     DOCUMENT_TYPES.SUPPLIER_LEDGER
   );
 
@@ -352,8 +352,8 @@ export default function SupplierDetailsPage() {
     const prior30 = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
     setLedgerFilters(prev => ({
       ...prev,
-      startDate: prior30.toISOString().split('T')[0],
-      endDate: today.toISOString().split('T')[0]
+      startDate: formatDateForInput(prior30),
+      endDate: formatDateForInput(today)
     }));
   };
 
@@ -362,7 +362,7 @@ export default function SupplierDetailsPage() {
     setLedgerFilters(prev => ({
       ...prev,
       startDate: '2020-01-01',
-      endDate: today.toISOString().split('T')[0]
+      endDate: formatDateForInput(today)
     }));
   };
 
@@ -671,7 +671,7 @@ export default function SupplierDetailsPage() {
                               isCancelled ? 'bg-rose-500/10 text-rose-400' : ''
                             }`}>
                               <div 
-                                onClick={() => navigate(`/purchases/${p._id}`)} 
+                                onClick={() => navigate(`/purchases/${p._id}`, { state: { from: `${location.pathname}${location.search}` } })} 
                                 className="font-medium text-blue-400 hover:text-blue-300 cursor-pointer flex items-center gap-1.5"
                               >
                                 <ShoppingBag className="w-4 h-4 text-slate-400" />
@@ -704,7 +704,7 @@ export default function SupplierDetailsPage() {
                               <div className="text-right">
                                 <button
                                   type="button"
-                                  onClick={() => navigate(`/purchases/${p._id}`)}
+                                  onClick={() => navigate(`/purchases/${p._id}`, { state: { from: `${location.pathname}${location.search}` } })}
                                   className="btn btn-secondary py-1 px-2.5 text-xs inline-flex items-center gap-1 group"
                                   title="View purchase details"
                                 >
@@ -729,7 +729,7 @@ export default function SupplierDetailsPage() {
                     return (
                       <div
                         key={p._id}
-                        onClick={() => navigate(`/purchases/${p._id}`)}
+                        onClick={() => navigate(`/purchases/${p._id}`, { state: { from: `${location.pathname}${location.search}` } })}
                         className={`glass-card p-4 space-y-3 cursor-pointer hover:border-slate-600 transition-colors ${
                           isCancelled ? 'bg-rose-500/10 border-rose-500/20' : ''
                         }`}

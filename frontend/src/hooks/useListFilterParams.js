@@ -54,8 +54,8 @@ export function useListFilterParams(defaultParams = {}) {
   const setParam = useCallback((key, value) => {
     setSearchParamsRef.current((prev) => {
       const next = new URLSearchParams(prev);
-      const defaultValue = defaultsRef.current[key] ?? '';
-      if (value === undefined || value === null || value === '' || value === defaultValue) {
+      const defaultValue = String(defaultsRef.current[key] ?? '');
+      if (value === undefined || value === null || value === '' || String(value) === defaultValue) {
         next.delete(key);
       } else {
         next.set(key, String(value));
@@ -68,8 +68,8 @@ export function useListFilterParams(defaultParams = {}) {
     setSearchParamsRef.current((prev) => {
       const next = new URLSearchParams(prev);
       for (const [key, value] of Object.entries(updates)) {
-        const defaultValue = defaultsRef.current[key] ?? '';
-        if (value === undefined || value === null || value === '' || value === defaultValue) {
+        const defaultValue = String(defaultsRef.current[key] ?? '');
+        if (value === undefined || value === null || value === '' || String(value) === defaultValue) {
           next.delete(key);
         } else {
           next.set(key, String(value));
@@ -94,7 +94,7 @@ export function useListFilterParams(defaultParams = {}) {
     return Object.keys(defaultsRef.current).filter((k) => {
       if (k === 'search') return false;
       const val = searchParams.get(k);
-      return val !== null && val !== '' && val !== defaultsRef.current[k];
+      return val !== null && val !== '' && val !== String(defaultsRef.current[k] ?? '');
     }).length;
   }, [searchParams]);
 

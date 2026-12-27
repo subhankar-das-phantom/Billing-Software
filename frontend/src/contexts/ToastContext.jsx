@@ -1,10 +1,20 @@
-import { createContext, useContext, useState, useCallback, useRef } from 'react';
+import { createContext, useContext, useState, useCallback, useRef, useEffect } from 'react';
 
 const ToastContext = createContext(null);
 
 export const ToastProvider = ({ children }) => {
   const [toasts, setToasts] = useState([]);
   const toastIdsRef = useRef(new Set()); // Track active toast messages
+  const timersRef = useRef(new Map()); // Track pending dismissal timers
+  const nextIdRef = useRef(1);
+
+  useEffect(() => {
+    const timers = timersRef.current;
+    return () => {
+      for (const timer of timers.values()) clearTimeout(timer);
+      timers.clear();
+    };
+  }, []);
 
   const addToast = useCallback((message, type = 'info', duration = 4000) => {
     // Create a unique key based on message and type to prevent duplicates
@@ -15,17 +25,24 @@ export const ToastProvider = ({ children }) => {
       return; // Don't add duplicate toast
     }
 
-    const id = Date.now();
+    const id = nextIdRef.current++;
     toastIdsRef.current.add(toastKey);
     setToasts(prev => [...prev, { id, message, type, toastKey }]);
     
-    setTimeout(() => {
+    const timer = setTimeout(() => {
+      timersRef.current.delete(id);
       setToasts(prev => prev.filter(toast => toast.id !== id));
       toastIdsRef.current.delete(toastKey);
     }, duration);
+    timersRef.current.set(id, timer);
   }, []);
 
   const removeToast = useCallback((id, toastKey) => {
+    const timer = timersRef.current.get(id);
+    if (timer) {
+      clearTimeout(timer);
+      timersRef.current.delete(id);
+    }
     setToasts(prev => prev.filter(toast => toast.id !== id));
     if (toastKey) {
       toastIdsRef.current.delete(toastKey);

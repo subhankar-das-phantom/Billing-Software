@@ -18,6 +18,16 @@ export const recordPayment = async (paymentData) => {
 };
 
 /**
+ * Record multiple FIFO payment allocations atomically in parallel.
+ * Creates separate individual Payment / ManualEntry records per target.
+ * @param {Object} fifoData - { customerId, allocations: [{ type, id, amount }], paymentDate, paymentMethod, referenceNumber, notes }
+ */
+export const recordFifoPayment = async (fifoData) => {
+  const response = await api.post('/payments/fifo', fifoData);
+  return response.data;
+};
+
+/**
  * Get all payments with optional filters
  * @param {Object} filters - Filter options
  */
@@ -158,6 +168,7 @@ export const getPaymentStatusColor = (status) => {
 
 export default {
   recordPayment,
+  recordFifoPayment,
   getPayments,
   getPayment,
   getPaymentsByCustomer,

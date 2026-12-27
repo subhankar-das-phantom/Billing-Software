@@ -72,6 +72,15 @@ function getTargetMongoUri(): string {
 }
 
 export async function runShowcaseSeed() {
+  if (process.env.NODE_ENV === 'production' || !process.argv.slice(2).includes('--confirm-non-prod')) {
+    console.error('❌ Refusing to run seedShowcase.ts without --confirm-non-prod (and never in production).');
+    process.exit(1);
+  }
+  const showcasePassword = process.env.SHOWCASE_ADMIN_PASSWORD;
+  if (!showcasePassword || showcasePassword.length < 8) {
+    console.error('❌ SHOWCASE_ADMIN_PASSWORD environment variable (min 8 chars) is required.');
+    process.exit(1);
+  }
   const mongoUri = getTargetMongoUri();
   console.log(`\n══════════════════════════════════════════════════════════`);
   console.log(`🚀 BHARAT ENTERPRISE SHOWCASE SEED ENGINE`);
@@ -129,7 +138,6 @@ export async function runShowcaseSeed() {
   // 2. Provision Showcase Tenant Admin
   // ─────────────────────────────────────────────────────────────────
   const showcaseEmail = (process.env.SHOWCASE_ADMIN_EMAIL || 'admin@sys.com').toLowerCase().trim();
-  const showcasePassword = process.env.SHOWCASE_ADMIN_PASSWORD || 'SysAdmin@2026';
   const hashedPassword = await bcrypt.hash(showcasePassword, 10);
 
   console.log(`\n👤 Provisioning Showcase Tenant (${showcaseEmail})...`);
@@ -1019,7 +1027,6 @@ export async function runShowcaseSeed() {
   console.log(`🎉 SHOWCASE SEEDING COMPLETE FOR: Bharat Healthcare & Distributors`);
   console.log(`══════════════════════════════════════════════════════════`);
   console.log(`  • Showcase Email : ${showcaseEmail}`);
-  console.log(`  • Showcase Pass  : ${showcasePassword}`);
   console.log(`  • Customers      : ${createdCustomers.length}`);
   console.log(`  • Products       : ${createdProducts.length}`);
   console.log(`  • Batches        : ${createdBatches.length}`);

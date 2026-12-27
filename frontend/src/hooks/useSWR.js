@@ -16,12 +16,41 @@ const DEFAULT_TTL = 5 * 60 * 1000; // 5 minutes
 const memoryCache = new Map();
 const inFlightRequests = new Map();
 const recentFetchTimestamps = new Map();
-const invalidationSubscribers = new Map();
+const invalidationSubscribers = new Map(); // Map<key, Set<callback>>
+const MAX_RECENT_FETCH_KEYS = 200;
 
 // Pattern-based subscribers for non-useSWR consumers (e.g. InvoiceCreatePage local state)
 const patternSubscribers = new Map(); // Map<pattern, Set<callback>>
 const seenInvalidationIds = new Set();
 const MAX_SEEN_IDS = 100;
+
+const addInvalidationSubscriber = (key, cb) => {
+  if (!invalidationSubscribers.has(key)) {
+    invalidationSubscribers.set(key, new Set());
+  }
+  invalidationSubscribers.get(key).add(cb);
+};
+
+const removeInvalidationSubscriber = (key, cb) => {
+  const subs = invalidationSubscribers.get(key);
+  if (!subs) return;
+  subs.delete(cb);
+  if (subs.size === 0) invalidationSubscribers.delete(key);
+};
+
+const notifyInvalidationKey = (key) => {
+  const subs = invalidationSubscribers.get(key);
+  if (!subs) return;
+  for (const cb of subs) cb();
+};
+
+const notifyInvalidationPattern = (pattern) => {
+  for (const [subKey, subs] of invalidationSubscribers.entries()) {
+    if (isPatternMatch(subKey, pattern)) {
+      for (const cb of subs) cb();
+    }
+  }
+};
 
 
 let broadcastChannel = null;
@@ -37,17 +66,11 @@ try {
               memoryCache.delete(cacheKey);
             }
           }
-          for (const [subKey, callback] of invalidationSubscribers.entries()) {
-            if (isPatternMatch(subKey, pattern)) {
-              callback();
-            }
-          }
+          notifyInvalidationPattern(pattern);
           notifyPatternSubscribers(pattern, invalidationId);
         } else if (key) {
           memoryCache.delete(key);
-          if (invalidationSubscribers.has(key)) {
-            invalidationSubscribers.get(key)();
-          }
+          notifyInvalidationKey(key);
           notifyPatternSubscribers(key, invalidationId);
         }
       }
@@ -138,12 +161,47 @@ const getCachedData = (key) => {
 const setCachedData = (key, data, ttl = DEFAULT_TTL) => {
   const cacheEntry = { data, timestamp: Date.now(), ttl };
   memoryCache.set(key, cacheEntry);
+  const serialized = JSON.stringify(cacheEntry);
   try {
-    localStorage.setItem(CACHE_PREFIX + key, JSON.stringify(cacheEntry));
-  } catch (e) {
-    console.warn('SWR: localStorage write failed, clearing old entries');
+    localStorage.setItem(CACHE_PREFIX + key, serialized);
+  } catch {
     clearOldCache();
+    try {
+      localStorage.setItem(CACHE_PREFIX + key, serialized);
+    } catch {
+      // LRU eviction: drop oldest swr_cache_* entries and retry once
+      const swrEntries = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k?.startsWith(CACHE_PREFIX) && !k.includes('_invalidate_')) {
+          const parsed = safeJSONParse(localStorage.getItem(k));
+          swrEntries.push({ k, ts: parsed?.timestamp || 0 });
+        }
+      }
+      swrEntries.sort((a, b) => a.ts - b.ts);
+      const dropCount = Math.max(1, Math.ceil(swrEntries.length / 3));
+      for (let i = 0; i < Math.min(dropCount, swrEntries.length); i++) {
+        try { localStorage.removeItem(swrEntries[i].k); } catch {}
+      }
+      try { localStorage.setItem(CACHE_PREFIX + key, serialized); } catch {}
+    }
   }
+};
+
+export const clearAllSWRCache = () => {
+  memoryCache.clear();
+  inFlightRequests.clear();
+  recentFetchTimestamps.clear();
+  try {
+    const keysToRemove = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key?.startsWith(CACHE_PREFIX)) {
+        keysToRemove.push(key);
+      }
+    }
+    keysToRemove.forEach((key) => localStorage.removeItem(key));
+  } catch {}
 };
 
 const clearOldCache = () => {
@@ -202,6 +260,10 @@ const fetchWithDedupe = (key, fetcher) => {
     try {
       const data = await fetcher();
       recentFetchTimestamps.set(key, Date.now());
+      if (recentFetchTimestamps.size > MAX_RECENT_FETCH_KEYS) {
+        const oldestKey = recentFetchTimestamps.keys().next().value;
+        if (oldestKey !== undefined) recentFetchTimestamps.delete(oldestKey);
+      }
       return data;
     } finally {
       inFlightRequests.delete(key);
@@ -296,23 +358,28 @@ export function useSWR(key, fetcher, options = {}) {
 
   const mountedRef = useRef(true);
   const fetcherRef = useRef(fetcher);
+  const activeKeyRef = useRef(scopedKey);
+  const revalidateSeqRef = useRef(0);
   fetcherRef.current = fetcher;
+  activeKeyRef.current = scopedKey;
 
   const revalidate = useCallback(async () => {
     if (!mountedRef.current || !scopedKey) return;
+    const reqKey = scopedKey;
+    const seq = ++revalidateSeqRef.current;
     setIsValidating(true);
     setError(null);
     try {
-      const freshData = await fetchWithDedupe(scopedKey, fetcherRef.current);
-      if (!mountedRef.current) return;
-      setCachedData(scopedKey, freshData, ttl);
+      const freshData = await fetchWithDedupe(reqKey, fetcherRef.current);
+      if (!mountedRef.current || activeKeyRef.current !== reqKey || revalidateSeqRef.current !== seq) return;
+      setCachedData(reqKey, freshData, ttl);
       setData(freshData);
       setIsStale(false);
     } catch (err) {
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || activeKeyRef.current !== reqKey || revalidateSeqRef.current !== seq) return;
       setError(err);
     } finally {
-      if (mountedRef.current) {
+      if (mountedRef.current && activeKeyRef.current === reqKey && revalidateSeqRef.current === seq) {
         setIsValidating(false);
         setIsLoading(false);
       }
@@ -389,15 +456,21 @@ export function useSWR(key, fetcher, options = {}) {
 
   useEffect(() => {
     if (!scopedKey) return undefined;
-    invalidationSubscribers.set(scopedKey, revalidate);
+    addInvalidationSubscriber(scopedKey, revalidate);
 
     const handleStorageChange = (event) => {
       if (event.key?.startsWith(CACHE_PREFIX)) {
         if (event.key === CACHE_PREFIX + scopedKey) {
-          const cached = getCachedData(scopedKey);
-          if (cached.hasData) {
-            setData(cached.data);
-            setIsStale(cached.isExpired);
+          if (event.newValue === null) {
+            memoryCache.delete(scopedKey);
+            setIsStale(true);
+            return;
+          }
+          const parsed = safeJSONParse(event.newValue);
+          if (hasOwn(parsed, 'data')) {
+            memoryCache.set(scopedKey, parsed);
+            setData(parsed.data);
+            setIsStale(Date.now() - parsed.timestamp > parsed.ttl);
           }
         }
         if (event.key.includes('_invalidate_')) {
@@ -419,7 +492,7 @@ export function useSWR(key, fetcher, options = {}) {
 
     window.addEventListener('storage', handleStorageChange);
     return () => {
-      invalidationSubscribers.delete(scopedKey);
+      removeInvalidationSubscriber(scopedKey, revalidate);
       window.removeEventListener('storage', handleStorageChange);
     };
   }, [scopedKey, revalidate]);

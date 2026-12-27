@@ -5,8 +5,29 @@ const CreditNote = require('../models/CreditNote');
 const ManualEntry = require('../models/ManualEntry');
 const getTenantId = require('../utils/getTenantId');
 
+const IST_OFFSET_MS = (5 * 60 + 30) * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const getISTBoundaries = (now = new Date()) => {
+  const shifted = new Date(now.getTime() + IST_OFFSET_MS);
+  const y = shifted.getUTCFullYear();
+  const m = shifted.getUTCMonth();
+  const d = shifted.getUTCDate();
+  const todayStartMs = Date.UTC(y, m, d, 0, 0, 0, 0) - IST_OFFSET_MS;
+  return {
+    now,
+    thirtyDaysAgo: new Date(todayStartMs - 30 * DAY_MS),
+    sixtyDaysAgo: new Date(todayStartMs - 60 * DAY_MS),
+    ninetyDaysAgo: new Date(todayStartMs - 90 * DAY_MS),
+    startOfMonth: new Date(Date.UTC(y, m, 1, 0, 0, 0, 0) - IST_OFFSET_MS)
+  };
+};
+
 // Round to 2 decimal places safely (avoids JS floating point drift)
-const round2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
+const round2 = (n) => {
+  const num = Number(n) || 0;
+  return Math.sign(num) * Math.round((Math.abs(num) + Number.EPSILON) * 100) / 100;
+};
 
 // @desc    Get outstanding report - customers with pending amounts
 // @route   GET /api/reports/outstanding
@@ -17,8 +38,7 @@ exports.getOutstandingReport = async (req, res, next) => {
     const page = Math.max(1, parseInt(req.query.page, 10) || 1);
     const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 20));
     const skip = (page - 1) * limit;
-    const thirtyDaysAgo = new Date();
-    thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+    const { thirtyDaysAgo } = getISTBoundaries();
 
     const unpaidFilter = {
       tenantId,
@@ -26,12 +46,12 @@ exports.getOutstandingReport = async (req, res, next) => {
       status: { $ne: 'Cancelled' }
     };
 
-    // Two separate aggregations + merge in JS (faster than $lookup)
-    const [customerOutstanding, creditNoteTotals] = await Promise.all([
+    // Three separate aggregations + merge per customer in JS
+    const [customerOutstanding, manualEntryOutstanding, creditNoteTotals] = await Promise.all([
       // Aggregation 1: Group unpaid invoices by customer
       Invoice.aggregate([
         { $match: unpaidFilter },
-        { $addFields: { remaining: { $round: [{ $subtract: ['$totals.netTotal', { $ifNull: ['$paidAmount', 0] }] }, 2] } } },
+        { $addFields: { remaining: { $round: [{ $subtract: [{ $ifNull: ['$totals.netTotal', 0] }, { $ifNull: ['$paidAmount', 0] }] }, 2] } } },
         { $match: { remaining: { $gt: 0.01 } } },
         { $group: {
           _id: '$customer._id',
@@ -44,36 +64,127 @@ exports.getOutstandingReport = async (req, res, next) => {
             $cond: [{ $lt: ['$invoiceDate', thirtyDaysAgo] }, '$remaining', 0]
           }}
         }},
-        { $sort: { outstandingBalance: -1 } }
+        { $sort: { outstandingBalance: -1, _id: 1 } }
       ]),
 
-      // Aggregation 2: Credit note totals per customer
+      // Aggregation 2: Unpaid Credit opening_balance and manual_bill entries per customer
+      ManualEntry.aggregate([
+        {
+          $match: {
+            tenantId,
+            entryType: { $in: ['opening_balance', 'manual_bill'] },
+            type: 'Credit'
+          }
+        },
+        {
+          $addFields: {
+            remaining: {
+              $round: [{ $subtract: [{ $ifNull: ['$amount', 0] }, { $ifNull: ['$paidAmount', 0] }] }, 2]
+            }
+          }
+        },
+        { $match: { remaining: { $gt: 0.01 } } },
+        {
+          $group: {
+            _id: '$customer',
+            manualOutstanding: { $sum: '$remaining' },
+            manualOverdue: {
+              $sum: {
+                $cond: [{ $lt: ['$entryDate', thirtyDaysAgo] }, '$remaining', 0]
+              }
+            }
+          }
+        }
+      ]),
+
+      // Aggregation 3: Credit note totals per customer
       CreditNote.aggregate([
         { $match: { tenantId } },
-        { $group: { _id: '$customer._id', total: { $sum: '$totals.netTotal' } } }
+        { $group: { _id: '$customer._id', total: { $sum: { $ifNull: ['$totals.netTotal', 0] } } } }
       ])
     ]);
 
-    // Merge credit note deductions in JS (fast — only customer-level rows)
-    const creditMap = new Map(creditNoteTotals.map(cn => [cn._id.toString(), cn.total]));
+    const creditMap = new Map(
+      creditNoteTotals.filter(cn => cn._id).map(cn => [cn._id.toString(), Number(cn.total) || 0])
+    );
+    const customerMap = new Map();
 
-    const allCustomers = customerOutstanding.map(c => ({
-      _id: c._id,
-      customerName: c.customerName,
-      phone: c.phone,
-      address: c.address,
-      outstandingBalance: round2(Math.max(0, c.outstandingBalance - (creditMap.get(c._id.toString()) || 0))),
-      invoiceCount: c.invoiceCount
-    })).filter(c => c.outstandingBalance > 0)
-      .sort((a, b) => b.outstandingBalance - a.outstandingBalance);
+    for (const c of customerOutstanding) {
+      if (!c._id) continue;
+      customerMap.set(c._id.toString(), {
+        _id: c._id,
+        customerName: c.customerName || 'Unknown',
+        phone: c.phone || '',
+        address: c.address || '',
+        rawOutstanding: Number(c.outstandingBalance) || 0,
+        rawOverdue: Number(c.overdueAmount) || 0,
+        invoiceCount: Number(c.invoiceCount) || 0
+      });
+    }
+
+    const missingCustomerIds = [];
+    for (const me of manualEntryOutstanding) {
+      if (!me._id) continue;
+      const key = me._id.toString();
+      if (customerMap.has(key)) {
+        const entry = customerMap.get(key);
+        entry.rawOutstanding += Number(me.manualOutstanding) || 0;
+        entry.rawOverdue += Number(me.manualOverdue) || 0;
+      } else {
+        missingCustomerIds.push(me._id);
+        customerMap.set(key, {
+          _id: me._id,
+          customerName: 'Unknown',
+          phone: '',
+          address: '',
+          rawOutstanding: Number(me.manualOutstanding) || 0,
+          rawOverdue: Number(me.manualOverdue) || 0,
+          invoiceCount: 0
+        });
+      }
+    }
+
+    if (missingCustomerIds.length > 0) {
+      const custDocs = await Customer.find({ tenantId, _id: { $in: missingCustomerIds } })
+        .select('customerName phone address')
+        .lean();
+      for (const cd of custDocs) {
+        const entry = customerMap.get(cd._id.toString());
+        if (entry) {
+          entry.customerName = cd.customerName || 'Unknown';
+          entry.phone = cd.phone || '';
+          entry.address = cd.address || '';
+        }
+      }
+    }
+
+    // Subtract Credit Notes PER CUSTOMER (never letting excess credit wipe out another customer's debt)
+    const allCustomers = Array.from(customerMap.values()).map(c => {
+      const cnTotal = creditMap.get(c._id.toString()) || 0;
+      const netOutstanding = round2(Math.max(0, c.rawOutstanding - cnTotal));
+      const netOverdue = round2(Math.min(netOutstanding, Math.max(0, c.rawOverdue)));
+      return {
+        _id: c._id,
+        customerName: c.customerName,
+        phone: c.phone,
+        address: c.address,
+        outstandingBalance: netOutstanding,
+        overdueAmount: netOverdue,
+        invoiceCount: c.invoiceCount
+      };
+    }).filter(c => c.outstandingBalance > 0)
+      .sort((a, b) => (b.outstandingBalance - a.outstandingBalance) || String(a._id).localeCompare(String(b._id)));
 
     // Summary stats from ALL customers (not just current page)
-    const totalOutstanding = allCustomers.reduce((sum, c) => sum + c.outstandingBalance, 0);
+    const totalOutstanding = round2(allCustomers.reduce((sum, c) => sum + c.outstandingBalance, 0));
     const customersWithDues = allCustomers.length;
-    const overdueAmount = customerOutstanding.reduce((sum, c) => sum + c.overdueAmount, 0);
+    const overdueAmount = round2(Math.min(
+      totalOutstanding,
+      allCustomers.reduce((sum, c) => sum + c.overdueAmount, 0)
+    ));
 
     // Paginate customers
-    const customers = allCustomers.slice(skip, skip + limit);
+    const customers = allCustomers.slice(skip, skip + limit).map(({ overdueAmount: _ov, ...rest }) => rest);
 
     res.status(200).json({
       success: true,
@@ -102,10 +213,7 @@ exports.getAgeingReport = async (req, res, next) => {
     const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 20));
     const skip = (page - 1) * limit;
 
-    const now = new Date();
-    const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-    const sixtyDaysAgo = new Date(now.getTime() - 60 * 24 * 60 * 60 * 1000);
-    const ninetyDaysAgo = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000);
+    const { thirtyDaysAgo, sixtyDaysAgo, ninetyDaysAgo } = getISTBoundaries();
 
     const unpaidFilter = {
       tenantId,
@@ -155,7 +263,7 @@ exports.getAgeingReport = async (req, res, next) => {
           paidAmount: 1,
           remaining: 1
         }},
-        { $sort: { invoiceDate: 1 } },
+        { $sort: { invoiceDate: 1, _id: 1 } },
         { $skip: skip },
         { $limit: limit }
       ])
@@ -179,8 +287,8 @@ exports.getAgeingReport = async (req, res, next) => {
       };
     }
 
-    // Totals from bucket summaries — same calculation
-    const totalAmount = Object.values(buckets).reduce((sum, b) => sum + b.amount, 0);
+    // Totals from bucket summaries — rounded safely
+    const totalAmount = round2(Object.values(buckets).reduce((sum, b) => sum + b.amount, 0));
     const totalCount = Object.values(buckets).reduce((sum, b) => sum + b.count, 0);
 
     // Map invoices to same shape the frontend expects
@@ -188,11 +296,11 @@ exports.getAgeingReport = async (req, res, next) => {
       _id: inv._id,
       invoiceNumber: inv.invoiceNumber,
       invoiceDate: inv.invoiceDate,
-      customerName: inv.customer.customerName,
-      customerId: inv.customer._id,
-      totalAmount: inv.totals.netTotal,
-      paidAmount: inv.paidAmount,
-      remainingAmount: inv.remaining
+      customerName: inv.customer?.customerName || 'Unknown',
+      customerId: inv.customer?._id || null,
+      totalAmount: round2(inv.totals?.netTotal || 0),
+      paidAmount: round2(inv.paidAmount || 0),
+      remainingAmount: round2(inv.remaining || 0)
     }));
 
     res.status(200).json({
@@ -218,12 +326,7 @@ exports.getAgeingReport = async (req, res, next) => {
 exports.getCreditStats = async (req, res, next) => {
   try {
     const tenantId = getTenantId(req);
-    const thirtyDaysAgo = new Date();
-    thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
-
-    const startOfMonth = new Date();
-    startOfMonth.setDate(1);
-    startOfMonth.setHours(0, 0, 0, 0);
+    const { thirtyDaysAgo, startOfMonth } = getISTBoundaries();
 
     const unpaidFilter = {
       tenantId,
@@ -231,25 +334,52 @@ exports.getCreditStats = async (req, res, next) => {
       status: { $ne: 'Cancelled' }
     };
 
-    // 3 parallel aggregations — replaces 2x Invoice.find() + all JS processing
-    const [invoiceStats, paymentsThisMonth, meThisMonth, totalCreditNotes] = await Promise.all([
-      // Single aggregation: outstanding + overdue + unique customers
+    // Per-customer aggregations so Credit Note excess never cancels another customer's debt
+    const [customerInvoiceStats, manualEntryStats, paymentsThisMonth, meThisMonth, creditNotesByCustomer] = await Promise.all([
       Invoice.aggregate([
         { $match: unpaidFilter },
         { $project: {
-          remaining: { $round: [{ $subtract: ['$totals.netTotal', { $ifNull: ['$paidAmount', 0] }] }, 2] },
+          remaining: { $round: [{ $subtract: [{ $ifNull: ['$totals.netTotal', 0] }, { $ifNull: ['$paidAmount', 0] }] }, 2] },
           invoiceDate: 1,
           customerId: '$customer._id'
         }},
         { $match: { remaining: { $gt: 0.01 } } },
         { $group: {
-          _id: null,
-          totalOutstanding: { $sum: '$remaining' },
-          overdueAmount: { $sum: {
+          _id: '$customerId',
+          outstanding: { $sum: '$remaining' },
+          overdue: { $sum: {
             $cond: [{ $lt: ['$invoiceDate', thirtyDaysAgo] }, '$remaining', 0]
-          }},
-          customerIds: { $addToSet: '$customerId' }
+          }}
         }}
+      ]),
+
+      ManualEntry.aggregate([
+        {
+          $match: {
+            tenantId,
+            entryType: { $in: ['opening_balance', 'manual_bill'] },
+            type: 'Credit'
+          }
+        },
+        {
+          $addFields: {
+            remaining: {
+              $round: [{ $subtract: [{ $ifNull: ['$amount', 0] }, { $ifNull: ['$paidAmount', 0] }] }, 2]
+            }
+          }
+        },
+        { $match: { remaining: { $gt: 0.01 } } },
+        {
+          $group: {
+            _id: '$customer',
+            outstanding: { $sum: '$remaining' },
+            overdue: {
+              $sum: {
+                $cond: [{ $lt: ['$entryDate', thirtyDaysAgo] }, '$remaining', 0]
+              }
+            }
+          }
+        }
       ]),
 
       // Payments this month
@@ -264,27 +394,61 @@ exports.getCreditStats = async (req, res, next) => {
         { $group: { _id: null, total: { $sum: '$amount' }, count: { $sum: 1 } } }
       ]),
 
-      // Credit note total (already an aggregation — unchanged)
+      // Credit notes grouped per customer
       CreditNote.aggregate([
         { $match: { tenantId } },
-        { $group: { _id: null, total: { $sum: '$totals.netTotal' } } }
+        { $group: { _id: '$customer._id', total: { $sum: { $ifNull: ['$totals.netTotal', 0] } } } }
       ])
     ]);
 
-    const stats = invoiceStats[0] || { totalOutstanding: 0, overdueAmount: 0, customerIds: [] };
-    const creditNoteDeduction = totalCreditNotes[0]?.total || 0;
-    const adjustedOutstanding = round2(Math.max(0, stats.totalOutstanding - creditNoteDeduction));
+    const creditMap = new Map(
+      creditNotesByCustomer.filter(c => c._id).map(c => [c._id.toString(), Number(c.total) || 0])
+    );
+    const byCustomer = new Map();
+
+    for (const row of customerInvoiceStats) {
+      if (!row._id) continue;
+      byCustomer.set(row._id.toString(), {
+        outstanding: Number(row.outstanding) || 0,
+        overdue: Number(row.overdue) || 0
+      });
+    }
+    for (const row of manualEntryStats) {
+      if (!row._id) continue;
+      const key = row._id.toString();
+      const prev = byCustomer.get(key) || { outstanding: 0, overdue: 0 };
+      prev.outstanding += Number(row.outstanding) || 0;
+      prev.overdue += Number(row.overdue) || 0;
+      byCustomer.set(key, prev);
+    }
+
+    let totalOutstanding = 0;
+    let overdueAmount = 0;
+    let customersWithDues = 0;
+
+    for (const [custId, data] of byCustomer.entries()) {
+      const cn = creditMap.get(custId) || 0;
+      const netOut = round2(Math.max(0, data.outstanding - cn));
+      if (netOut > 0) {
+        customersWithDues += 1;
+        totalOutstanding += netOut;
+        overdueAmount += round2(Math.min(netOut, Math.max(0, data.overdue)));
+      }
+    }
+
+    totalOutstanding = round2(totalOutstanding);
+    overdueAmount = round2(Math.min(totalOutstanding, overdueAmount));
 
     // Combine Payment + ManualEntry for total collections this month
-    const combinedPaymentsTotal = (paymentsThisMonth[0]?.total || 0) + (meThisMonth[0]?.total || 0);
+    const combinedPaymentsTotal = round2((paymentsThisMonth[0]?.total || 0) + (meThisMonth[0]?.total || 0));
     const combinedPaymentsCount = (paymentsThisMonth[0]?.count || 0) + (meThisMonth[0]?.count || 0);
 
     res.status(200).json({
       success: true,
       stats: {
-        totalOutstanding: adjustedOutstanding,
-        overdueAmount: stats.overdueAmount,
-        customersWithDues: stats.customerIds.length,
+        totalOutstanding,
+        overdueAmount,
+        customersWithDues,
         paymentsThisMonth: combinedPaymentsTotal,
         paymentsThisMonthCount: combinedPaymentsCount
       }

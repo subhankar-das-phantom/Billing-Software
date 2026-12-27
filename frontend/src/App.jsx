@@ -7,6 +7,8 @@ import { ToastProvider } from './contexts/ToastContext';
 import { Feature, getFeatureForRoute } from './saas/features';
 import { ShieldAlert, LogOut } from 'lucide-react';
 import PlanAccessRestricted from './components/Common/Guards/PlanAccessRestricted';
+import ErrorBoundary from './components/Common/Feedback/ErrorBoundary';
+import { isDemoModeActive } from './demo/demoState';
 
 // Eager load - needed immediately
 import DashboardLayout from './components/Layout/DashboardLayout';
@@ -85,21 +87,21 @@ function ProtectedRoute({ children }) {
   const { canAccess, loading: subLoading } = useSubscription();
 
   // Check for cached session data (JWT is in HTTP-only cookie, not localStorage)
-  const hasSession = typeof window !== 'undefined' ? !!(localStorage.getItem('admin') || localStorage.getItem('user') || localStorage.getItem('isDemoMode')) : false;
+  const hasSession = typeof window !== 'undefined'
+    ? !!(localStorage.getItem('admin') || localStorage.getItem('user') || isDemoModeActive())
+    : false;
   if (!hasSession) {
     return <Navigate to="/landing" replace />;
   }
   
-  // Treat an in-progress login transition as a loading state — the React
-  // state updates (setUser/setAdmin/setUserRole) haven't committed yet but
-  // credentials are already persisted. Showing skeleton prevents a false
-  // redirect back to /login during the synchronization window.
-  if (authTransition === 'login' || loading || subLoading || (!user && typeof window !== 'undefined' && (localStorage.getItem('admin') || localStorage.getItem('user') || localStorage.getItem('isDemoMode')))) {
+  // Treat an in-progress login transition or active auth fetch as loading —
+  // never trap on skeleton forever once loading finishes with no user.
+  if (authTransition === 'login' || loading || subLoading) {
     return <AppShellSkeleton />;
   }
   
   if (!user) {
-    return <Navigate to="/" replace />;
+    return <Navigate to="/login" replace />;
   }
 
   // Check if employee has access based on tenant's subscription
@@ -174,7 +176,7 @@ function PermissionRoute({ resource, action = 'view', feature: explicitFeature, 
 
   // 2. Enforce Employee RBAC permission
   if (!hasPermission(resource, action)) {
-    return <Navigate to="/" replace />;
+    return <Navigate to="/dashboard" replace />;
   }
 
   return children;
@@ -185,7 +187,9 @@ function PublicRoute({ children }) {
   const { user, loading, authTransition } = useAuth();
 
   // Check for cached session data (JWT is in HTTP-only cookie, not localStorage)
-  const hasSession = typeof window !== 'undefined' ? !!(localStorage.getItem('admin') || localStorage.getItem('user') || localStorage.getItem('isDemoMode')) : false;
+  const hasSession = typeof window !== 'undefined'
+    ? !!(localStorage.getItem('admin') || localStorage.getItem('user') || isDemoModeActive())
+    : false;
   if (!hasSession) {
     return children;
   }
@@ -384,16 +388,18 @@ function AppRoutes() {
 
 export default function App() {
   return (
-    <BrowserRouter>
-      <ThemeProvider>
-        <ToastProvider>
-          <AuthProvider>
-            <SubscriptionProvider>
-              <AppRoutes />
-            </SubscriptionProvider>
-          </AuthProvider>
-        </ToastProvider>
-      </ThemeProvider>
-    </BrowserRouter>
+    <ErrorBoundary>
+      <BrowserRouter>
+        <ThemeProvider>
+          <ToastProvider>
+            <AuthProvider>
+              <SubscriptionProvider>
+                <AppRoutes />
+              </SubscriptionProvider>
+            </AuthProvider>
+          </ToastProvider>
+        </ThemeProvider>
+      </BrowserRouter>
+    </ErrorBoundary>
   );
 }

@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { useParams, useNavigate, Link, useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { 
@@ -61,6 +61,8 @@ export default function PurchaseDetailsPage() {
   const [loading, setLoading] = useState(true);
   const [completing, setCompleting] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const actionInFlightRef = useRef(false);
 
   const fetchPurchase = async () => {
     try {
@@ -78,9 +80,11 @@ export default function PurchaseDetailsPage() {
   }, [id]);
 
   const handleComplete = async () => {
+    if (actionInFlightRef.current) return;
     if (!window.confirm('Completing this purchase will permanently receive stock. Continue?')) {
       return;
     }
+    actionInFlightRef.current = true;
     setCompleting(true);
     try {
       await purchaseService.completePurchase(id);
@@ -89,14 +93,17 @@ export default function PurchaseDetailsPage() {
     } catch (error) {
       showToast(error.response?.data?.message || 'Error completing purchase', 'error');
     } finally {
+      actionInFlightRef.current = false;
       setCompleting(false);
     }
   };
 
   const handleCancel = async () => {
+    if (actionInFlightRef.current) return;
     if (!window.confirm('Cancelling this purchase will reverse the inventory received from it. Continue?')) {
       return;
     }
+    actionInFlightRef.current = true;
     setCancelling(true);
     try {
       await purchaseService.cancelPurchase(id);
@@ -105,20 +112,27 @@ export default function PurchaseDetailsPage() {
     } catch (error) {
       showToast(error.response?.data?.message || 'Error cancelling purchase', 'error');
     } finally {
+      actionInFlightRef.current = false;
       setCancelling(false);
     }
   };
 
   const handleDelete = async () => {
+    if (actionInFlightRef.current) return;
     if (!window.confirm('Are you sure you want to delete this draft purchase?')) {
       return;
     }
+    actionInFlightRef.current = true;
+    setDeleting(true);
     try {
       await purchaseService.deletePurchase(id);
       showToast('Purchase draft deleted successfully', 'success');
       navigate('/purchases');
     } catch (error) {
       showToast(error.response?.data?.message || 'Error deleting purchase', 'error');
+    } finally {
+      actionInFlightRef.current = false;
+      setDeleting(false);
     }
   };
 
@@ -211,8 +225,8 @@ export default function PurchaseDetailsPage() {
                   </button>
                   <button
                     onClick={handleComplete}
-                    disabled={completing}
-                    className="btn btn-primary flex items-center gap-2 text-xs sm:text-sm py-2 px-3 sm:px-4 active:scale-95 transition-transform"
+                    disabled={completing || deleting}
+                    className="btn btn-primary flex items-center gap-2 text-xs sm:text-sm py-2 px-3 sm:px-4 active:scale-95 transition-transform disabled:opacity-50"
                   >
                     <CheckCircle className="w-4 h-4" />
                     {completing ? 'Completing...' : 'Complete & Receive Stock'}
@@ -222,10 +236,11 @@ export default function PurchaseDetailsPage() {
               {(isAdmin || hasPermission('purchases', 'edit')) && (
                 <button
                   onClick={handleDelete}
-                  className="btn btn-secondary border-rose-500/30 text-rose-400 hover:bg-rose-500/10 flex items-center gap-2 text-xs sm:text-sm py-2 px-3 sm:px-4 active:scale-95 transition-transform"
+                  disabled={deleting || completing}
+                  className="btn btn-secondary border-rose-500/30 text-rose-400 hover:bg-rose-500/10 flex items-center gap-2 text-xs sm:text-sm py-2 px-3 sm:px-4 active:scale-95 transition-transform disabled:opacity-50"
                 >
                   <Trash2 className="w-4 h-4" />
-                  Delete Draft
+                  {deleting ? 'Deleting...' : 'Delete Draft'}
                 </button>
               )}
             </>

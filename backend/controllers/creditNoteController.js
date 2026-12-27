@@ -4,281 +4,355 @@ const Invoice = require('../models/Invoice');
 const Product = require('../models/Product');
 const Customer = require('../models/Customer');
 const Admin = require('../models/Admin');
-const { calculateItemAmounts, round } = require('../utils/invoiceCalculator');
+const { calculateItemAmounts, calculateCreditNoteTotals, round } = require('../utils/invoiceCalculator');
 const { getAttribution } = require('../middleware/auth');
 const getTenantId = require('../utils/getTenantId');
+const { invalidateGstReportCache } = require('./gstReportController');
 const Batch = require('../models/Batch');
 const inventoryService = require('../services/inventoryService');
+
+const derivePaymentStatus = (totalAmount, paidAmount, creditNoteTotal = 0) => {
+  const roundedTotal = round(Number(totalAmount) || 0);
+  const roundedPaid = round(Number(paidAmount) || 0);
+  const roundedCN = round(Number(creditNoteTotal) || 0);
+  const remaining = round(roundedTotal - roundedPaid - roundedCN);
+  if (remaining <= 0 && (roundedPaid > 0 || roundedCN > 0 || roundedTotal === 0)) return 'Paid';
+  if (roundedPaid > 0 || roundedCN > 0) return 'Partial';
+  return 'Unpaid';
+};
 
 // @desc    Create credit note (sales return)
 // @route   POST /api/credit-notes
 // @access  Private
 exports.createCreditNote = async (req, res, next) => {
   const session = await mongoose.startSession();
-  session.startTransaction();
 
   try {
     const { invoiceId, items, reason } = req.body;
     const tenantId = getTenantId(req);
+    let createdCreditNote = null;
+    let invoiceDateForCache = null;
 
-    const tenant = await Admin.findById(tenantId).select('preferences').lean();
-    const enableBatchTracking = tenant?.preferences?.enableBatchTracking === true;
+    await session.withTransaction(async () => {
+      const tenant = await Admin.findById(tenantId).select('preferences').session(session).lean();
+      const enableBatchTracking = tenant?.preferences?.enableBatchTracking === true;
 
-    // 1. Validate invoice
-    const invoice = await Invoice.findOne({
-      _id: invoiceId,
-      tenantId
-    }).session(session);
-    if (!invoice) {
-      await session.abortTransaction();
-      return res.status(404).json({
-        success: false,
-        message: 'Invoice not found'
-      });
-    }
-
-    if (invoice.status === 'Cancelled') {
-      await session.abortTransaction();
-      return res.status(400).json({
-        success: false,
-        message: 'Cannot create credit note for a cancelled invoice'
-      });
-    }
-
-    // 2. Get existing credit notes for this invoice to check already-returned quantities
-    const existingCreditNotes = await CreditNote.find({ invoiceId, tenantId }).session(session);
-    const alreadyReturned = {};
-    for (const cn of existingCreditNotes) {
-      for (const item of cn.items) {
-        const key = item.invoiceItemId?.toString() || item.productId.toString();
-        alreadyReturned[key] = (alreadyReturned[key] || 0) + item.quantityReturned;
+      // 1. Validate invoice
+      const invoice = await Invoice.findOne({
+        _id: invoiceId,
+        tenantId
+      }).session(session);
+      if (!invoice) {
+        const err = new Error('Invoice not found');
+        err.statusCode = 404;
+        throw err;
       }
-    }
 
-    // 3. Validate and process each return item
-    const isIGST = Boolean(invoice.isIGST || (Number(invoice.totals?.totalIGST) || 0) > 0);
-    const processedItems = [];
-    
-    for (const returnItem of items) {
-      // Find the matching invoice row first; split batch invoices can have
-      // multiple rows for the same product with different commercial values.
-      const invoiceItem = returnItem.invoiceItemId
-        ? invoice.items.id(returnItem.invoiceItemId)
-        : invoice.items.find(ii =>
-            ii.product._id.toString() === returnItem.productId
-            && (!returnItem.batchId || ii.batchAllocations?.some(a => a.batchId?.toString() === returnItem.batchId))
+      if (invoice.status === 'Cancelled') {
+        const err = new Error('Cannot create credit note for a cancelled invoice');
+        err.statusCode = 400;
+        throw err;
+      }
+
+      invoiceDateForCache = invoice.invoiceDate;
+
+      // 2. Get existing credit notes for this invoice to check already-returned quantities
+      const existingCreditNotes = await CreditNote.find({ invoiceId, tenantId }).session(session).lean();
+      const alreadyReturnedByRow = {};
+      const alreadyReturnedLegacyByProduct = {};
+      const alreadyReturnedByBatch = {};
+      let prevCreditNoteTotal = 0;
+
+      for (const cn of existingCreditNotes) {
+        prevCreditNoteTotal = round(prevCreditNoteTotal + (Number(cn.totals?.netTotal) || 0));
+        for (const item of (cn.items || [])) {
+          const qty = Number(item.quantityReturned) || 0;
+          if (item.invoiceItemId) {
+            const rKey = item.invoiceItemId.toString();
+            alreadyReturnedByRow[rKey] = (alreadyReturnedByRow[rKey] || 0) + qty;
+          } else if (item.productId) {
+            const pKey = item.productId.toString();
+            alreadyReturnedLegacyByProduct[pKey] = (alreadyReturnedLegacyByProduct[pKey] || 0) + qty;
+          }
+          if (item.batchId) {
+            const bKey = `${item.invoiceItemId?.toString() || item.productId?.toString()}_${item.batchId.toString()}`;
+            alreadyReturnedByBatch[bKey] = (alreadyReturnedByBatch[bKey] || 0) + qty;
+          }
+        }
+      }
+
+      // 3. Validate and process each return item
+      const isIGST = Boolean(invoice.isIGST || (Number(invoice.totals?.totalIGST) || 0) > 0);
+      const processedItems = [];
+      const resolvedReturnPlan = [];
+
+      for (const returnItem of items) {
+        const qtyReturned = Number(returnItem.quantityReturned) || 0;
+        if (qtyReturned <= 0) continue;
+
+        if (!Number.isInteger(qtyReturned)) {
+          const err = new Error('Return quantity must be a positive integer');
+          err.statusCode = 400;
+          throw err;
+        }
+
+        // Find the matching invoice row first; split batch invoices can have
+        // multiple rows for the same product with different commercial values.
+        const invoiceItem = returnItem.invoiceItemId
+          ? invoice.items.id(returnItem.invoiceItemId)
+          : invoice.items.find(ii =>
+              ii.product._id.toString() === String(returnItem.productId)
+              && (!returnItem.batchId || ii.batchAllocations?.some(a => a.batchId?.toString() === String(returnItem.batchId)))
+            );
+
+        if (!invoiceItem) {
+          const err = new Error(`Product ${returnItem.productId} was not part of this invoice`);
+          err.statusCode = 400;
+          throw err;
+        }
+
+        const rowKey = invoiceItem._id?.toString() || String(returnItem.productId);
+        const prodKey = invoiceItem.product._id.toString();
+        const rowReturned = alreadyReturnedByRow[rowKey] || 0;
+        const legacyReturned = alreadyReturnedLegacyByProduct[prodKey] || 0;
+        const previouslyReturned = rowReturned + legacyReturned;
+        const maxReturnable = Math.max(0, invoiceItem.quantitySold - previouslyReturned);
+
+        if (qtyReturned > maxReturnable) {
+          const err = new Error(`Cannot return ${qtyReturned} of ${invoiceItem.product.productName}. Maximum returnable: ${maxReturnable} (sold: ${invoiceItem.quantitySold}, already returned: ${previouslyReturned})`);
+          err.statusCode = 400;
+          throw err;
+        }
+
+        // Immediately record inside loop so duplicate lines in one request cannot bypass maxReturnable
+        alreadyReturnedByRow[rowKey] = rowReturned + qtyReturned;
+
+        // Calculate credit amounts using the original rate AND schemeDiscount
+        const rate = invoiceItem.ratePerUnit;
+        const gstPercent = invoiceItem.product.gstPercentage;
+        const schemeDiscount = Number(invoiceItem.schemeDiscount) || 0;
+        const amounts = calculateItemAmounts(
+          qtyReturned,
+          rate,
+          gstPercent,
+          schemeDiscount,
+          isIGST
+        );
+
+        processedItems.push({
+          invoiceItemId: invoiceItem._id,
+          productId: invoiceItem.product._id,
+          batchId: returnItem.batchId,
+          batchNo: returnItem.batchNo || invoiceItem.batchAllocations?.[0]?.batchNo || invoiceItem.product.batchNo,
+          productName: invoiceItem.product.productName,
+          quantityReturned: qtyReturned,
+          rate,
+          gstPercent,
+          taxableAmount: amounts.taxableAmount,
+          gstAmount: amounts.gstAmount,
+          cgstAmount: amounts.cgstAmount,
+          sgstAmount: amounts.sgstAmount,
+          igstAmount: amounts.igstAmount,
+          totalAmount: amounts.totalAmount
+        });
+
+        resolvedReturnPlan.push({ returnItem, invoiceItem, qtyReturned, rowKey });
+      }
+
+      if (processedItems.length === 0) {
+        const err = new Error('No items to return');
+        err.statusCode = 400;
+        throw err;
+      }
+
+      // 4. Generate credit note number upfront so audit records carry the final ID
+      const lastCN = await CreditNote.findOne({ tenantId }).sort({ createdAt: -1 }).session(session);
+      let creditNoteNumber;
+      if (lastCN && lastCN.creditNoteNumber) {
+        const lastNum = parseInt(lastCN.creditNoteNumber.split('-').pop(), 10);
+        creditNoteNumber = `CN-${new Date().getFullYear()}-${String(isNaN(lastNum) ? 1 : lastNum + 1).padStart(4, '0')}`;
+      } else {
+        creditNoteNumber = `CN-${new Date().getFullYear()}-0001`;
+      }
+
+      const attribution = getAttribution(req);
+
+      // 5. Restore stock to product's currentStockQty or Batch(es) and record StockMovement
+      for (const { returnItem, invoiceItem, qtyReturned, rowKey } of resolvedReturnPlan) {
+        const hasAllocations = Array.isArray(invoiceItem.batchAllocations) && invoiceItem.batchAllocations.length > 0;
+
+        if (enableBatchTracking && hasAllocations) {
+          const allocationsToRestore = [];
+
+          if (returnItem.batchId) {
+            const matchAlloc = invoiceItem.batchAllocations.find(a => a.batchId?.toString() === String(returnItem.batchId));
+            if (!matchAlloc) {
+              const err = new Error(`Batch ${returnItem.batchId} was not allocated for ${invoiceItem.product.productName}`);
+              err.statusCode = 400;
+              throw err;
+            }
+            const allocObj = typeof matchAlloc.toObject === 'function' ? matchAlloc.toObject() : matchAlloc;
+            const bKey = `${rowKey}_${String(returnItem.batchId)}`;
+            const batchPrevReturned = alreadyReturnedByBatch[bKey] || 0;
+            const batchAvail = Math.max(0, (Number(allocObj.quantity) || 0) - batchPrevReturned);
+            if (qtyReturned > batchAvail) {
+              const err = new Error(`Cannot return ${qtyReturned} to batch ${allocObj.batchNo || returnItem.batchId}. Remaining allocated: ${batchAvail}`);
+              err.statusCode = 400;
+              throw err;
+            }
+            alreadyReturnedByBatch[bKey] = batchPrevReturned + qtyReturned;
+            allocationsToRestore.push({ ...allocObj, quantity: qtyReturned });
+          } else {
+            // Distribute LIFO across batchAllocations, capping each restore to its remaining allocated qty
+            let rem = qtyReturned;
+            for (let idx = invoiceItem.batchAllocations.length - 1; idx >= 0 && rem > 0; idx--) {
+              const alloc = invoiceItem.batchAllocations[idx];
+              const allocObj = typeof alloc.toObject === 'function' ? alloc.toObject() : alloc;
+              const bid = allocObj.batchId?.toString() || '';
+              const bKey = bid ? `${rowKey}_${bid}` : null;
+              const batchPrevReturned = bKey ? (alreadyReturnedByBatch[bKey] || 0) : 0;
+              const batchAvail = Math.max(0, (Number(allocObj.quantity) || 0) - batchPrevReturned);
+              if (batchAvail <= 0) continue;
+              const take = Math.min(rem, batchAvail);
+              if (bKey) alreadyReturnedByBatch[bKey] = batchPrevReturned + take;
+              allocationsToRestore.push({ ...allocObj, quantity: take });
+              rem -= take;
+            }
+            if (rem > 0) {
+              const fallbackAlloc = invoiceItem.batchAllocations[0];
+              const fbObj = typeof fallbackAlloc.toObject === 'function' ? fallbackAlloc.toObject() : fallbackAlloc;
+              allocationsToRestore.push({ ...fbObj, quantity: rem });
+            }
+          }
+
+          await inventoryService.restoreBatchAllocations(
+            tenantId,
+            invoiceItem.product._id,
+            allocationsToRestore,
+            qtyReturned,
+            invoice._id,
+            `Sales Return: ${creditNoteNumber}`,
+            'sales_return',
+            session,
+            {
+              referenceType: 'CreditNote',
+              referenceId: creditNoteNumber,
+              createdBy: attribution
+            }
+          );
+        } else {
+          const productDoc = await Product.findOne({ _id: invoiceItem.product._id, tenantId }).session(session);
+          const previousQty = productDoc ? (productDoc.currentStockQty ?? 0) : 0;
+          const newQty = previousQty + qtyReturned;
+
+          await Product.updateOne(
+            { _id: invoiceItem.product._id, tenantId },
+            {
+              $inc: { currentStockQty: qtyReturned, stockVersion: 1 },
+              $push: {
+                stockHistory: {
+                  type: 'sales_return',
+                  changeQty: qtyReturned,
+                  previousQty,
+                  newQty,
+                  reference: `Sales Return: ${creditNoteNumber}`,
+                  timestamp: new Date(),
+                  adjustedBy: attribution
+                }
+              }
+            },
+            { session }
           );
 
-      if (!invoiceItem) {
-        await session.abortTransaction();
-        return res.status(400).json({
-          success: false,
-          message: `Product ${returnItem.productId} was not part of this invoice`
-        });
-      }
-
-      // Check return quantity against sold quantity minus already returned
-      const key = invoiceItem._id?.toString() || returnItem.productId;
-      const previouslyReturned = alreadyReturned[key] || 0;
-      const maxReturnable = Math.max(0, invoiceItem.quantitySold - previouslyReturned);
-
-      if (returnItem.quantityReturned > maxReturnable) {
-        await session.abortTransaction();
-        return res.status(400).json({
-          success: false,
-          message: `Cannot return ${returnItem.quantityReturned} of ${invoiceItem.product.productName}. Maximum returnable: ${maxReturnable} (sold: ${invoiceItem.quantitySold}, already returned: ${previouslyReturned})`
-        });
-      }
-
-      if (returnItem.quantityReturned <= 0) {
-        continue; // Skip items with 0 return quantity
-      }
-
-      // Calculate credit amounts using the original rate
-      const rate = invoiceItem.ratePerUnit;
-      const gstPercent = invoiceItem.product.gstPercentage;
-      const amounts = calculateItemAmounts(
-        returnItem.quantityReturned,
-        rate,
-        gstPercent,
-        0, // No discount on returns
-        isIGST
-      );
-
-      processedItems.push({
-        invoiceItemId: invoiceItem._id,
-        productId: invoiceItem.product._id,
-        batchId: returnItem.batchId,
-        batchNo: returnItem.batchNo || invoiceItem.batchAllocations?.[0]?.batchNo || invoiceItem.product.batchNo,
-        productName: invoiceItem.product.productName,
-        quantityReturned: returnItem.quantityReturned,
-        rate,
-        gstPercent,
-        taxableAmount: amounts.taxableAmount,
-        gstAmount: amounts.gstAmount,
-        cgstAmount: amounts.cgstAmount,
-        sgstAmount: amounts.sgstAmount,
-        igstAmount: amounts.igstAmount,
-        totalAmount: amounts.totalAmount
-      });
-    }
-
-    if (processedItems.length === 0) {
-      await session.abortTransaction();
-      return res.status(400).json({
-        success: false,
-        message: 'No items to return'
-      });
-    }
-
-    // 4. Generate credit note number upfront so audit records carry the final ID
-    const lastCN = await CreditNote.findOne({ tenantId }).sort({ createdAt: -1 }).session(session);
-    let creditNoteNumber;
-    if (lastCN && lastCN.creditNoteNumber) {
-      const lastNum = parseInt(lastCN.creditNoteNumber.split('-').pop());
-      creditNoteNumber = `CN-${new Date().getFullYear()}-${String(isNaN(lastNum) ? 1 : lastNum + 1).padStart(4, '0')}`;
-    } else {
-      creditNoteNumber = `CN-${new Date().getFullYear()}-0001`;
-    }
-
-    const attribution = getAttribution(req);
-
-    // 5. Restore stock to product's currentStockQty or Batch and record StockMovement
-    for (const returnItem of items) {
-      if (returnItem.quantityReturned <= 0) continue;
-
-      const invoiceItem = returnItem.invoiceItemId
-        ? invoice.items.id(returnItem.invoiceItemId)
-        : invoice.items.find(ii =>
-            ii.product._id.toString() === returnItem.productId
-            && (!returnItem.batchId || ii.batchAllocations?.some(a => a.batchId?.toString() === returnItem.batchId))
-          );
-      if (!invoiceItem) continue;
-
-      const batchAllocation = returnItem.batchId
-        ? invoiceItem.batchAllocations?.find(a => a.batchId?.toString() === returnItem.batchId)
-        : invoiceItem.batchAllocations?.[0];
-
-      if (enableBatchTracking && batchAllocation?.batchId) {
-        const allocationForRestore = typeof batchAllocation.toObject === 'function'
-          ? batchAllocation.toObject()
-          : batchAllocation;
-
-        // If it's a batch return, we restore it to the batch
-        await inventoryService.restoreBatchAllocations(
-          tenantId,
-          invoiceItem.product._id,
-          [{ ...allocationForRestore, quantity: returnItem.quantityReturned }],
-          returnItem.quantityReturned,
-          invoice._id,
-          `Sales Return: ${creditNoteNumber}`,
-          'sales_return',
-          session,
-          {
+          await inventoryService.recordStockMovement({
+            tenantId,
+            productId: invoiceItem.product._id,
+            batchId: null,
+            type: 'SALE_RETURN',
+            quantity: qtyReturned,
+            rate: invoiceItem.ratePerUnit || 0,
+            totalValue: (invoiceItem.ratePerUnit || 0) * qtyReturned,
             referenceType: 'CreditNote',
             referenceId: creditNoteNumber,
             createdBy: attribution
-          }
-        );
-      } else {
-        const productDoc = await Product.findOne({ _id: invoiceItem.product._id, tenantId }).session(session);
-        const previousQty = productDoc ? (productDoc.currentStockQty ?? 0) : 0;
-        const newQty = previousQty + returnItem.quantityReturned;
+          }, session);
+        }
+      }
 
-        await Product.updateOne(
-          { _id: invoiceItem.product._id, tenantId },
-          {
-            $inc: { currentStockQty: returnItem.quantityReturned, stockVersion: 1 },
-            $push: {
-              stockHistory: {
-                type: 'sales_return',
-                changeQty: returnItem.quantityReturned,
-                previousQty,
-                newQty,
-                reference: `Sales Return: ${creditNoteNumber}`,
-                timestamp: new Date(),
-                adjustedBy: attribution
-              }
-            }
-          },
+      // 6. Calculate canonical rounded credit note totals (integer netTotal + rawNetTotal + roundOff)
+      const totals = calculateCreditNoteTotals(processedItems);
+
+      // 7. Get admin info and create credit note
+      const adminInfo = await Admin.findById(tenantId).session(session);
+
+      const creditNote = await CreditNote.create([{
+        tenantId,
+        creditNoteNumber,
+        invoiceId: invoice._id,
+        invoiceNumber: invoice.invoiceNumber,
+        customer: {
+          _id: invoice.customer._id,
+          customerName: invoice.customer.customerName,
+          phone: invoice.customer.phone,
+          gstin: invoice.customer.gstin
+        },
+        distributor: adminInfo ? {
+          firmName: adminInfo.firmName,
+          firmAddress: adminInfo.firmAddress,
+          firmPhone: adminInfo.firmPhone || adminInfo.phone || '',
+          firmGSTIN: adminInfo.firmGSTIN || '',
+          firmDL: adminInfo.firmDL || ''
+        } : undefined,
+        items: processedItems,
+        isIGST,
+        totals,
+        reason: reason || '',
+        createdBy: attribution
+      }], { session });
+
+      createdCreditNote = creditNote[0];
+
+      // 8. Sync parent invoice paymentStatus (CN + paidAmount against invoice netTotal)
+      const totalCNForInvoice = round(prevCreditNoteTotal + totals.netTotal);
+      const newInvoicePaymentStatus = derivePaymentStatus(invoice.totals?.netTotal, invoice.paidAmount, totalCNForInvoice);
+      if (invoice.paymentStatus !== newInvoicePaymentStatus) {
+        await Invoice.updateOne(
+          { _id: invoice._id, tenantId },
+          { $set: { paymentStatus: newInvoicePaymentStatus } },
           { session }
         );
-
-        // Record stock movement so Inventory Ledger sees this sales return
-        await inventoryService.recordStockMovement({
-          tenantId,
-          productId: invoiceItem.product._id,
-          batchId: null,
-          type: 'SALE_RETURN',
-          quantity: returnItem.quantityReturned,
-          rate: invoiceItem.ratePerUnit || 0,
-          totalValue: (invoiceItem.ratePerUnit || 0) * returnItem.quantityReturned,
-          referenceType: 'CreditNote',
-          referenceId: creditNoteNumber,
-          createdBy: attribution
-        }, session);
       }
-    }
 
-    // 6. Calculate totals
-    const totals = processedItems.reduce((acc, item) => {
-      acc.totalTaxable += item.taxableAmount;
-      acc.totalGST += item.gstAmount;
-      acc.totalCGST += item.cgstAmount;
-      acc.totalSGST += item.sgstAmount;
-      acc.totalIGST += item.igstAmount || 0;
-      acc.netTotal += item.totalAmount;
-      return acc;
-    }, { totalTaxable: 0, totalGST: 0, totalCGST: 0, totalSGST: 0, totalIGST: 0, netTotal: 0 });
+      // 9. Update customer credit balance & immediately reduce outstandingBalance by unpaid portion covered by CN
+      const invoiceUnpaidBeforeCN = Math.max(0, round((Number(invoice.totals?.netTotal) || 0) - (Number(invoice.paidAmount) || 0) - prevCreditNoteTotal));
+      const outstandingReduction = Math.min(totals.netTotal, invoiceUnpaidBeforeCN);
+      const customerInc = { creditBalance: totals.netTotal };
+      if (outstandingReduction > 0) {
+        customerInc.outstandingBalance = -outstandingReduction;
+      }
 
-    // Round totals
-    Object.keys(totals).forEach(key => {
-      totals[key] = round(totals[key]);
+      await Customer.findOneAndUpdate(
+        { _id: invoice.customer._id, tenantId },
+        { $inc: customerInc },
+        { session }
+      );
     });
 
-    // 7. Get admin info and create credit note
-    const adminInfo = await Admin.findById(tenantId).session(session);
-    
-    const creditNote = await CreditNote.create([{
-      tenantId,
-      creditNoteNumber,
-      invoiceId: invoice._id,
-      invoiceNumber: invoice.invoiceNumber,
-      customer: {
-        _id: invoice.customer._id,
-        customerName: invoice.customer.customerName,
-        phone: invoice.customer.phone,
-        gstin: invoice.customer.gstin
-      },
-      distributor: adminInfo ? {
-        firmName: adminInfo.firmName,
-        firmAddress: adminInfo.firmAddress,
-        firmPhone: adminInfo.firmPhone || adminInfo.phone || '',
-        firmGSTIN: adminInfo.firmGSTIN || '',
-        firmDL: adminInfo.firmDL || ''
-      } : undefined,
-      items: processedItems,
-      isIGST,
-      totals,
-      reason: reason || '',
-      createdBy: getAttribution(req)
-    }], { session });
-
-    // 8. Update customer credit balance
-    await Customer.findOneAndUpdate(
-      { _id: invoice.customer._id, tenantId },
-      { $inc: { creditBalance: totals.netTotal } },
-      { session }
-    );
-
-    await session.commitTransaction();
+    if (invoiceDateForCache) {
+      invalidateGstReportCache(invoiceDateForCache, tenantId);
+    }
 
     res.status(201).json({
       success: true,
-      creditNote: creditNote[0]
+      creditNote: createdCreditNote
     });
   } catch (error) {
-    await session.abortTransaction();
+    if (error?.statusCode) {
+      return res.status(error.statusCode).json({
+        success: false,
+        message: error.message
+      });
+    }
     next(error);
   } finally {
     session.endSession();

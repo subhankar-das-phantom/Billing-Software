@@ -262,9 +262,24 @@ export async function getActivityLog(
   // 1. Determine tenant employees
   const tenantEmployeeQuery: any = { createdByAdmin: tenantObjId };
   if (filter.employeeId) {
-    tenantEmployeeQuery._id = typeof filter.employeeId === 'string'
-      ? new Types.ObjectId(filter.employeeId)
-      : filter.employeeId;
+    const empIdStr = String(filter.employeeId);
+    if (!mongoose.Types.ObjectId.isValid(empIdStr)) {
+      return {
+        success: true,
+        timeRange,
+        stats: {
+          totalSessions: 0,
+          totalInvoices: 0,
+          totalPayments: 0,
+          totalSales: 0,
+          totalProducts: 0
+        },
+        count: 0,
+        employees: [],
+        log: []
+      };
+    }
+    tenantEmployeeQuery._id = new Types.ObjectId(empIdStr);
   }
 
   const tenantEmployees = await Employee.find(tenantEmployeeQuery)
@@ -349,11 +364,14 @@ export async function getActivityLog(
       .lean()
   ]);
 
-  // 3. Compute independent global counts
+  // 3. Compute independent global counts (exclude Cancelled invoices from sales revenue)
   const totalInvoices = invoices.length;
   const totalPayments = payments.length;
   const totalProducts = productsAdded.length + productsUpdated.length;
-  const totalSales = invoices.reduce((sum: number, inv: any) => sum + (inv.totals?.netTotal || 0), 0);
+  const totalSales = invoices.reduce(
+    (sum: number, inv: any) => sum + (inv.status === 'Cancelled' ? 0 : (inv.totals?.netTotal || 0)),
+    0
+  );
   const totalSessions = sessions.length;
 
   // 4. In-Memory Session Association (Single-Pass, Non-Duplicating)
@@ -410,7 +428,10 @@ export async function getActivityLog(
     });
     sessionProductsUpdated.forEach((prod: any) => assignedProductUpdatedIds.add(prod._id.toString()));
 
-    const sessionSales = sessionInvoices.reduce((sum: number, inv: any) => sum + (inv.totals?.netTotal || 0), 0);
+    const sessionSales = sessionInvoices.reduce(
+      (sum: number, inv: any) => sum + (inv.status === 'Cancelled' ? 0 : (inv.totals?.netTotal || 0)),
+      0
+    );
     const sessionPaymentsSum = sessionPayments.reduce((sum: number, p: any) => sum + (p.amount || 0), 0);
     const populatedUser = session.user as any;
 
@@ -490,7 +511,10 @@ export async function getActivityLog(
       directProductsAdded.length > 0 ||
       directProductsUpdated.length > 0
     ) {
-      const directSales = directInvoices.reduce((sum: number, inv: any) => sum + (inv.totals?.netTotal || 0), 0);
+      const directSales = directInvoices.reduce(
+        (sum: number, inv: any) => sum + (inv.status === 'Cancelled' ? 0 : (inv.totals?.netTotal || 0)),
+        0
+      );
       const directPaymentsSum = directPayments.reduce((sum: number, p: any) => sum + (p.amount || 0), 0);
 
       logEntries.push({

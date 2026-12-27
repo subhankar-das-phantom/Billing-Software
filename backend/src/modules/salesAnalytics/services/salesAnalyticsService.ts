@@ -152,8 +152,8 @@ export class SalesAnalyticsService {
    * Get Monthly sales trend for a given year
    */
   static async getMonthlySales(tenantId: mongoose.Types.ObjectId | string, year: number) {
-    const start = new Date(`${year}-01-01T00:00:00.000Z`);
-    const end = new Date(`${year}-12-31T23:59:59.999Z`);
+    const start = new Date(`${year}-01-01T00:00:00.000+05:30`);
+    const end = new Date(`${year}-12-31T23:59:59.999+05:30`);
     const tenantObjectId = new mongoose.Types.ObjectId(tenantId.toString());
 
     const [invoiceAgg, paymentAgg, meAgg] = await Promise.all([
@@ -226,6 +226,7 @@ export class SalesAnalyticsService {
     }));
 
     invoiceAgg.forEach((item: any) => {
+      if (item._id.year !== year) return;
       const idx = item._id.month - 1;
       if (results[idx]) {
         results[idx].revenue = item.revenue;
@@ -235,6 +236,7 @@ export class SalesAnalyticsService {
 
     // Merge Payment + ManualEntry collections into monthly totals
     paymentAgg.forEach((item: any) => {
+      if (item._id.year !== year) return;
       const idx = item._id.month - 1;
       if (results[idx]) {
         results[idx].collections += item.collections;
@@ -242,6 +244,7 @@ export class SalesAnalyticsService {
     });
 
     meAgg.forEach((item: any) => {
+      if (item._id.year !== year) return;
       const idx = item._id.month - 1;
       if (results[idx]) {
         results[idx].collections += item.collections;
@@ -395,10 +398,11 @@ export class SalesAnalyticsService {
           _id: '$items.product._id', // the product reference ObjectId
           productName: { $first: '$items.product.productName' },
           revenue: { $sum: '$items.totalAmount' },
-          quantitySold: { $sum: '$items.quantitySold' }
+          quantitySold: { $sum: '$items.quantitySold' },
+          freeQuantity: { $sum: { $ifNull: ['$items.freeQuantity', 0] } }
         }
       },
-      { $sort: { revenue: -1 } },
+      { $sort: { revenue: -1, _id: 1 } },
       { $limit: limit }
     ]);
 
@@ -426,7 +430,7 @@ export class SalesAnalyticsService {
           invoiceCount: { $sum: 1 }
         }
       },
-      { $sort: { revenue: -1 } },
+      { $sort: { revenue: -1, _id: 1 } },
       { $limit: limit }
     ]);
 

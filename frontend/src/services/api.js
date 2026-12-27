@@ -15,7 +15,7 @@ const api = axios.create({
     'Expires': '0'
   },
   withCredentials: true, // Enable sending cookies
-  timeout: 30000 // 30 seconds timeout
+  timeout: 20000 // 20 seconds timeout (prevents 2+ min mobile hang)
 });
 
 // Track pending requests for cancellation
@@ -49,15 +49,18 @@ const removePendingRequest = (config) => {
 const IDEMPOTENT_METHODS = new Set(['get', 'head', 'options']);
 
 const retryConfig = {
-  retries: 3,
-  retryDelay: 1000,
+  retries: 2,
+  retryDelay: 800,
   retryCondition: (error) => {
     const method = error?.config?.method?.toLowerCase();
     if (!IDEMPOTENT_METHODS.has(method)) {
       return false;
     }
-
-    // Retry on network errors or 5xx server errors
+    // Never retry explicit timeouts or aborted requests (multiplies mobile buffering hang)
+    if (error?.code === 'ECONNABORTED' || axios.isCancel(error)) {
+      return false;
+    }
+    // Retry on transient network errors or 5xx server errors
     return (
       !error.response ||
       (error.response.status >= 500 && error.response.status < 600)
@@ -198,21 +201,40 @@ api.interceptors.response.use(
         return Promise.reject(error);
       }
 
+      const path = window.location.pathname || '/';
       const isAuthCheck = config?.url?.includes('/auth/me');
-      const isLoginPage = window.location.pathname === '/login' || window.location.pathname.startsWith('/login');
       const isLoginRequest = config?.url?.includes('/auth/login');
+      const isPublicPage =
+        path === '/' ||
+        path === '/landing' ||
+        path === '/privacy-policy' ||
+        path === '/terms' ||
+        path.startsWith('/login') ||
+        path.startsWith('/register') ||
+        path.startsWith('/share');
       
-      if (!isAuthCheck && !isLoginPage && !isLoginRequest) {
-        // Clear all auth data
+      if (!isAuthCheck && !isPublicPage && !isLoginRequest) {
+        // Clear all auth & tenant cache data
+        clearCache();
+        try {
+          const keysToRemove = [];
+          for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (k?.startsWith('swr_cache_')) keysToRemove.push(k);
+          }
+          keysToRemove.forEach((k) => localStorage.removeItem(k));
+        } catch {}
         localStorage.removeItem('token');
         localStorage.removeItem('admin');
         localStorage.removeItem('user');
         localStorage.removeItem('userRole');
+        localStorage.removeItem('lastLoginTime');
+        localStorage.removeItem('isDemoMode');
+        localStorage.removeItem('cached_subscription');
         
         // Store intended destination for redirect after login
-        const currentPath = window.location.pathname || '/';
-        if (currentPath !== '/' && currentPath !== '/login') {
-          sessionStorage.setItem('redirectAfterLogin', currentPath);
+        if (path !== '/' && !path.startsWith('/login')) {
+          sessionStorage.setItem('redirectAfterLogin', path);
         }
         
         window.location.href = '/login';
@@ -237,9 +259,8 @@ api.interceptors.response.use(
       return api(config);
     }
 
-    // Enhanced error object
-    const enhancedError = {
-      ...error,
+    // Enhanced error object (mutate in-place to preserve Error prototype & AxiosError guards)
+    const enhancedError = Object.assign(error, {
       isNetworkError: !error.response,
       isServerError: error.response?.status >= 500,
       isClientError: error.response?.status >= 400 && error.response?.status < 500,
@@ -248,7 +269,7 @@ api.interceptors.response.use(
         : (error.response?.data?.message || error.message || 'An error occurred'),
       statusCode: error.response?.status,
       requestId: config?.metadata?.requestId
-    };
+    });
 
     return Promise.reject(enhancedError);
   }
@@ -330,8 +351,19 @@ export const batchRequests = async (requests, options = {}) => {
 const cache = new Map();
 const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
 
+const getActiveUserScope = () => {
+  try {
+    const raw = localStorage.getItem('admin') || localStorage.getItem('user');
+    if (!raw) return 'anon';
+    const parsed = JSON.parse(raw);
+    return String(parsed?._id || parsed?.id || 'anon');
+  } catch {
+    return 'anon';
+  }
+};
+
 const getRequestCacheKey = (config) =>
-  `${config.method}_${config.url}_${JSON.stringify(config.params || {})}`;
+  `${getActiveUserScope()}|${config.method}_${config.url}_${JSON.stringify(config.params || {})}`;
 
 export const cachedRequest = async (config, ttl = CACHE_TTL) => {
   const cacheKey = getRequestCacheKey(config);
@@ -372,14 +404,16 @@ export const invalidateCachedRequest = (config) => {
  */
 export const invalidateCachedRequestsByUrl = (url, method = null) => {
   for (const key of cache.keys()) {
+    const pipeIdx = key.indexOf('|');
+    const scoped = pipeIdx !== -1 ? key.slice(pipeIdx + 1) : key;
     if (method) {
-      if (key.startsWith(`${method}_${url}_`)) cache.delete(key);
+      if (scoped.startsWith(`${method}_${url}_`)) cache.delete(key);
       continue;
     }
 
-    const firstUnderscore = key.indexOf('_');
+    const firstUnderscore = scoped.indexOf('_');
     if (firstUnderscore === -1) continue;
-    const withoutMethod = key.slice(firstUnderscore + 1);
+    const withoutMethod = scoped.slice(firstUnderscore + 1);
     if (withoutMethod.startsWith(`${url}_`)) cache.delete(key);
   }
 };

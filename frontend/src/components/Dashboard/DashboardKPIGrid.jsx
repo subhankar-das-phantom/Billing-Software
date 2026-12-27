@@ -71,7 +71,7 @@ export const DashboardKPIGrid = ({
       isCurrency: true,
       icon: Receipt,
       iconColor: 'text-amber-400',
-      badgeText: overdueAmount > 0 ? `₹${Math.round(overdueAmount).toLocaleString('en-IN')} Overdue` : 'Settled',
+      badgeText: overdueAmount > 0 ? `₹${Number(overdueAmount).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Overdue` : 'Settled',
       badgeColor: overdueAmount > 0 ? 'bg-rose-500/10 text-rose-300 border-rose-500/20' : 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20',
       linkTo: '/credits'
     },

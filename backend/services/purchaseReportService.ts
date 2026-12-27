@@ -11,17 +11,34 @@ const toObjectId = (id: string | mongoose.Types.ObjectId): mongoose.Types.Object
   return typeof id === 'string' ? new mongoose.Types.ObjectId(id) : id;
 };
 
+const parseISTDateBoundary = (dateInput: string, endOfDay: boolean = false): Date | null => {
+  if (!dateInput) return null;
+  const raw = String(dateInput).trim();
+  const ymdMatch = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (ymdMatch) {
+    const [, year, month, day] = ymdMatch;
+    const timePart = endOfDay ? '23:59:59.999' : '00:00:00.000';
+    const parsed = new Date(`${year}-${month}-${day}T${timePart}+05:30`);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  }
+  const parsed = new Date(raw);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+};
+
 const buildPurchaseDateFilter = (tenantId: string | mongoose.Types.ObjectId, filters: ReportDateFilter): any => {
   const matchStage: any = { tenantId: toObjectId(tenantId) };
   if (filters.dateFrom || filters.dateTo) {
     matchStage.purchaseDate = {};
     if (filters.dateFrom) {
-      matchStage.purchaseDate.$gte = new Date(filters.dateFrom);
+      const start = parseISTDateBoundary(filters.dateFrom, false);
+      if (start) matchStage.purchaseDate.$gte = start;
     }
     if (filters.dateTo) {
-      const toDate = new Date(filters.dateTo);
-      toDate.setHours(23, 59, 59, 999);
-      matchStage.purchaseDate.$lte = toDate;
+      const end = parseISTDateBoundary(filters.dateTo, true);
+      if (end) matchStage.purchaseDate.$lte = end;
+    }
+    if (Object.keys(matchStage.purchaseDate).length === 0) {
+      delete matchStage.purchaseDate;
     }
   }
   return matchStage;
@@ -32,12 +49,15 @@ const buildMovementDateFilter = (tenantId: string | mongoose.Types.ObjectId, fil
   if (filters.dateFrom || filters.dateTo) {
     matchStage.createdAt = {};
     if (filters.dateFrom) {
-      matchStage.createdAt.$gte = new Date(filters.dateFrom);
+      const start = parseISTDateBoundary(filters.dateFrom, false);
+      if (start) matchStage.createdAt.$gte = start;
     }
     if (filters.dateTo) {
-      const toDate = new Date(filters.dateTo);
-      toDate.setHours(23, 59, 59, 999);
-      matchStage.createdAt.$lte = toDate;
+      const end = parseISTDateBoundary(filters.dateTo, true);
+      if (end) matchStage.createdAt.$lte = end;
+    }
+    if (Object.keys(matchStage.createdAt).length === 0) {
+      delete matchStage.createdAt;
     }
   }
   return matchStage;
@@ -53,7 +73,7 @@ export const purchaseReportService = {
         $group: {
           _id: '$status',
           count: { $sum: 1 },
-          totalValue: { $sum: '$totalAmount' }
+          totalValue: { $sum: { $ifNull: ['$totals.grandTotal', 0] } }
         }
       }
     ];
@@ -70,7 +90,7 @@ export const purchaseReportService = {
     results.forEach(r => {
       const status = r._id as string;
       const count = r.count || 0;
-      const value = r.totalValue || 0;
+      const value = Math.round(((r.totalValue || 0) + 1e-10) * 100) / 100;
 
       if (status === 'COMPLETED') {
         summary.completed = { count, value };
@@ -82,6 +102,7 @@ export const purchaseReportService = {
       summary.totalPurchases.count += count;
       summary.totalPurchases.value += value;
     });
+    summary.totalPurchases.value = Math.round((summary.totalPurchases.value + 1e-10) * 100) / 100;
 
     return summary;
   },
@@ -95,18 +116,18 @@ export const purchaseReportService = {
         $group: {
           _id: '$status',
           count: { $sum: 1 },
-          totalAmount: { $sum: '$totalAmount' },
-          totalTax: { $sum: '$taxAmount' },
-          totalDiscount: { $sum: '$discountAmount' }
+          totalAmount: { $sum: { $ifNull: ['$totals.grandTotal', 0] } },
+          totalTax: { $sum: { $ifNull: ['$totals.totalGST', 0] } },
+          totalDiscount: { $sum: { $ifNull: ['$totals.totalDiscount', 0] } }
         }
       },
       {
         $project: {
           status: '$_id',
           count: 1,
-          totalAmount: 1,
-          totalTax: 1,
-          totalDiscount: 1,
+          totalAmount: { $round: ['$totalAmount', 2] },
+          totalTax: { $round: ['$totalTax', 2] },
+          totalDiscount: { $round: ['$totalDiscount', 2] },
           _id: 0
         }
       },
@@ -128,7 +149,7 @@ export const purchaseReportService = {
             status: '$status'
           },
           count: { $sum: 1 },
-          totalValue: { $sum: '$totalAmount' },
+          totalValue: { $sum: { $ifNull: ['$totals.grandTotal', 0] } },
           lastPurchaseDate: { $max: '$purchaseDate' }
         }
       },
@@ -149,7 +170,7 @@ export const purchaseReportService = {
           supplierGstin: { $ifNull: ['$supplier.gstin', ''] },
           status: '$_id.status',
           count: 1,
-          totalValue: 1,
+          totalValue: { $round: ['$totalValue', 2] },
           lastPurchaseDate: 1,
           _id: 0
         }
@@ -172,9 +193,9 @@ export const purchaseReportService = {
             productId: '$items.productId',
             status: '$status'
           },
-          quantity: { $sum: '$items.quantity' },
-          freeQuantity: { $sum: '$items.freeQuantity' },
-          totalValue: { $sum: '$items.total' },
+          quantity: { $sum: { $ifNull: ['$items.quantity', 0] } },
+          freeQuantity: { $sum: { $ifNull: ['$items.freeQuantity', 0] } },
+          totalValue: { $sum: { $ifNull: ['$items.total', 0] } },
           count: { $sum: 1 }
         }
       },
@@ -197,7 +218,7 @@ export const purchaseReportService = {
           paidQuantity: '$quantity',
           freeQuantity: '$freeQuantity',
           receivedQuantity: { $add: ['$quantity', '$freeQuantity'] },
-          totalValue: 1,
+          totalValue: { $round: ['$totalValue', 2] },
           count: 1,
           _id: 0
         }
@@ -217,7 +238,7 @@ export const purchaseReportService = {
         $group: {
           _id: '$type',
           count: { $sum: 1 },
-          quantity: { $sum: '$quantity' }
+          quantity: { $sum: { $ifNull: ['$quantity', 0] } }
         }
       },
       { $sort: { _id: 1 } }
@@ -225,7 +246,6 @@ export const purchaseReportService = {
 
     const results = await StockMovement.aggregate(pipeline);
 
-    // Group logically as IN and OUT flows without implying valuation
     const flow = {
       inflow: [] as any[],
       outflow: [] as any[],

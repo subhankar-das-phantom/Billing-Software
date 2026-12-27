@@ -1,10 +1,29 @@
 # Bharat Enterprise - Billing & Business Operations Platform
 
-[![GitHub Tag](https://img.shields.io/badge/version-v2.13.0-emerald.svg)](https://github.com/subhankar-das-phantom/Billing-Software/releases)
+[![GitHub Tag](https://img.shields.io/badge/version-v2.14.0-emerald.svg)](https://github.com/subhankar-das-phantom/Billing-Software/releases)
 [![CI](https://github.com/subhankar-das-phantom/Billing-Software/actions/workflows/ci.yml/badge.svg)](https://github.com/subhankar-das-phantom/Billing-Software/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-ISC-blue.svg)](LICENSE)
 
 A comprehensive, multi-tenant cloud business operations platform optimized for both high-speed desktop workflows and mobile accessibility. Evolved from an invoicing utility into an end-to-end enterprise solution featuring **inward purchasing, dual-mode inventory with automated FIFO & manual batch selection, an immutable stock movement ledger, format-aware multi-document printing, operational intelligence, granular RBAC, and tiered SaaS subscriptions**.
+
+---
+
+## 🚀 Release v2.14.0 — Financial Precision, Auto-Settled Cash Bills, Atomic Parallel FIFO & PWA
+
+Version 2.14.0 is a comprehensive stabilization release enforcing canonical rupee rounding, auto-settled Cash bills, atomic parallel FIFO payment allocation, transactional purchase/inventory safety, mobile buffering recovery, hardened exports/CI, and an installable PWA with the engraved **BharatBrandMark** seal icons.
+
+### 💎 Key Highlights (v2.14.0)
+
+- **Canonical Integer Rupee Rounding & Residual GST Split**  
+  Stores `totals.rawNetTotal`, `totals.roundOff`, and rounded integer `totals.netTotal` across invoices and credit notes with visible **Round Off** rows across create, view, print, thermal, and PDF views.
+- **Auto-Settled Cash Invoices & Atomic Parallel FIFO Payments**  
+  Cash bills automatically create a matching `Payment` record (`isCashBillPayment: true`) visible in Payments/Collections. Added `POST /api/payments/fifo` to allocate multi-bill FIFO payments atomically in parallel while preserving **separate individual records** per invoice and manual entry.
+- **Purchases, Inventory, Reports & Analytics Accuracy**  
+  Enforced `session.withTransaction` across purchases and stock adjustments, preserved `0%` exempt GST, scoped supplier spend/ledger to `COMPLETED`, fixed per-customer Credit Note capping and IST boundaries across reports/dashboard/analytics, and eliminated `3N` N+1 loops in employee analytics.
+- **Frontend Reliability, Mobile Buffering Recovery & PWA Installability**  
+  Fixed `ReferenceError` crashes, normalized `EditPaymentModal`, added `ErrorBoundary` + `vite:preloadError` recovery, eliminated infinite skeleton/timeout retry traps, isolated multi-tenant caches, and shipped `manifest.webmanifest`, safe Network-First `sw.js`, and **BharatBrandMark** statutory seal PNG icons (`192`, `512`, `512-maskable`, `apple-touch-icon`).
+- **Export, Tooling & CI Hardening**  
+  Added UTF-8 BOM + CSV formula neutralization, WinAnsi-safe `Rs.` PDF summaries, pre-fetch count/date-span guards, expanded `backend/tsconfig.json`, added `check:js` (`node --check`), tightened GitHub CI on `dev` and `master`, and guarded destructive seed/maintenance scripts.
 
 ---
 

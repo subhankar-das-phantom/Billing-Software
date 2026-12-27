@@ -56,8 +56,11 @@ export const ROUNDING_METHODS = {
  * @returns {number} - Rounded number
  */
 export const round = (num, decimals = 2) => {
+  const n = Number(num);
+  if (!Number.isFinite(n)) return 0;
   const factor = Math.pow(10, decimals);
-  return Math.round((num + Number.EPSILON) * factor) / factor;
+  const rounded = Math.sign(n) * Math.round((Math.abs(n) + 1e-10) * factor) / factor;
+  return Object.is(rounded, -0) ? 0 : rounded;
 };
 
 /**
@@ -264,13 +267,13 @@ export const removeGST = (amount, gstPercentage) => {
  * @param {array} items - Array of items with gstPercentage and taxableAmount
  * @returns {object} - GST breakdown by rate
  */
-export const calculateGSTBreakdown = (items) => {
+export const calculateGSTBreakdown = (items, isIGST = false) => {
   const breakdown = {};
-  
+
   items.forEach(item => {
-    const rate = item.gstPercentage || 0;
-    const taxable = item.taxableAmount || 0;
-    
+    const rate = Number(item.gstPercentage) || 0;
+    const taxable = Number(item.taxableAmount) || 0;
+
     if (!breakdown[rate]) {
       breakdown[rate] = {
         rate,
@@ -281,13 +284,17 @@ export const calculateGSTBreakdown = (items) => {
         totalGST: 0
       };
     }
-    
-    const gst = calculateGST(taxable, rate);
+
+    const gstAmount = round((taxable * rate) / 100);
+    const cgst = isIGST ? 0 : round(gstAmount / 2);
+    const sgst = isIGST ? 0 : round(gstAmount - cgst);
+    const igst = isIGST ? gstAmount : 0;
+
     breakdown[rate].taxableAmount += taxable;
-    breakdown[rate].cgst += gst.cgst;
-    breakdown[rate].sgst += gst.sgst;
-    breakdown[rate].igst += gst.igst;
-    breakdown[rate].totalGST += gst.gstAmount;
+    breakdown[rate].cgst += cgst;
+    breakdown[rate].sgst += sgst;
+    breakdown[rate].igst += igst;
+    breakdown[rate].totalGST += gstAmount;
   });
   
   // Round all values
@@ -408,28 +415,33 @@ export const applyFlatDiscount = (amount, flatDiscount) => {
  * @returns {object} - Item calculation breakdown
  */
 export const calculateItemAmounts = (quantity, rate, gstPercentage, discountPercentage = 0, isIGST = false) => {
-  const baseAmount = quantity * rate;
-  const discountAmount = (baseAmount * discountPercentage) / 100;
-  const taxableAmount = baseAmount - discountAmount;
-  const gstAmount = (taxableAmount * gstPercentage) / 100;
-  const cgstAmount = isIGST ? 0 : gstAmount / 2;
-  const sgstAmount = isIGST ? 0 : gstAmount / 2;
+  const qty = Number(quantity) || 0;
+  const unitRate = Number(rate) || 0;
+  const gstPct = Number(gstPercentage) || 0;
+  const discPct = Number(discountPercentage) || 0;
+
+  const baseAmount = round(qty * unitRate);
+  const discountAmount = round((baseAmount * discPct) / 100);
+  const taxableAmount = round(baseAmount - discountAmount);
+  const gstAmount = round((taxableAmount * gstPct) / 100);
+  const cgstAmount = isIGST ? 0 : round(gstAmount / 2);
+  const sgstAmount = isIGST ? 0 : round(gstAmount - cgstAmount);
   const igstAmount = isIGST ? gstAmount : 0;
-  const totalAmount = taxableAmount + gstAmount;
+  const totalAmount = round(taxableAmount + gstAmount);
 
   return {
-    quantity: round(quantity, 3),
-    rate: round(rate),
-    baseAmount: round(baseAmount),
-    discountPercentage: round(discountPercentage),
-    discountAmount: round(discountAmount),
-    taxableAmount: round(taxableAmount),
-    gstPercentage: round(gstPercentage),
-    gstAmount: round(gstAmount),
-    cgstAmount: round(cgstAmount),
-    sgstAmount: round(sgstAmount),
-    igstAmount: round(igstAmount),
-    totalAmount: round(totalAmount)
+    quantity: round(qty, 3),
+    rate: round(unitRate),
+    baseAmount,
+    discountPercentage: round(discPct),
+    discountAmount,
+    taxableAmount,
+    gstPercentage: round(gstPct),
+    gstAmount,
+    cgstAmount,
+    sgstAmount,
+    igstAmount,
+    totalAmount
   };
 };
 
@@ -439,31 +451,36 @@ export const calculateItemAmounts = (quantity, rate, gstPercentage, discountPerc
  * @param {number} rate - Rate per unit
  * @param {number} gstPercentage - GST percentage
  * @param {number} flatDiscount - Flat discount amount
+ * @param {boolean} isIGST - Whether inter-state IGST applies (default: false)
  * @returns {object} - Item calculation breakdown
  */
-export const calculateItemWithFlatDiscount = (quantity, rate, gstPercentage, flatDiscount = 0) => {
-  const baseAmount = quantity * rate;
-  const discountAmount = Math.min(flatDiscount, baseAmount);
-  const discountPercentage = baseAmount > 0 ? (discountAmount / baseAmount) * 100 : 0;
-  const taxableAmount = baseAmount - discountAmount;
-  const gstAmount = (taxableAmount * gstPercentage) / 100;
-  const cgstAmount = gstAmount / 2;
-  const sgstAmount = gstAmount / 2;
-  const totalAmount = taxableAmount + gstAmount;
+export const calculateItemWithFlatDiscount = (quantity, rate, gstPercentage, flatDiscount = 0, isIGST = false) => {
+  const qty = Number(quantity) || 0;
+  const unitRate = Number(rate) || 0;
+  const gstPct = Number(gstPercentage) || 0;
+  const baseAmount = round(qty * unitRate);
+  const discountAmount = round(Math.min(Math.max(0, Number(flatDiscount) || 0), baseAmount));
+  const discountPercentage = baseAmount > 0 ? round((discountAmount / baseAmount) * 100) : 0;
+  const taxableAmount = round(baseAmount - discountAmount);
+  const gstAmount = round((taxableAmount * gstPct) / 100);
+  const cgstAmount = isIGST ? 0 : round(gstAmount / 2);
+  const sgstAmount = isIGST ? 0 : round(gstAmount - cgstAmount);
+  const igstAmount = isIGST ? gstAmount : 0;
+  const totalAmount = round(taxableAmount + gstAmount);
 
   return {
-    quantity: round(quantity, 3),
-    rate: round(rate),
-    baseAmount: round(baseAmount),
-    discountAmount: round(discountAmount),
-    discountPercentage: round(discountPercentage),
-    taxableAmount: round(taxableAmount),
-    gstPercentage: round(gstPercentage),
-    gstAmount: round(gstAmount),
-    cgstAmount: round(cgstAmount),
-    sgstAmount: round(sgstAmount),
-    igstAmount: round(gstAmount),
-    totalAmount: round(totalAmount)
+    quantity: round(qty, 3),
+    rate: round(unitRate),
+    baseAmount,
+    discountAmount,
+    discountPercentage,
+    taxableAmount,
+    gstPercentage: round(gstPct),
+    gstAmount,
+    cgstAmount,
+    sgstAmount,
+    igstAmount,
+    totalAmount
   };
 };
 
@@ -472,20 +489,20 @@ export const calculateItemWithFlatDiscount = (quantity, rate, gstPercentage, fla
 // ============================================
 
 /**
- * Calculate invoice totals from items
+ * Calculate canonical rounded invoice totals from items (matches backend invoiceCalculator.js)
  * @param {array} items - Array of invoice items
- * @returns {object} - Invoice totals
+ * @returns {object} - Invoice totals with rawNetTotal, roundOff, and integer netTotal
  */
 export const calculateInvoiceTotals = (items) => {
-  return items.reduce((acc, item) => {
-    acc.baseAmount += item.baseAmount || 0;
-    acc.totalDiscount += item.discountAmount || 0;
-    acc.totalTaxable += item.taxableAmount || 0;
-    acc.totalGST += item.gstAmount || 0;
-    acc.totalCGST += item.cgstAmount || 0;
-    acc.totalSGST += item.sgstAmount || 0;
-    acc.totalIGST += item.igstAmount || 0;
-    acc.netTotal += item.totalAmount || 0;
+  const totals = (items || []).reduce((acc, item) => {
+    acc.baseAmount += Number(item.baseAmount) || 0;
+    acc.totalDiscount += Number(item.discountAmount) || 0;
+    acc.totalTaxable += Number(item.taxableAmount) || 0;
+    acc.totalGST += Number(item.gstAmount) || 0;
+    acc.totalCGST += Number(item.cgstAmount) || 0;
+    acc.totalSGST += Number(item.sgstAmount) || 0;
+    acc.totalIGST += Number(item.igstAmount) || 0;
+    acc.rawNetTotal += Number(item.totalAmount) || 0;
     return acc;
   }, {
     baseAmount: 0,
@@ -495,8 +512,21 @@ export const calculateInvoiceTotals = (items) => {
     totalCGST: 0,
     totalSGST: 0,
     totalIGST: 0,
-    netTotal: 0
+    rawNetTotal: 0
   });
+
+  Object.keys(totals).forEach((key) => {
+    totals[key] = round(totals[key]);
+  });
+
+  const netTotal = Math.round(totals.rawNetTotal);
+  const roundOff = round(netTotal - totals.rawNetTotal);
+
+  return {
+    ...totals,
+    roundOff,
+    netTotal
+  };
 };
 
 /**
@@ -582,7 +612,9 @@ export const calculateProfit = (sellingPrice, costPrice) => {
  * @returns {number} - Selling price
  */
 export const calculateSellingPrice = (costPrice, profitMargin) => {
-  return round(costPrice / (1 - profitMargin / 100));
+  const margin = Number(profitMargin) || 0;
+  if (margin >= 100) return round(costPrice);
+  return round((Number(costPrice) || 0) / (1 - margin / 100));
 };
 
 /**
@@ -643,15 +675,16 @@ export const calculateChange = (totalAmount, amountPaid) => {
  * @returns {object} - Payment split breakdown
  */
 export const splitPayment = (totalAmount, payments) => {
-  const totalPaid = payments.reduce((sum, p) => sum + (p.amount || 0), 0);
-  const remaining = totalAmount - totalPaid;
-  
+  const total = Number(totalAmount) || 0;
+  const totalPaid = (payments || []).reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+  const remaining = total - totalPaid;
+
   return {
-    totalAmount: round(totalAmount),
-    payments: payments.map(p => ({
+    totalAmount: round(total),
+    payments: (payments || []).map(p => ({
       method: p.method,
       amount: round(p.amount),
-      percentage: round((p.amount / totalAmount) * 100)
+      percentage: total > 0 ? round(((Number(p.amount) || 0) / total) * 100) : 0
     })),
     totalPaid: round(totalPaid),
     remaining: round(remaining),
@@ -756,11 +789,12 @@ export const calculateWeightedAverage = (values) => {
  * @returns {string} - Formatted currency
  */
 export const formatCurrency = (amount, showSymbol = true) => {
-  const formatted = round(amount).toLocaleString('en-IN', {
+  const safeAmount = Number(amount);
+  const formatted = round(Number.isFinite(safeAmount) ? safeAmount : 0).toLocaleString('en-IN', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2
   });
-  
+
   return showSymbol ? `${CURRENCY.symbol}${formatted}` : formatted;
 };
 
@@ -770,7 +804,8 @@ export const formatCurrency = (amount, showSymbol = true) => {
  * @returns {string} - Formatted number
  */
 export const formatNumber = (num) => {
-  return num.toLocaleString('en-IN');
+  const n = Number(num);
+  return (Number.isFinite(n) ? n : 0).toLocaleString('en-IN');
 };
 
 /**
@@ -827,16 +862,25 @@ export const numberToWords = (num) => {
  * @returns {string} - Amount in words with currency
  */
 export const amountToWords = (amount) => {
-  const rupees = Math.floor(amount);
-  const paise = Math.round((amount - rupees) * 100);
-  
-  let result = numberToWords(rupees) + ' Rupees';
-  
-  if (paise > 0) {
-    result += ' and ' + numberToWords(paise) + ' Paise';
+  const n = Number(amount);
+  if (!Number.isFinite(n)) return 'Zero Rupees Only';
+
+  const isNegative = n < 0;
+  const totalPaise = Math.round((Math.abs(n) + 1e-10) * 100);
+  if (totalPaise === 0) return 'Zero Rupees Only';
+
+  const rupees = Math.floor(totalPaise / 100);
+  const paise = totalPaise % 100;
+
+  let result = '';
+  if (rupees > 0) {
+    result = numberToWords(rupees) + ' Rupees';
   }
-  
-  return result + ' Only';
+  if (paise > 0) {
+    result += (result ? ' and ' : '') + numberToWords(paise) + ' Paise';
+  }
+
+  return `${isNegative ? 'Minus ' : ''}${result} Only`;
 };
 
 // ============================================

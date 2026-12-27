@@ -11,7 +11,7 @@ import purchaseService from '../../services/purchaseService';
 import { supplierService } from '../../services/suppliers/supplierService';
 import { productService } from '../../services/products/productService';
 import { useToast } from '../../contexts/ToastContext';
-import { formatCurrency } from '../../utils/formatters';
+import { formatCurrency, formatDateForInput } from '../../utils/formatters';
 import { round } from '../../utils/calculations';
 import { 
   useDebounce, 
@@ -130,6 +130,7 @@ export default function PurchaseCreatePage() {
   const cardVariants = useMemo(() => createCardVariants(motionConfig.isMobile), [motionConfig.isMobile]);
 
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [loadingInitial, setLoadingInitial] = useState(true);
   const [draftLoaded, setDraftLoaded] = useState(false);
   const [createRequestId, setCreateRequestId] = useState(() => generateCreateRequestId());
@@ -138,7 +139,7 @@ export default function PurchaseCreatePage() {
   const [supplierId, setSupplierId] = useState('');
   const [selectedSupplier, setSelectedSupplier] = useState(null);
   const [supplierInvoiceNumber, setSupplierInvoiceNumber] = useState('');
-  const [purchaseDate, setPurchaseDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [purchaseDate, setPurchaseDate] = useState(() => formatDateForInput(new Date()));
   const [paymentType, setPaymentType] = useState('Credit');
   const [notes, setNotes] = useState('');
   const [items, setItems] = useState([]);
@@ -248,7 +249,7 @@ export default function PurchaseCreatePage() {
           }
           if (purchase.supplierInvoiceNumber) setSupplierInvoiceNumber(purchase.supplierInvoiceNumber);
           if (purchase.purchaseDate) {
-            setPurchaseDate(new Date(purchase.purchaseDate).toISOString().split('T')[0]);
+            setPurchaseDate(formatDateForInput(purchase.purchaseDate));
           }
           if (purchase.notes) setNotes(purchase.notes);
           if (purchase.items) {
@@ -261,9 +262,9 @@ export default function PurchaseCreatePage() {
               sellingRate: item.sellingRate || item.purchaseRate || 0,
               mrp: item.mrp || 0,
               discount: item.discount || 0,
-              gstPercent: item.gstPercent || 12,
+              gstPercent: item.gstPercent ?? 12,
               batchNumber: item.batchNumber && item.batchNumber !== 'UNNAMED' ? item.batchNumber : '',
-              expiryDate: item.expiryDate ? new Date(item.expiryDate).toISOString().split('T')[0] : '',
+              expiryDate: item.expiryDate ? formatDateForInput(item.expiryDate) : '',
               currentStock: item.productId?.effectiveStockQty ?? item.productId?.currentStockQty ?? 0
             })));
           }
@@ -475,14 +476,12 @@ export default function PurchaseCreatePage() {
   };
 
   const handleUpdateItem = (index, field, value) => {
-    const newItems = [...items];
     let val = value;
     if (['quantity', 'freeQuantity', 'purchaseRate', 'sellingRate', 'mrp', 'discount', 'gstPercent'].includes(field)) {
       val = parseFloat(value);
       if (isNaN(val)) val = '';
     }
-    newItems[index][field] = val;
-    setItems(newItems);
+    setItems(prev => prev.map((it, idx) => (idx === index ? { ...it, [field]: val } : it)));
   };
 
   const handleRemoveItem = (index) => {
@@ -548,6 +547,7 @@ export default function PurchaseCreatePage() {
   }, [items]);
 
   const handleSavePurchase = async () => {
+    if (savingRef.current) return;
     if (!supplierId) {
       showToast('Please select a supplier', 'error');
       return;
@@ -556,7 +556,13 @@ export default function PurchaseCreatePage() {
       showToast('Please add at least one item to the purchase', 'error');
       return;
     }
+    const invalidItem = processedItems.find(item => !(Number(item.quantity) > 0));
+    if (invalidItem) {
+      showToast(`Quantity must be greater than 0 for ${invalidItem.productName || 'all items'}`, 'error');
+      return;
+    }
 
+    savingRef.current = true;
     setSaving(true);
     try {
       const purchaseData = {
@@ -569,13 +575,15 @@ export default function PurchaseCreatePage() {
         items: processedItems.map(item => ({
           productId: item.productId,
           productName: item.productName,
-          quantity: Number(item.quantity) || 1,
+          quantity: Number(item.quantity),
           freeQuantity: Number(item.freeQuantity) || 0,
           purchaseRate: Number(item.purchaseRate) || 0,
           sellingRate: Number(item.sellingRate) || Number(item.purchaseRate) || 0,
           mrp: Number(item.mrp) || 0,
           discount: Number(item.discount) || 0,
-          gstPercent: Number(item.gstPercent) || 12,
+          gstPercent: (item.gstPercent !== '' && item.gstPercent !== null && item.gstPercent !== undefined)
+            ? Number(item.gstPercent)
+            : 0,
           cgstAmount: item.cgstAmount,
           sgstAmount: item.sgstAmount,
           igstAmount: item.igstAmount || 0,
@@ -608,6 +616,7 @@ export default function PurchaseCreatePage() {
       console.error('Error saving purchase:', error);
       showToast(error.response?.data?.message || error.message || 'Error saving purchase', 'error');
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
@@ -617,7 +626,7 @@ export default function PurchaseCreatePage() {
     setSupplierId('');
     setSupplierSearch('');
     setSupplierInvoiceNumber('');
-    setPurchaseDate(new Date().toISOString().split('T')[0]);
+    setPurchaseDate(formatDateForInput(new Date()));
     setPaymentType('Credit');
     setNotes('');
     setItems([]);

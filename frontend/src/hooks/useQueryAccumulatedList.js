@@ -28,6 +28,8 @@ export function useQueryAccumulatedList({
     items: responseMatches ? responseItems : [],
   }));
   const activeQueryKeyRef = useRef(queryKey);
+  const getItemKeyRef = useRef(getItemKey);
+  getItemKeyRef.current = getItemKey;
 
   // This effect runs after render, so the render path below also checks the
   // stored query key and hides the old list immediately on a query change.
@@ -52,14 +54,18 @@ export function useQueryAccumulatedList({
         return { queryKey, items: responseItems };
       }
 
-      const existingIds = new Set(previous.items.map(getItemKey));
-      const nextItems = responseItems.filter((item) => !existingIds.has(getItemKey(item)));
+      const keyFn = getItemKeyRef.current;
+      const existingIds = new Set(previous.items.map(keyFn).filter((k) => k !== undefined && k !== null));
+      const nextItems = responseItems.filter((item) => {
+        const k = keyFn(item);
+        return k === undefined || k === null || !existingIds.has(k);
+      });
       return {
         queryKey,
         items: [...previous.items, ...nextItems],
       };
     });
-  }, [data, page, queryKey, responseItems, responseMatches, getItemKey]);
+  }, [data, page, queryKey, responseItems, responseMatches]);
 
   const isCurrentQuery = state.queryKey === queryKey;
   const clearItems = () => {

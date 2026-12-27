@@ -30,6 +30,10 @@ import {
 } from '../services/employeeActivityService';
 
 async function runTests() {
+  if (process.env.NODE_ENV === 'production' || !process.argv.slice(2).includes('--confirm-non-prod')) {
+    console.error('❌ Refusing to run testActivityLogRegression.ts without --confirm-non-prod (and never in production).');
+    process.exit(1);
+  }
   console.log('🔗 Connecting to MongoDB...');
   await mongoose.connect(process.env.MONGODB_URI);
   console.log('✅ Connected.\n');
@@ -271,8 +275,11 @@ async function runTests() {
     console.log('🎉 ALL 5 COMPREHENSIVE REGRESSION TESTS PASSED CLEANLY!');
   } finally {
     console.log('🧹 Cleaning up test data...');
+    const testEmpIds = await Employee.find({
+      createdByAdmin: { $in: [testTenantAId, testTenantBId] }
+    }).distinct('_id');
+    await Session.deleteMany({ user: { $in: testEmpIds } });
     await Employee.deleteMany({ createdByAdmin: { $in: [testTenantAId, testTenantBId] } });
-    await Session.deleteMany({ user: { $in: await Employee.find({ createdByAdmin: testTenantAId }).distinct('_id') } });
     await Payment.deleteMany({ tenantId: { $in: [testTenantAId, testTenantBId] } });
     await Invoice.deleteMany({ tenantId: { $in: [testTenantAId, testTenantBId] } });
     await Customer.deleteMany({ tenantId: { $in: [testTenantAId, testTenantBId] } });

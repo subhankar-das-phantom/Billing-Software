@@ -3,6 +3,7 @@ const router = express.Router();
 const {
   getCollections,
   createPayment,
+  createFifoPayments,
   getPayments,
   getPayment,
   getPaymentsByCustomer,
@@ -14,6 +15,7 @@ const { exportCollections } = require('../controllers/collectionExportController
 const { protect, adminOnly, requirePermission } = require('../middleware/auth');
 const { 
   createPaymentValidator, 
+  createFifoPaymentValidator,
   updatePaymentValidator, 
   mongoIdParam, 
   validateMongoIdParam,
@@ -27,10 +29,11 @@ router.use(protect);
 router.use(checkSubscription);
 router.use(checkFeatureAccess(Feature.PAYMENTS));
 
-// Collections routes (must be before /:id to avoid param collision)
+// Collections & FIFO routes (must be before /:id to avoid param collision)
 router.get('/export', requirePermission('collections', 'view', 'payments'), exportCollections);
 router.get('/collections/export', requirePermission('collections', 'view', 'payments'), exportCollections);
 router.get('/collections', requirePermission('collections', 'view', 'payments'), getCollections);
+router.post('/fifo', checkWriteAccess, requirePermission('payments', 'create'), createFifoPaymentValidator, createFifoPayments);
 
 // Payment routes
 router.route('/')

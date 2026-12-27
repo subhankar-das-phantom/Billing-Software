@@ -73,6 +73,23 @@ function getInvoiceItemTotal(item) {
  * Standard Sheet Invoice (A4 / A5 Sheet)
  * Restores 100% parity with legacy invoice layout and conditional details.
  */
+const ALIGN_CLASS_MAP = {
+  left: 'text-left',
+  center: 'text-center',
+  right: 'text-right'
+};
+
+function getCanonicalInvoiceRounding(totals = {}) {
+  const hasStoredRoundOff = totals?.roundOff !== undefined && totals?.roundOff !== null;
+  const rawStoredNet = Number(totals?.netTotal) || 0;
+  const netTotal = Math.round(Number(totals?.finalTotal ?? rawStoredNet));
+  const roundOff = hasStoredRoundOff
+    ? (Number(totals.roundOff) || 0)
+    : Number((netTotal - rawStoredNet).toFixed(2));
+  const roundSign = roundOff >= 0 ? `+₹${roundOff.toFixed(2)}` : `-₹${Math.abs(roundOff).toFixed(2)}`;
+  return { netTotal, roundOff, roundSign };
+}
+
 function SheetInvoiceCopy({
   invoice,
   format = PRINT_FORMATS.A4,
@@ -83,10 +100,7 @@ function SheetInvoiceCopy({
   columns = null,
   enableBatchTracking = false
 }) {
-  const netTotal = Math.round(invoice.totals?.netTotal || 0);
-  const rawNet = invoice.totals?.netTotal || 0;
-  const roundDiff = netTotal - rawNet;
-  const roundSign = roundDiff >= 0 ? `+₹${roundDiff.toFixed(2)}` : `-₹${Math.abs(roundDiff).toFixed(2)}`;
+  const { netTotal, roundSign } = getCanonicalInvoiceRounding(invoice.totals);
   const isIGST = Boolean(invoice.isIGST || (Number(invoice.totals?.totalIGST) || 0) > 0);
   const totalIGST = Number(invoice.totals?.totalIGST ?? invoice.totals?.totalGST) || 0;
 
@@ -218,7 +232,7 @@ function SheetInvoiceCopy({
               {activeColumns.map((col, i) => (
                 <th
                   key={col.key}
-                  className={`${i < activeColumns.length - 1 ? 'border-r border-black' : ''} ${isDoubleCopy ? 'p-0.5' : 'py-1 px-1.5'} font-bold text-${col.align}`}
+                  className={`${i < activeColumns.length - 1 ? 'border-r border-black' : ''} ${isDoubleCopy ? 'p-0.5' : 'py-1 px-1.5'} font-bold ${ALIGN_CLASS_MAP[col.align] || 'text-left'}`}
                   style={{ width: col.width }}
                 >
                   {col.label}
@@ -240,7 +254,7 @@ function SheetInvoiceCopy({
                 {activeColumns.map((col, i) => (
                   <td
                     key={col.key}
-                    className={`${i < activeColumns.length - 1 ? 'border-r border-black' : ''} ${isDoubleCopy ? 'p-0.5' : 'py-1 px-1.5'} font-bold text-${col.align}`}
+                    className={`${i < activeColumns.length - 1 ? 'border-r border-black' : ''} ${isDoubleCopy ? 'p-0.5' : 'py-1 px-1.5'} font-bold ${ALIGN_CLASS_MAP[col.align] || 'text-left'}`}
                   >
                     {col.renderCell ? col.renderCell(item) : col.render(item, { enableBatchTracking })}
                   </td>
@@ -318,7 +332,7 @@ function SheetInvoiceCopy({
                 </tr>
                 <tr className="border-t border-black">
                   <td className="py-0.5 font-bold">NET:</td>
-                  <td className={`text-right font-bold ${isDoubleCopy ? 'text-[12px]' : 'text-[14px]'}`}>₹{netTotal}</td>
+                  <td className={`text-right font-bold ${isDoubleCopy ? 'text-[12px]' : 'text-[14px]'}`}>₹{netTotal.toLocaleString('en-IN')}</td>
                 </tr>
               </tbody>
             </table>
@@ -346,7 +360,7 @@ function SheetInvoiceCopy({
  * Independent POS receipt layout — untouched by sheet column toggles.
  */
 function Thermal80Invoice({ invoice, admin, customerOutstanding }) {
-  const netTotal = Math.round(invoice.totals?.netTotal || 0);
+  const { netTotal, roundSign } = getCanonicalInvoiceRounding(invoice.totals);
   const isIGST = Boolean(invoice.isIGST || (Number(invoice.totals?.totalIGST) || 0) > 0);
   const totalIGST = Number(invoice.totals?.totalIGST ?? invoice.totals?.totalGST) || 0;
 
@@ -388,7 +402,7 @@ function Thermal80Invoice({ invoice, admin, customerOutstanding }) {
           <span>{formatDate(invoice.invoiceDate)}</span>
         </div>
         <div className="flex justify-between">
-          <span>Customer: <strong>{invoice.customer?.customerName || 'Walk-in'}</strong></span>
+          <span>Customer: <strong>{invoice.customer?.customerName || invoice.customer?.name || 'Walk-in'}</strong></span>
           {invoice.customer?.phone && <span>Ph: {invoice.customer.phone}</span>}
         </div>
       </div>
@@ -465,9 +479,13 @@ function Thermal80Invoice({ invoice, admin, customerOutstanding }) {
             </div>
           </>
         )}
+        <div className="flex justify-between">
+          <span>Round Off:</span>
+          <span>{roundSign}</span>
+        </div>
         <div className="flex justify-between font-bold text-[11px] pt-1 border-t border-black" style={{ color: '#000000' }}>
           <span>NET AMOUNT:</span>
-          <span>₹{netTotal}</span>
+          <span>₹{netTotal.toLocaleString('en-IN')}</span>
         </div>
       </div>
 
@@ -490,7 +508,7 @@ function Thermal80Invoice({ invoice, admin, customerOutstanding }) {
  * Independent POS receipt layout — untouched by sheet column toggles.
  */
 function Thermal58Invoice({ invoice, admin }) {
-  const netTotal = Math.round(invoice.totals?.netTotal || 0);
+  const { netTotal, roundSign } = getCanonicalInvoiceRounding(invoice.totals);
   const isIGST = Boolean(invoice.isIGST || (Number(invoice.totals?.totalIGST) || 0) > 0);
   const taxTotal = isIGST
     ? (Number(invoice.totals?.totalIGST ?? invoice.totals?.totalGST) || 0)
@@ -530,7 +548,7 @@ function Thermal58Invoice({ invoice, admin }) {
           <span>{formatDate(invoice.invoiceDate)}</span>
         </div>
         <div className="truncate font-semibold">
-          To: {invoice.customer?.customerName || 'Walk-in'}
+          To: {invoice.customer?.customerName || invoice.customer?.name || 'Walk-in'}
         </div>
       </div>
 
@@ -564,9 +582,13 @@ function Thermal58Invoice({ invoice, admin }) {
           <span>{isIGST ? 'IGST:' : 'Taxes:'}</span>
           <span>₹{taxTotal.toFixed(2)}</span>
         </div>
+        <div className="flex justify-between">
+          <span>Round Off:</span>
+          <span>{roundSign}</span>
+        </div>
         <div className="flex justify-between font-bold text-[10px] pt-0.5 border-t border-black" style={{ color: '#000000' }}>
           <span>NET:</span>
-          <span>₹{netTotal}</span>
+          <span>₹{netTotal.toLocaleString('en-IN')}</span>
         </div>
       </div>
 

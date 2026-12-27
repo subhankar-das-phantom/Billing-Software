@@ -52,6 +52,10 @@ async function assignTierToAccount(email: string, planCode: PlanCode) {
 }
 
 async function run() {
+  if (process.env.NODE_ENV === 'production' || !process.argv.slice(2).includes('--confirm-non-prod')) {
+    console.error('❌ Refusing to run seedTestAccountsSubscriptions.ts without --confirm-non-prod (and never in production).');
+    process.exit(1);
+  }
   await mongoose.connect(process.env.MONGODB_URI);
   console.log('MongoDB connected\n');
 

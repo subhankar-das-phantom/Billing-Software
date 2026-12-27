@@ -451,6 +451,7 @@ export default function RegisterPage() {
                           to="/privacy-policy"
                           className="relative z-20 font-semibold text-[var(--be-copper)] hover:text-[var(--be-copper-hover)] underline underline-offset-4 transition-colors"
                           target="_blank"
+                          rel="noopener noreferrer"
                           onClick={(e) => e.stopPropagation()}
                         >
                           Privacy Policy
@@ -460,6 +461,7 @@ export default function RegisterPage() {
                           to="/terms"
                           className="relative z-20 font-semibold text-[var(--be-copper)] hover:text-[var(--be-copper-hover)] underline underline-offset-4 transition-colors"
                           target="_blank"
+                          rel="noopener noreferrer"
                           onClick={(e) => e.stopPropagation()}
                         >
                           Terms &amp; Conditions

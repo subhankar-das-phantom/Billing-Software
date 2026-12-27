@@ -91,15 +91,37 @@ export function serializePublicInvoice(
   distributorInfo: any,
   rawToken: string,
   invoiceColumns?: string[],
-  allowPublicPrint: boolean = false
+  allowPublicPrint: boolean = false,
+  creditNoteTotal: number = 0
 ): IPublicInvoiceDTO {
+  const round2 = (n: number) => {
+    const num = Number(n);
+    if (!Number.isFinite(num)) return 0;
+    const r = Math.sign(num) * Math.round((Math.abs(num) + 1e-10) * 100) / 100;
+    return Object.is(r, -0) ? 0 : r;
+  };
   const isCancelled = invoice.status === 'Cancelled';
   const isIGST = Boolean(invoice.isIGST || (Number(invoice.totals?.totalIGST) || 0) > 0);
-  const rawNetTotal = Math.round(((Number(invoice.totals?.netTotal) || 0) + Number.EPSILON) * 100) / 100;
-  const paidAmount = Math.round(((Number(invoice.paidAmount) || 0) + Number.EPSILON) * 100) / 100;
-  const finalTotal = Math.round(rawNetTotal);
-  const roundOff = Math.round(((finalTotal - rawNetTotal) + Number.EPSILON) * 100) / 100;
-  const dueAmount = isCancelled ? 0 : Math.max(0, finalTotal - paidAmount);
+  const hasStoredRoundOff = invoice.totals?.roundOff !== undefined && invoice.totals?.roundOff !== null;
+  let rawNetTotal: number;
+  let finalTotal: number;
+  let roundOff: number;
+
+  if (hasStoredRoundOff) {
+    finalTotal = round2(Number(invoice.totals?.netTotal) || 0);
+    roundOff = round2(Number(invoice.totals?.roundOff) || 0);
+    rawNetTotal = invoice.totals?.rawNetTotal !== undefined && invoice.totals?.rawNetTotal !== null
+      ? round2(Number(invoice.totals.rawNetTotal))
+      : round2(finalTotal - roundOff);
+  } else {
+    rawNetTotal = round2(Number(invoice.totals?.netTotal) || 0);
+    finalTotal = Math.round(rawNetTotal);
+    roundOff = round2(finalTotal - rawNetTotal);
+  }
+
+  const paidAmount = round2(Number(invoice.paidAmount) || 0);
+  const cnTotal = round2(Number(creditNoteTotal) || 0);
+  const dueAmount = isCancelled ? 0 : Math.max(0, round2(finalTotal - paidAmount - cnTotal));
   const amountInWords = invoice.totals?.amountInWords || numberToWords(finalTotal);
 
   // Strictly prioritize the invoice's own distributor snapshot over external business details

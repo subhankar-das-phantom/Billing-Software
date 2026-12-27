@@ -303,21 +303,23 @@ exports.updateProduct = async (req, res, next) => {
       unit
     } = req.body;
 
+    const updatePayload = {
+      productName,
+      hsnCode,
+      manufacturer,
+      oldMRP,
+      newMRP,
+      rate,
+      gstPercentage,
+      unit,
+      lastUpdatedBy: getAttribution(req)
+    };
+    if (batchNo !== undefined) updatePayload.batchNo = batchNo || '';
+    if (expiryDate !== undefined) updatePayload.expiryDate = expiryDate || null;
+
     product = await Product.findOneAndUpdate(
       { _id: req.params.id, tenantId },
-      {
-        productName,
-        hsnCode,
-        manufacturer,
-        batchNo: batchNo || '',
-        expiryDate: expiryDate || null,
-        oldMRP,
-        newMRP,
-        rate,
-        gstPercentage,
-        unit,
-        lastUpdatedBy: getAttribution(req)
-      },
+      updatePayload,
       { new: true, runValidators: true }
     );
 
@@ -337,6 +339,7 @@ exports.updateProduct = async (req, res, next) => {
 // @route   PUT /api/products/:id/stock
 // @access  Private
 exports.adjustStock = async (req, res, next) => {
+  const session = await mongoose.startSession();
   try {
     const { quantity, type, reason } = req.body;
     const tenantId = getTenantId(req);
@@ -345,7 +348,7 @@ exports.adjustStock = async (req, res, next) => {
     await assertFreeStockMutationAllowed(tenantId);
     
     // Validate required fields
-    if (quantity === undefined || quantity === null || quantity <= 0) {
+    if (quantity === undefined || quantity === null || Number(quantity) <= 0) {
       return res.status(400).json({ 
         success: false, 
         message: 'Valid quantity is required' 
@@ -359,76 +362,94 @@ exports.adjustStock = async (req, res, next) => {
       });
     }
 
-    const adjustment = type === 'in' ? quantity : -quantity;
+    const numericQty = Number(quantity);
+    const adjustment = type === 'in' ? numericQty : -numericQty;
 
-    // Build the filter — for stock-out, guard against negative stock atomically
     const filter = {
       _id: req.params.id,
       tenantId
     };
     if (type === 'out') {
-      filter.currentStockQty = { $gte: quantity };
+      filter.currentStockQty = { $gte: numericQty };
     }
 
-    // Read current product first to get previousQty for stockHistory
-    const currentProduct = await Product.findOne({ _id: req.params.id, tenantId });
-    if (!currentProduct) {
-      return res.status(404).json({ success: false, message: 'Product not found' });
-    }
+    const runAdjustment = async (activeSession) => {
+      const existsQuery = Product.findOne({ _id: req.params.id, tenantId }).select('_id currentStockQty rate');
+      if (activeSession) existsQuery.session(activeSession);
+      const currentProduct = await existsQuery;
+      if (!currentProduct) {
+        const err = new Error('Product not found');
+        err.statusCode = 404;
+        throw err;
+      }
 
-    const previousQty = currentProduct.currentStockQty;
-    const newQty = previousQty + adjustment;
+      const updateOpts = { new: true, runValidators: true, ...(activeSession ? { session: activeSession } : {}) };
+      const updated = await Product.findOneAndUpdate(
+        filter,
+        {
+          $inc: { currentStockQty: adjustment, stockVersion: 1 },
+          $set: { lastUpdatedBy: getAttribution(req) }
+        },
+        updateOpts
+      );
 
-    // Validate stock won't go negative (pre-check for better error message)
-    if (newQty < 0) {
-      return res.status(400).json({ 
-        success: false, 
-        message: 'Insufficient stock. Cannot remove more than available quantity.' 
-      });
-    }
+      if (!updated) {
+        const err = new Error('Insufficient stock. Cannot remove more than available quantity.');
+        err.statusCode = 400;
+        throw err;
+      }
 
-    console.log('[DEBUG] Executing adjustStock with $inc:', { currentStockQty: adjustment, stockVersion: 1 });
-    // Atomic update: $inc both currentStockQty and stockVersion in the same operation
-    const product = await Product.findOneAndUpdate(
-      filter,
-      {
-        $inc: { currentStockQty: adjustment, stockVersion: 1 },
-        $push: {
-          stockHistory: {
-            type: 'adjustment',
-            changeQty: adjustment,
-            previousQty,
-            newQty,
-            reference: reason || 'Stock adjustment',
-            timestamp: new Date(),
-            adjustedBy: getAttribution(req)
+      const previousQty = updated.currentStockQty - adjustment;
+      const newQty = updated.currentStockQty;
+
+      await Product.updateOne(
+        { _id: updated._id, tenantId },
+        {
+          $push: {
+            stockHistory: {
+              type: 'adjustment',
+              changeQty: adjustment,
+              previousQty,
+              newQty,
+              reference: reason || 'Stock adjustment',
+              timestamp: new Date(),
+              adjustedBy: getAttribution(req)
+            }
           }
         },
-        $set: { lastUpdatedBy: getAttribution(req) }
-      },
-      { new: true, runValidators: true }
-    );
+        activeSession ? { session: activeSession } : {}
+      );
 
-    // If product is null, the guard condition failed (concurrent stock-out race)
-    if (!product) {
-      return res.status(400).json({ 
-        success: false, 
-        message: 'Insufficient stock. Cannot remove more than available quantity.' 
+      await recordStockMovement({
+        tenantId,
+        productId: updated._id,
+        batchId: null,
+        type: type === 'in' ? 'MANUAL_ADJUSTMENT_IN' : 'MANUAL_ADJUSTMENT_OUT',
+        quantity: Math.abs(adjustment),
+        rate: updated.rate || 0,
+        totalValue: (updated.rate || 0) * Math.abs(adjustment),
+        referenceType: 'ProductAdjustment',
+        referenceId: String(updated._id),
+        createdBy: getAttribution(req)
+      }, activeSession || undefined);
+
+      return updated;
+    };
+
+    let product;
+    try {
+      await session.withTransaction(async () => {
+        product = await runAdjustment(session);
       });
+    } catch (txErr) {
+      if (txErr.statusCode) throw txErr;
+      const msg = String(txErr.message || '');
+      if (msg.includes('Transaction numbers are only allowed') || msg.includes('replica set')) {
+        product = await runAdjustment(null);
+      } else {
+        throw txErr;
+      }
     }
-
-    await recordStockMovement({
-      tenantId,
-      productId: product._id,
-      batchId: null,
-      type: type === 'in' ? 'MANUAL_ADJUSTMENT_IN' : 'MANUAL_ADJUSTMENT_OUT',
-      quantity: Math.abs(adjustment),
-      rate: product.rate || 0,
-      totalValue: (product.rate || 0) * Math.abs(adjustment),
-      referenceType: 'ProductAdjustment',
-      referenceId: String(product._id),
-      createdBy: getAttribution(req)
-    });
 
     // Track employee activity
     trackActivity(req, ACTIVITY_TYPES.STOCK_ADJUSTED);
@@ -438,7 +459,15 @@ exports.adjustStock = async (req, res, next) => {
       product
     });
   } catch (error) {
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({
+        success: false,
+        message: error.message
+      });
+    }
     next(error);
+  } finally {
+    session.endSession();
   }
 };
 
@@ -502,7 +531,8 @@ exports.getLowStock = async (req, res, next) => {
 // Valid stock history types from the schema
 const VALID_STOCK_HISTORY_TYPES = [
   'invoice', 'invoice_edit', 'invoice_edit_reversal',
-  'invoice_cancelled', 'adjustment', 'opening', 'sales_return'
+  'invoice_cancelled', 'adjustment', 'opening', 'sales_return',
+  'purchase', 'purchase_edit', 'purchase_edit_reversal', 'purchase_cancelled'
 ];
 
 // @desc    Get paginated stock history for a product

@@ -140,8 +140,14 @@ export default function InvoiceViewPage() {
   // Single canonical source of truth for column definitions
   const ALL_COLUMNS = ALL_INVOICE_COLUMNS;
 
-  // Clean up legacy localStorage key — DB is the single source of truth
-  localStorage.removeItem('invoiceColumns');
+  // Clean up legacy localStorage key once on mount — DB is the single source of truth
+  useEffect(() => {
+    try {
+      localStorage.removeItem('invoiceColumns');
+    } catch {
+      // Ignore storage access errors
+    }
+  }, []);
 
   const visibleColumns = user?.preferences?.invoiceColumns ?? DEFAULT_INVOICE_COLUMNS;
 
@@ -904,6 +910,11 @@ export default function InvoiceViewPage() {
               <div className="p-3 bg-slate-800/50 rounded-xl border border-slate-700/50">
                 <p className="text-xs text-slate-400 mb-1">Invoice Total</p>
                 <p className="text-lg font-bold text-slate-100">{formatCurrency(invoice.totals?.netTotal)}</p>
+                {Number(invoice.totals?.roundOff) !== 0 && invoice.totals?.roundOff !== undefined && (
+                  <p className="text-[11px] font-mono text-slate-400 mt-0.5">
+                    Round Off: {Number(invoice.totals.roundOff) >= 0 ? `+₹${Number(invoice.totals.roundOff).toFixed(2)}` : `-₹${Math.abs(Number(invoice.totals.roundOff)).toFixed(2)}`}
+                  </p>
+                )}
               </div>
               <div className="p-3 bg-slate-800/50 rounded-xl border border-slate-700/50">
                 <p className="text-xs text-slate-400 mb-1">Paid Amount</p>

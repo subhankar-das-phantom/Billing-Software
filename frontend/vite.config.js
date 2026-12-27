@@ -26,8 +26,9 @@ function dynamicSeoPlugin(env) {
           (cleanUrl.startsWith('/docs/') && cleanUrl.endsWith('.md'))
 
         if (isPublicMarkdown) {
-          const filePath = path.resolve(__dirname, 'public', cleanUrl.slice(1))
-          if (fs.existsSync(filePath)) {
+          const publicDir = path.resolve(__dirname, 'public')
+          const filePath = path.resolve(publicDir, cleanUrl.slice(1))
+          if (filePath.startsWith(publicDir + path.sep) && fs.existsSync(filePath)) {
             const domain = (env.VITE_FRONTEND_URL || 'http://localhost:3000').replace(/\/+$/, '')
             const content = fs.readFileSync(filePath, 'utf8').replace(/%DOMAIN%/g, domain)
             res.setHeader('Content-Type', 'text/markdown; charset=utf-8')
