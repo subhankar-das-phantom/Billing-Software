@@ -136,8 +136,8 @@ const createProductValidator = [
     .isFloat({ min: 0 })
     .withMessage('Rate must be a positive number'),
   body('gstPercentage')
-    .isFloat({ min: 0, max: 100 })
-    .withMessage('GST percentage must be between 0 and 100'),
+    .isIn([0, 5, 12, 18, 28, '0', '5', '12', '18', '28'])
+    .withMessage('GST percentage must be one of 0, 5, 12, 18, or 28'),
   body('openingStockQty')
     .optional()
     .isInt({ min: 0 })
@@ -163,10 +163,10 @@ const updateProductValidator = [
     .optional()
     .isFloat({ min: 0 })
     .withMessage('Rate must be a positive number'),
-  body('gstRate')
+  body('gstPercentage')
     .optional()
-    .isFloat({ min: 0, max: 100 })
-    .withMessage('GST rate must be between 0 and 100'),
+    .isIn([0, 5, 12, 18, 28, '0', '5', '12', '18', '28'])
+    .withMessage('GST percentage must be one of 0, 5, 12, 18, or 28'),
   validate
 ];
 
