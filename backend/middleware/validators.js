@@ -360,6 +360,45 @@ const createPaymentValidator = [
   validate
 ];
 
+const createFifoPaymentValidator = [
+  body('customerId')
+    .notEmpty()
+    .withMessage('Customer ID is required')
+    .isMongoId()
+    .withMessage('Invalid customer ID format'),
+  body('allocations')
+    .isArray({ min: 1, max: 100 })
+    .withMessage('Allocations must be a non-empty array (max 100 items)'),
+  body('allocations.*.type')
+    .isIn(['invoice', 'entry'])
+    .withMessage('Allocation type must be invoice or entry'),
+  body('allocations.*.id')
+    .isMongoId()
+    .withMessage('Invalid allocation target ID'),
+  body('allocations.*.amount')
+    .isFloat({ min: 0.01 })
+    .withMessage('Allocation amount must be greater than 0'),
+  body('paymentMethod')
+    .optional()
+    .isIn(['Cash', 'UPI', 'Bank Transfer', 'Cheque', 'NEFT/RTGS'])
+    .withMessage('Invalid payment method'),
+  body('paymentDate')
+    .optional({ checkFalsy: true })
+    .isISO8601()
+    .withMessage('Invalid payment date format'),
+  body('referenceNumber')
+    .optional()
+    .trim()
+    .isLength({ max: 100 })
+    .withMessage('Reference number cannot exceed 100 characters'),
+  body('notes')
+    .optional()
+    .trim()
+    .isLength({ max: 1000 })
+    .withMessage('Notes cannot exceed 1000 characters'),
+  validate
+];
+
 const updatePaymentValidator = [
   param('id')
     .isMongoId()
@@ -549,6 +588,7 @@ module.exports = {
   
   // Payments
   createPaymentValidator,
+  createFifoPaymentValidator,
   updatePaymentValidator,
   
   // Credit Notes

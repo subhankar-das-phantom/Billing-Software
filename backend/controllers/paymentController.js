@@ -739,6 +739,322 @@ exports.createPayment = async (req, res, next) => {
   }
 };
 
+// @desc    Record FIFO payments in parallel atomically (creates distinct Payment/ManualEntry records per target)
+// @route   POST /api/payments/fifo
+// @access  Private
+exports.createFifoPayments = async (req, res, next) => {
+  const session = await mongoose.startSession();
+  try {
+    const { customerId, allocations, paymentDate, paymentMethod, referenceNumber, notes } = req.body;
+    const tenantId = getTenantId(req);
+
+    if (!Array.isArray(allocations) || allocations.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'At least one allocation is required'
+      });
+    }
+
+    // Reject duplicate (type, id) pairs and invalid amounts up front
+    const seenKeys = new Set();
+    const normalizedAllocations = [];
+    for (const alloc of allocations) {
+      const type = alloc?.type;
+      const idStr = String(alloc?.id || '');
+      const amt = getRoundedNumber(alloc?.amount);
+      if (!['invoice', 'entry'].includes(type) || !mongoose.Types.ObjectId.isValid(idStr)) {
+        return res.status(400).json({ success: false, message: 'Invalid allocation entry' });
+      }
+      if (amt <= 0) {
+        return res.status(400).json({ success: false, message: 'All allocation amounts must be greater than 0' });
+      }
+      const key = `${type}:${idStr}`;
+      if (seenKeys.has(key)) {
+        return res.status(400).json({ success: false, message: 'Duplicate allocation target in FIFO payload' });
+      }
+      seenKeys.add(key);
+      normalizedAllocations.push({ type, id: new mongoose.Types.ObjectId(idStr), idStr, amount: amt });
+    }
+
+    const customerObjId = new mongoose.Types.ObjectId(String(customerId));
+    const invoiceIds = normalizedAllocations.filter(a => a.type === 'invoice').map(a => a.id);
+    const entryIds = normalizedAllocations.filter(a => a.type === 'entry').map(a => a.id);
+    const resolvedDate = resolvePaymentDate(paymentDate);
+    const resolvedMethod = paymentMethod || 'Cash';
+    const resolvedRef = referenceNumber || '';
+    const resolvedNotes = notes || '';
+    const attribution = getAttribution(req);
+
+    let createdPayments = [];
+    let createdManualEntries = [];
+    let totalAllocated = 0;
+    let totalInvoiceAmount = 0;
+    let updatedCustomerBalance = 0;
+
+    const executeFifo = async (activeSession) => {
+      const sessionOpt = activeSession ? { session: activeSession } : {};
+
+      const customerQuery = Customer.findOne({ _id: customerObjId, tenantId });
+      if (activeSession) customerQuery.session(activeSession);
+
+      const invoicesQuery = invoiceIds.length > 0
+        ? Invoice.find({ _id: { $in: invoiceIds }, tenantId })
+        : Promise.resolve([]);
+      if (invoiceIds.length > 0 && activeSession) invoicesQuery.session(activeSession);
+
+      const cnAgg = invoiceIds.length > 0
+        ? CreditNote.aggregate([
+            { $match: { tenantId, invoiceId: { $in: invoiceIds } } },
+            { $group: { _id: '$invoiceId', total: { $sum: { $ifNull: ['$totals.netTotal', 0] } } } }
+          ])
+        : Promise.resolve([]);
+      if (invoiceIds.length > 0 && activeSession) cnAgg.session(activeSession);
+
+      const entriesQuery = entryIds.length > 0
+        ? ManualEntry.find({ _id: { $in: entryIds }, tenantId })
+        : Promise.resolve([]);
+      if (entryIds.length > 0 && activeSession) entriesQuery.session(activeSession);
+
+      // Batched parallel reads (zero N+1)
+      const [customer, invoices, cnRows, entries] = await Promise.all([
+        customerQuery,
+        invoicesQuery,
+        cnAgg,
+        entriesQuery
+      ]);
+
+      if (!customer) {
+        const err = new Error('Associated customer not found');
+        err.statusCode = 404;
+        throw err;
+      }
+      if (customer.isActive === false) {
+        const err = new Error('Cannot record payment for an inactive customer');
+        err.statusCode = 400;
+        throw err;
+      }
+
+      const invoiceMap = new Map(invoices.map(inv => [inv._id.toString(), inv]));
+      const cnMap = new Map(cnRows.map(row => [row._id.toString(), getRoundedNumber(row.total)]));
+      const entryMap = new Map(entries.map(en => [en._id.toString(), en]));
+
+      const paymentDocs = [];
+      const invoiceBulkOps = [];
+      const meAdjustmentDocs = [];
+      const meParentBulkOps = [];
+      let sumAllocated = 0;
+      let sumInvoiceAmt = 0;
+
+      for (const alloc of normalizedAllocations) {
+        if (alloc.type === 'invoice') {
+          const invoice = invoiceMap.get(alloc.idStr);
+          if (!invoice) {
+            const err = new Error('One or more selected invoices were not found');
+            err.statusCode = 404;
+            throw err;
+          }
+          if (String(invoice.customer?._id) !== String(customerObjId)) {
+            const err = new Error(`Invoice ${invoice.invoiceNumber} does not belong to the selected customer`);
+            err.statusCode = 400;
+            throw err;
+          }
+          if (invoice.status === 'Cancelled') {
+            const err = new Error(`Cannot record payment for cancelled invoice ${invoice.invoiceNumber}`);
+            err.statusCode = 400;
+            throw err;
+          }
+
+          const cnTotal = cnMap.get(alloc.idStr) || 0;
+          const netTotal = getRoundedNumber(invoice.totals?.netTotal);
+          const currentPaid = getRoundedNumber(invoice.paidAmount);
+          const remaining = Math.max(0, round2(netTotal - currentPaid - cnTotal));
+          if (remaining <= 0) {
+            const err = new Error(`Invoice ${invoice.invoiceNumber} is already fully paid or settled by credit notes`);
+            err.statusCode = 400;
+            throw err;
+          }
+          if (alloc.amount > remaining) {
+            const err = new Error(`Amount (₹${alloc.amount}) for invoice ${invoice.invoiceNumber} exceeds remaining balance (₹${remaining})`);
+            err.statusCode = 400;
+            throw err;
+          }
+
+          const newPaidAmount = getRoundedNumber(currentPaid + alloc.amount);
+          const newPaymentStatus = derivePaymentStatus(netTotal, newPaidAmount, cnTotal);
+
+          paymentDocs.push({
+            tenantId,
+            invoice: invoice._id,
+            customer: customerObjId,
+            amount: alloc.amount,
+            paymentDate: resolvedDate,
+            paymentMethod: resolvedMethod,
+            referenceNumber: resolvedRef,
+            notes: resolvedNotes,
+            invoiceSnapshot: {
+              invoiceNumber: invoice.invoiceNumber,
+              invoiceDate: invoice.invoiceDate,
+              netTotal: invoice.totals?.netTotal
+            },
+            createdBy: attribution
+          });
+
+          invoiceBulkOps.push({
+            updateOne: {
+              filter: { _id: invoice._id, tenantId, status: { $ne: 'Cancelled' } },
+              update: {
+                $inc: { paidAmount: alloc.amount },
+                $set: { paymentStatus: newPaymentStatus }
+              }
+            }
+          });
+
+          sumInvoiceAmt = round2(sumInvoiceAmt + alloc.amount);
+          sumAllocated = round2(sumAllocated + alloc.amount);
+        } else {
+          const entry = entryMap.get(alloc.idStr);
+          if (!entry) {
+            const err = new Error('One or more selected manual entries were not found');
+            err.statusCode = 404;
+            throw err;
+          }
+          if (String(entry.customer) !== String(customerObjId)) {
+            const err = new Error('Manual entry does not belong to the selected customer');
+            err.statusCode = 400;
+            throw err;
+          }
+          if (entry.paymentType !== 'Credit' || !['opening_balance', 'manual_bill'].includes(entry.entryType)) {
+            const err = new Error('Selected manual entry cannot accept payments');
+            err.statusCode = 400;
+            throw err;
+          }
+
+          const remaining = round2(getRoundedNumber(entry.amount) - getRoundedNumber(entry.paidAmount));
+          if (remaining <= 0) {
+            const err = new Error('Selected manual entry is already fully paid');
+            err.statusCode = 400;
+            throw err;
+          }
+          if (alloc.amount > remaining) {
+            const err = new Error(`Amount (₹${alloc.amount}) exceeds remaining balance (₹${remaining}) on manual entry`);
+            err.statusCode = 400;
+            throw err;
+          }
+
+          meAdjustmentDocs.push({
+            tenantId,
+            customer: customerObjId,
+            entryType: 'payment_adjustment',
+            paymentType: 'Cash',
+            amount: alloc.amount,
+            entryDate: resolvedDate,
+            description: `Payment for ${entry.entryType === 'opening_balance' ? 'Opening Balance' : 'Manual Bill'}`,
+            notes: resolvedNotes,
+            paymentMethod: resolvedMethod,
+            referenceNumber: resolvedRef,
+            parentEntry: entry._id,
+            customerSnapshot: {
+              customerName: customer.customerName,
+              phone: customer.phone,
+              outstandingBefore: customer.outstandingBalance || 0
+            },
+            createdBy: attribution
+          });
+
+          meParentBulkOps.push({
+            updateOne: {
+              filter: {
+                _id: entry._id,
+                tenantId,
+                paymentType: 'Credit',
+                entryType: { $in: ['opening_balance', 'manual_bill'] },
+                $expr: { $lte: [{ $add: [{ $ifNull: ['$paidAmount', 0] }, alloc.amount] }, { $add: ['$amount', 0.001] }] }
+              },
+              update: {
+                $inc: { paidAmount: alloc.amount }
+              }
+            }
+          });
+
+          sumAllocated = round2(sumAllocated + alloc.amount);
+        }
+      }
+
+      // Parallel independent writes — each invoice/entry gets its own distinct record
+      const [insertedPayments, invoiceBulkRes, insertedMEs, meParentBulkRes] = await Promise.all([
+        paymentDocs.length > 0 ? Payment.insertMany(paymentDocs, sessionOpt) : Promise.resolve([]),
+        invoiceBulkOps.length > 0 ? Invoice.bulkWrite(invoiceBulkOps, sessionOpt) : Promise.resolve(null),
+        meAdjustmentDocs.length > 0 ? ManualEntry.insertMany(meAdjustmentDocs, sessionOpt) : Promise.resolve([]),
+        meParentBulkOps.length > 0 ? ManualEntry.bulkWrite(meParentBulkOps, sessionOpt) : Promise.resolve(null)
+      ]);
+
+      if (invoiceBulkRes && invoiceBulkRes.modifiedCount !== invoiceBulkOps.length) {
+        const err = new Error('One or more invoices changed concurrently. Please refresh and try again.');
+        err.statusCode = 409;
+        throw err;
+      }
+      if (meParentBulkRes && meParentBulkRes.modifiedCount !== meParentBulkOps.length) {
+        const err = new Error('One or more manual entries changed concurrently or exceeded remaining balance. Please refresh and try again.');
+        err.statusCode = 409;
+        throw err;
+      }
+
+      // Single atomic customer balance decrement (avoids WriteConflict storms)
+      const updatedCustomer = await Customer.findOneAndUpdate(
+        { _id: customerObjId, tenantId },
+        { $inc: { outstandingBalance: -sumAllocated } },
+        { new: true, ...sessionOpt }
+      );
+
+      createdPayments = insertedPayments;
+      createdManualEntries = insertedMEs;
+      totalAllocated = sumAllocated;
+      totalInvoiceAmount = sumInvoiceAmt;
+      updatedCustomerBalance = updatedCustomer?.outstandingBalance ?? 0;
+    };
+
+    try {
+      await session.withTransaction(async () => {
+        await executeFifo(session);
+      });
+    } catch (txError) {
+      if (txError.statusCode) throw txError;
+      const isReplicaSetMissing =
+        txError.message?.includes('Transaction numbers are only allowed') ||
+        txError.message?.includes('replica set');
+      if (!isReplicaSetMissing) throw txError;
+      await executeFifo(null);
+    }
+
+    if (createdPayments.length > 0) {
+      trackActivity(req, ACTIVITY_TYPES.PAYMENT_RECORDED, {
+        amount: totalInvoiceAmount,
+        count: createdPayments.length
+      });
+    }
+
+    res.status(201).json({
+      success: true,
+      message: 'FIFO payments recorded successfully',
+      count: createdPayments.length + createdManualEntries.length,
+      totalAllocated,
+      payments: createdPayments,
+      manualEntries: createdManualEntries,
+      customerOutstandingBalance: updatedCustomerBalance
+    });
+  } catch (error) {
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({
+        success: false,
+        message: error.message
+      });
+    }
+    next(error);
+  } finally {
+    session.endSession();
+  }
+};
+
 // @desc    Get all payments
 // @route   GET /api/payments
 // @access  Private
