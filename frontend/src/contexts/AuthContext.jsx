@@ -156,6 +156,23 @@ export const AuthProvider = ({ children }) => {
     try { queryClient.clear(); } catch {}
   };
 
+  const clearBannerSessionKeys = () => {
+    try {
+      sessionStorage.removeItem('dismissed_subscription_banner');
+      sessionStorage.removeItem('copied_promo_code');
+      const promoKeys = [];
+      for (let i = 0; i < sessionStorage.length; i++) {
+        const key = sessionStorage.key(i);
+        if (key && key.startsWith('dismissed_promo_')) {
+          promoKeys.push(key);
+        }
+      }
+      promoKeys.forEach((key) => sessionStorage.removeItem(key));
+    } catch (err) {
+      console.warn('Failed to clear banner session keys:', err);
+    }
+  };
+
   const clearSessionStorageKeys = () => {
     localStorage.removeItem('token');
     localStorage.removeItem('admin');
@@ -166,6 +183,7 @@ export const AuthProvider = ({ children }) => {
     localStorage.removeItem('isDemoMode');
     localStorage.removeItem('cached_subscription');
     sessionStorage.removeItem('redirectAfterLogin');
+    clearBannerSessionKeys();
   };
 
   useEffect(() => {
@@ -224,6 +242,8 @@ export const AuthProvider = ({ children }) => {
         localStorage.removeItem('admin');
         localStorage.removeItem('user');
         localStorage.removeItem('userRole');
+        localStorage.removeItem('cached_subscription');
+        clearBannerSessionKeys();
         setAdmin(null);
         setUser(null);
         setUserRole(null);
@@ -277,6 +297,7 @@ export const AuthProvider = ({ children }) => {
           localStorage.removeItem('user');
           localStorage.removeItem('isDemoMode');
           localStorage.removeItem('cached_subscription');
+          clearBannerSessionKeys();
           localStorage.setItem('admin', JSON.stringify(data.admin));
           localStorage.setItem('userRole', 'admin');
           setAdmin(data.admin);
@@ -297,6 +318,7 @@ export const AuthProvider = ({ children }) => {
           localStorage.removeItem('admin');
           localStorage.removeItem('isDemoMode');
           localStorage.removeItem('cached_subscription');
+          clearBannerSessionKeys();
           localStorage.setItem('user', JSON.stringify(data.employee));
           localStorage.setItem('userRole', 'employee');
           setUser(data.employee);
@@ -351,6 +373,22 @@ export const AuthProvider = ({ children }) => {
   };
 
   const updateAdmin = (adminData) => {
+    const prevId = admin?._id || admin?.id || user?._id || user?.id || null;
+    const nextId = adminData?._id || adminData?.id || null;
+    const isAccountSwitch =
+      userRole !== 'admin' ||
+      localStorage.getItem('isDemoMode') === 'true' ||
+      (nextId && prevId && String(nextId) !== String(prevId)) ||
+      (!prevId && Boolean(nextId));
+
+    if (isAccountSwitch) {
+      clearClientCaches();
+      localStorage.removeItem('user');
+      localStorage.removeItem('isDemoMode');
+      localStorage.removeItem('cached_subscription');
+      clearBannerSessionKeys();
+    }
+
     localStorage.setItem('admin', JSON.stringify(adminData));
     localStorage.setItem('userRole', 'admin');
     setAdmin(adminData);
@@ -406,13 +444,17 @@ export const AuthProvider = ({ children }) => {
 
   const startDemoMode = useCallback(() => {
     clearClientCaches();
+    clearBannerSessionKeys();
     localStorage.removeItem('user');
     localStorage.setItem('isDemoMode', 'true');
     // Note: No 'token' in localStorage — demo mode is identified by isDemoMode flag.
     // The mock adapter intercepts all requests before they reach the network.
     localStorage.setItem('userRole', 'admin');
     localStorage.setItem('admin', JSON.stringify(DEMO_ADMIN));
-    localStorage.setItem('cached_subscription', JSON.stringify(DEMO_SUBSCRIPTION));
+    localStorage.setItem(
+      'cached_subscription',
+      JSON.stringify({ ownerKey: 'demo:admin', info: DEMO_SUBSCRIPTION }),
+    );
 
     setAdmin(DEMO_ADMIN);
     setUser(DEMO_ADMIN);

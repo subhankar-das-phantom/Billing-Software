@@ -106,7 +106,10 @@ export const authService = {
       // Clear auth data if user is not authenticated
       if (error.response?.status === 401) {
         localStorage.removeItem('admin');
+        localStorage.removeItem('user');
+        localStorage.removeItem('userRole');
         localStorage.removeItem('lastLoginTime');
+        localStorage.removeItem('cached_subscription');
       }
       throw error;
     }
@@ -206,6 +209,18 @@ export const authService = {
       localStorage.removeItem('isDemoMode');
       localStorage.removeItem('cached_subscription');
       sessionStorage.removeItem('redirectAfterLogin');
+      sessionStorage.removeItem('dismissed_subscription_banner');
+      sessionStorage.removeItem('copied_promo_code');
+      try {
+        const promoKeys = [];
+        for (let i = 0; i < sessionStorage.length; i++) {
+          const key = sessionStorage.key(i);
+          if (key && key.startsWith('dismissed_promo_')) promoKeys.push(key);
+        }
+        promoKeys.forEach((key) => sessionStorage.removeItem(key));
+      } catch (err) {
+        console.warn('Failed to clear promo dismissals:', err);
+      }
       
       return response.data;
     } catch (error) {
@@ -218,6 +233,18 @@ export const authService = {
       localStorage.removeItem('isDemoMode');
       localStorage.removeItem('cached_subscription');
       sessionStorage.removeItem('redirectAfterLogin');
+      sessionStorage.removeItem('dismissed_subscription_banner');
+      sessionStorage.removeItem('copied_promo_code');
+      try {
+        const promoKeys = [];
+        for (let i = 0; i < sessionStorage.length; i++) {
+          const key = sessionStorage.key(i);
+          if (key && key.startsWith('dismissed_promo_')) promoKeys.push(key);
+        }
+        promoKeys.forEach((key) => sessionStorage.removeItem(key));
+      } catch (err) {
+        console.warn('Failed to clear promo dismissals:', err);
+      }
       
       throw error;
     }
