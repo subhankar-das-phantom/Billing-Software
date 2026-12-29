@@ -1,10 +1,27 @@
 # Bharat Enterprise - Billing & Business Operations Platform
 
-[![GitHub Tag](https://img.shields.io/badge/version-v2.14.1-emerald.svg)](https://github.com/subhankar-das-phantom/Billing-Software/releases)
+[![GitHub Tag](https://img.shields.io/badge/version-v2.14.2-emerald.svg)](https://github.com/subhankar-das-phantom/Billing-Software/releases)
 [![CI](https://github.com/subhankar-das-phantom/Billing-Software/actions/workflows/ci.yml/badge.svg)](https://github.com/subhankar-das-phantom/Billing-Software/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-ISC-blue.svg)](LICENSE)
 
 A comprehensive, multi-tenant cloud business operations platform optimized for both high-speed desktop workflows and mobile accessibility. Evolved from an invoicing utility into an end-to-end enterprise solution featuring **inward purchasing, dual-mode inventory with automated FIFO & manual batch selection, an immutable stock movement ledger, format-aware multi-document printing, operational intelligence, granular RBAC, and tiered SaaS subscriptions**.
+
+---
+
+## 🚀 Release v2.14.2 — Sales Analytics Parity, Fail-Closed SaaS Guards & Tenant-Scoped Subscription Isolation
+
+Version 2.14.2 is a targeted stabilization patch achieving exact outstanding-balance parity between Sales Analytics and Reports, converting all SaaS subscription/feature/write guards to fail closed, isolating client subscription caches per account across tabs and switches, restoring Indian decimal grouping in `AnimatedCounter`, and clearing all ESLint errors in `DashboardLayout`.
+
+### 🔧 Key Highlights (v2.14.2)
+
+- **Sales Analytics Outstanding Parity (`SalesAnalyticsService.getOverview`)**  
+  Aligned `totalOutstanding` identically with `reportsController.js` by combining unpaid/partial `Invoice`s and unpaid Credit `ManualEntry` rows (`opening_balance`, `manual_bill`) minus `CreditNote` totals pooled per customer (clamped `>= 0` per customer, rounded to 2 decimals), plus compound ESR index `{ tenantId: 1, invoiceId: 1 }` on `CreditNote`.
+- **Fail-Closed SaaS Guards & Accurate No-Plan Status**  
+  Converted `checkSubscription` (`401`/`503`), `checkFeatureAccess` (`503`), and `checkWriteAccess` (`503`) to fail closed when tenant or subscription context is missing or lookup fails. Included `SUSPENDED` in `featureService.ts` lookup and returned `plan.code: null` instead of `'starter'` when no subscription exists.
+- **Tenant-Scoped Subscription Cache & Cross-Tab Isolation**  
+  Wrapped `localStorage['cached_subscription']` with `{ ownerKey, info }` (`${role}:${userId}` or `'demo:admin'`), added synchronous render-phase resets on account switches, monotonic request-ID guards on `fetchSubscription()` / `refreshSubscription()`, cache cleanup on errors and `401`s, cross-tab `storage` eviction re-fetching, account-switch flushing in `updateAdmin()`, and clearing of `sessionStorage` banner/promo dismissals.
+- **UI Precision, Layout Hygiene & Regression Coverage**  
+  Updated `AnimatedCounter.jsx` to format decimals using `'en-IN'` grouping with exact paise precision, resolved all 3 ESLint errors in `DashboardLayout.jsx` (`no-empty` + `react-hooks/set-state-in-effect`), and expanded `backend/scripts/testSecurityHardening.ts` (`43 PASSED, 0 FAILED`).
 
 ---
 

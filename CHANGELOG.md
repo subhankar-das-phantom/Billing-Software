@@ -4,6 +4,30 @@ All notable changes to **Bharat Enterprise Billing System** are documented here.
 
 For full release notes with implementation details, see [GitHub Releases](https://github.com/subhankar-das-phantom/Billing-Software/releases).
 
+## [v2.14.2](https://github.com/subhankar-das-phantom/Billing-Software/releases/tag/v2.14.2) — 2026-12-29 — Sales Analytics Parity, Fail-Closed SaaS Guards & Tenant-Scoped Subscription Isolation
+
+### 🔧 Bug Fixes, Fail-Closed Guards & Tenant Isolation
+- **Sales Analytics Outstanding Parity (`backend/src/modules/salesAnalytics/services/salesAnalyticsService.ts`, `backend/models/CreditNote.js`)**:
+  - Aligned `SalesAnalyticsService.getOverview()` `totalOutstanding` identically with `reportsController.js` (`getOutstandingReport` / `getCreditStats`) via 3 parallel tenant-scoped aggregations: unpaid/partial `Invoice`s + unpaid Credit `ManualEntry` rows (`opening_balance`, `manual_bill`) minus `CreditNote` totals pooled **per customer** (clamped `>= 0` per customer and rounded to 2 decimals).
+  - Kept compound ESR index `{ tenantId: 1, invoiceId: 1 }` on `CreditNote`.
+- **Fail-Closed SaaS Subscription, Feature & Write Guards (`backend/saas/middleware/checkSubscription.ts`, `backend/saas/middleware/checkFeatureAccess.ts`, `backend/saas/middleware/checkWriteAccess.ts`)**:
+  - `checkSubscription` now fails closed with `401` (`TENANT_CONTEXT_MISSING`) when tenant context is absent and `503` (`SUBSCRIPTION_CHECK_UNAVAILABLE`) when lookup fails.
+  - `checkFeatureAccess` and `checkWriteAccess` now fail closed with `503` (`SUBSCRIPTION_CONTEXT_MISSING`) when `req.subscription` is missing.
+- **Tenant-Scoped Subscription Caching & Cross-Account Isolation (`frontend/src/contexts/SubscriptionContext.jsx`, `frontend/src/contexts/AuthContext.jsx`, `frontend/src/services/auth/authService.js`, `frontend/src/demo/demoState.js`, `backend/saas/services/featureService.ts`, `backend/saas/types/index.ts`)**:
+  - Wrapped `localStorage['cached_subscription']` with `{ ownerKey, info }` keyed by `${role}:${userId}` (or `'demo:admin'` in Demo Mode), rejecting/evicting legacy unscoped or foreign-account entries.
+  - Added synchronous render-phase state resets on `ownerKey` changes, monotonic request-ID guards on `fetchSubscription()` and `refreshSubscription()`, cache cleanup on failed/non-success fetches, cross-tab `storage` event handling (clearing on foreign-account switch/logout, re-fetching live state when a sibling tab evicts cache for the same account, and syncing matching-owner updates), and `updateAdmin()` cache flushing on account switches.
+  - Cleared `cached_subscription` on `checkAuth()` failures and `getMe()` `401` responses, and cleared `sessionStorage` banner/promo dismissals (`dismissed_subscription_banner`, `dismissed_promo_*`, `copied_promo_code`) across login/logout/auth-reset paths.
+  - Included `SubscriptionStatus.SUSPENDED` in `featureService.ts` lookup and updated `buildNoSubscriptionInfo()` to return `plan.code: null` instead of `PlanCode.STARTER`.
+- **AnimatedCounter Indian Grouping (`frontend/src/components/Dashboard/AnimatedCounter.jsx`)**:
+  - Replaced unformatted `toFixed(decimals)` with finite-guarded `toLocaleString('en-IN', { minimumFractionDigits, maximumFractionDigits })` so decimal currencies keep Indian comma grouping and exact paise precision.
+- **DashboardLayout ESLint Cleanup (`frontend/src/components/Layout/DashboardLayout.jsx`)**:
+  - Replaced empty `catch {}` blocks on swipe-triggered `localStorage.setItem` calls with error logging matching the desktop toggle handler.
+  - Moved route-change overlay state resets out of `useEffect` into a render-phase `prevPathname` comparison (keeping only `lastScrollTopRef` and `window.scrollTo` inside `useEffect`), fixing all 3 ESLint errors.
+- **Regression Tests (`backend/scripts/testSecurityHardening.ts`)**:
+  - Added offline tests for fail-closed `checkSubscription` / `checkFeatureAccess` / `checkWriteAccess`, `buildNoSubscriptionInfo()`, and `SalesAnalyticsService.getOverview()` per-customer outstanding parity (invoices + manual entries − excess-clamped Credit Notes).
+
+---
+
 ## [v2.14.1](https://github.com/subhankar-das-phantom/Billing-Software/releases/tag/v2.14.1) — 2026-12-27 — Critical Security Hardening: Super-Admin RBAC, JWT Revocation, CSRF & Supplier Allowlist
 
 ### 🔒 Critical Security Hardening & Access Control

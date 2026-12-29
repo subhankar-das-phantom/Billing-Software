@@ -61,6 +61,7 @@ export async function getSubscriptionInfo(
         SubscriptionStatus.TRIAL,
         SubscriptionStatus.GRACE,
         SubscriptionStatus.EXPIRED,
+        SubscriptionStatus.SUSPENDED,
       ],
     },
   })
@@ -202,11 +203,11 @@ function resolveStatus(
   return SubscriptionStatus.EXPIRED;
 }
 
-function buildNoSubscriptionInfo(): SubscriptionInfo {
+export function buildNoSubscriptionInfo(): SubscriptionInfo {
   return {
     status: SubscriptionStatus.EXPIRED,
     plan: {
-      code: PlanCode.STARTER,
+      code: null,
       name: 'No Plan',
       features: [],
     },
