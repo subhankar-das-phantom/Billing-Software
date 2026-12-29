@@ -9,10 +9,21 @@
  */
 
 import jwt from 'jsonwebtoken';
+import mongoose from 'mongoose';
 import { pickSupplierFields } from '../controllers/supplierController';
+import { checkSubscription } from '../saas/middleware/checkSubscription';
+import { checkFeatureAccess } from '../saas/middleware/checkFeatureAccess';
+import { buildNoSubscriptionInfo, invalidateSubscriptionCache } from '../saas/services/featureService';
+import { Feature, SubscriptionStatus } from '../saas/shared/features';
+import Subscription from '../saas/models/Subscription';
+import { SalesAnalyticsService } from '../src/modules/salesAnalytics/services/salesAnalyticsService';
 
 const Admin = require('../models/Admin');
 const Employee = require('../models/Employee');
+const Invoice = require('../models/Invoice');
+const Payment = require('../models/Payment');
+const CreditNote = require('../models/CreditNote');
+const ManualEntry = require('../models/ManualEntry');
 const { protect, requireSuperAdmin } = require('../middleware/auth');
 const verifyRequestOrigin = require('../middleware/csrfProtection');
 const { registrationGuard } = require('../middleware/registrationGuard');
@@ -458,6 +469,149 @@ async function run() {
       disallowed.every((k) => !Object.prototype.hasOwnProperty.call(sanitized, k)),
       'Strips tenantId, createdBy, _id, __v, isSuperAdmin, $set, and arbitrary keys'
     );
+  }
+
+  // ── 6. Fail-Closed SaaS Guards & No-Subscription Contract ──────────────
+  console.log('\n🔹 6. Fail-Closed checkSubscription / checkFeatureAccess & No-Plan Fallback');
+  const origSubFindOne = Subscription.findOne;
+  try {
+    // Missing tenant context -> 401
+    {
+      const req: any = { userRole: 'admin', user: {} };
+      const res = createMockRes();
+      let nextCalled = false;
+      await checkSubscription(req, res as any, () => { nextCalled = true; });
+      assert(
+        !nextCalled && res.statusCode === 401 && res.body?.code === 'TENANT_CONTEXT_MISSING',
+        'checkSubscription fails closed with 401 when tenantId is missing'
+      );
+    }
+
+    // Lookup error -> 503
+    {
+      const errTenantId = new mongoose.Types.ObjectId().toString();
+      invalidateSubscriptionCache(errTenantId);
+      Subscription.findOne = (() => {
+        throw new Error('simulated DB outage');
+      }) as any;
+      const req: any = { userRole: 'admin', user: { _id: errTenantId } };
+      const res = createMockRes();
+      let nextCalled = false;
+      await checkSubscription(req, res as any, () => { nextCalled = true; });
+      assert(
+        !nextCalled && res.statusCode === 503 && res.body?.code === 'SUBSCRIPTION_CHECK_UNAVAILABLE' && !req.subscription,
+        'checkSubscription fails closed with 503 when lookup throws'
+      );
+    }
+
+    // checkFeatureAccess without req.subscription -> 503
+    {
+      const res = createMockRes();
+      let nextCalled = false;
+      checkFeatureAccess(Feature.PAYMENTS)({} as any, res as any, () => { nextCalled = true; });
+      assert(
+        !nextCalled && res.statusCode === 503 && res.body?.code === 'SUBSCRIPTION_CONTEXT_MISSING',
+        'checkFeatureAccess fails closed with 503 when req.subscription is missing'
+      );
+    }
+
+    // checkFeatureAccess denies missing feature with 403 and allows included feature
+    {
+      const resDeny = createMockRes();
+      let denyNext = false;
+      checkFeatureAccess(Feature.REPORTS)(
+        { subscription: buildNoSubscriptionInfo() } as any,
+        resDeny as any,
+        () => { denyNext = true; }
+      );
+      assert(
+        !denyNext && resDeny.statusCode === 403 && resDeny.body?.code === 'FEATURE_NOT_AVAILABLE',
+        'checkFeatureAccess rejects unsubscribed tenant with 403'
+      );
+
+      const resAllow = createMockRes();
+      let allowNext = false;
+      checkFeatureAccess(Feature.REPORTS)(
+        {
+          subscription: {
+            ...buildNoSubscriptionInfo(),
+            status: SubscriptionStatus.ACTIVE,
+            plan: { code: 'professional' as any, name: 'Professional', features: [Feature.REPORTS] },
+            canWrite: true,
+          },
+        } as any,
+        resAllow as any,
+        () => { allowNext = true; }
+      );
+      assert(allowNext && resAllow.statusCode === 200, 'checkFeatureAccess allows included feature');
+    }
+
+    // buildNoSubscriptionInfo returns code: null (never falsely reports "starter")
+    {
+      const noSub = buildNoSubscriptionInfo();
+      assert(
+        noSub.plan.code === null &&
+          noSub.plan.name === 'No Plan' &&
+          noSub.status === SubscriptionStatus.EXPIRED &&
+          noSub.canWrite === false &&
+          noSub.plan.features.length === 0,
+        'buildNoSubscriptionInfo returns code=null, name="No Plan", status=expired, canWrite=false, features=[]'
+      );
+    }
+  } finally {
+    Subscription.findOne = origSubFindOne;
+  }
+
+  // ── 7. SalesAnalyticsService.getOverview Credit Note Deduction ─────────
+  console.log('\n🔹 7. SalesAnalyticsService.getOverview Credit Note Deduction');
+  const origInvoiceAgg = Invoice.aggregate;
+  const origPaymentAgg = Payment.aggregate;
+  const origCreditNoteAgg = CreditNote.aggregate;
+  const origManualEntryAgg = ManualEntry.aggregate;
+  try {
+    const capturedInvoicePipelines: any[][] = [];
+    let invCall = 0;
+    Invoice.aggregate = async (pipeline: any[]) => {
+      capturedInvoicePipelines.push(pipeline);
+      invCall += 1;
+      if (invCall === 1) return [{ totalRevenue: 1000, totalInvoices: 1, avgInvoiceValue: 1000 }];
+      if (invCall === 2) return [{ totalRevenue: 0, totalInvoices: 0 }];
+      // Call 3 is outstandingAgg (net of credit notes: 1000 - 200 - 300.45 = 499.55)
+      return [{ totalOutstanding: 499.554 }];
+    };
+    Payment.aggregate = async () => [{ total: 200 }];
+    ManualEntry.aggregate = async () => [{ total: 0 }];
+    CreditNote.aggregate = async () => [{ totalCreditNotes: 300.45 }];
+
+    const tenantId = new mongoose.Types.ObjectId();
+    const overview = await SalesAnalyticsService.getOverview(
+      tenantId,
+      new Date('2026-12-01T00:00:00.000+05:30'),
+      new Date('2026-12-31T23:59:59.999+05:30')
+    );
+
+    const outstandingPipeline = capturedInvoicePipelines[2] || [];
+    const lookupStage = outstandingPipeline.find((stage) => stage.$lookup);
+    const projectStage = outstandingPipeline.find((stage) => stage.$project?.remaining);
+    assert(
+      Boolean(lookupStage?.$lookup?.pipeline?.[0]?.$match?.$expr?.$and) &&
+        lookupStage.$lookup.from === (CreditNote.collection?.name || 'creditnotes'),
+      'outstandingAgg includes tenant-scoped $lookup against creditnotes'
+    );
+    assert(
+      Boolean(projectStage?.$project?.remaining?.$max) &&
+        JSON.stringify(projectStage).includes('creditNoteTotal'),
+      'outstandingAgg deducts creditNoteTotal and clamps remaining >= 0'
+    );
+    assert(
+      overview.totalOutstanding === 499.55,
+      `SalesAnalyticsService.getOverview rounds net totalOutstanding to 2 decimals (got ${overview.totalOutstanding})`
+    );
+  } finally {
+    Invoice.aggregate = origInvoiceAgg;
+    Payment.aggregate = origPaymentAgg;
+    CreditNote.aggregate = origCreditNoteAgg;
+    ManualEntry.aggregate = origManualEntryAgg;
   }
 
   console.log('\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
