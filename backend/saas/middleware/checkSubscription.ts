@@ -4,8 +4,8 @@
  * Runs AFTER auth.protect middleware.
  * Fetches subscription info for the tenant and attaches it to req.subscription.
  *
- * Does NOT block requests — it enriches the request object.
- * Feature/write blocking is handled by checkFeatureAccess and checkWriteAccess.
+ * Fails closed: returns 401 when tenant context is missing and 503 if
+ * subscription lookup fails so downstream guards never run without context.
  */
 
 import type { Response, NextFunction } from 'express';
@@ -16,7 +16,7 @@ const getTenantId = require('../../utils/getTenantId');
 
 export async function checkSubscription(
   req: SaaSRequest,
-  _res: Response,
+  res: Response,
   next: NextFunction,
 ): Promise<void> {
   try {
@@ -24,8 +24,11 @@ export async function checkSubscription(
     const tenantId = getTenantId(req);
 
     if (!tenantId) {
-      // No tenant context (shouldn't happen after auth, but be safe)
-      next();
+      res.status(401).json({
+        success: false,
+        code: 'TENANT_CONTEXT_MISSING',
+        message: 'Authentication context missing. Please log in again.',
+      });
       return;
     }
 
@@ -37,8 +40,11 @@ export async function checkSubscription(
 
     next();
   } catch (error) {
-    // Don't block on subscription check errors — log and continue
     console.error('checkSubscription middleware error:', error);
-    next();
+    res.status(503).json({
+      success: false,
+      code: 'SUBSCRIPTION_CHECK_UNAVAILABLE',
+      message: 'Unable to verify subscription status right now. Please try again shortly.',
+    });
   }
 }

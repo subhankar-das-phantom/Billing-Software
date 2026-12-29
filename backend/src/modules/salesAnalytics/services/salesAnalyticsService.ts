@@ -81,26 +81,76 @@ export class SalesAnalyticsService {
     const currentCollectionsAgg = [{ totalCollections: (currentPaymentColAgg[0]?.total || 0) + (currentMeColAgg[0]?.total || 0) }];
     const prevCollectionsAgg = [{ totalCollections: (prevPaymentColAgg[0]?.total || 0) + (prevMeColAgg[0]?.total || 0) }];
 
-    // 5. Total Outstanding (All time, Unpaid/Partially Paid)
+    // 5. Total Outstanding (All time, Unpaid/Partially Paid, net of linked Credit Notes)
     const outstandingAgg = await Invoice.aggregate([
-      { 
-        $match: { 
-          tenantId: tenantObjectId, 
+      {
+        $match: {
+          tenantId: tenantObjectId,
           status: { $ne: 'Cancelled' },
           paymentStatus: { $in: ['Unpaid', 'Partial'] }
-        } 
+        }
+      },
+      {
+        $lookup: {
+          from: CreditNote.collection?.name || 'creditnotes',
+          let: { invId: '$_id' },
+          pipeline: [
+            {
+              $match: {
+                $expr: {
+                  $and: [
+                    { $eq: ['$tenantId', tenantObjectId] },
+                    { $eq: ['$invoiceId', '$$invId'] }
+                  ]
+                }
+              }
+            },
+            {
+              $group: {
+                _id: null,
+                total: { $sum: { $ifNull: ['$totals.netTotal', 0] } }
+              }
+            }
+          ],
+          as: 'creditNoteAgg'
+        }
+      },
+      {
+        $addFields: {
+          creditNoteTotal: {
+            $ifNull: [{ $arrayElemAt: ['$creditNoteAgg.total', 0] }, 0]
+          }
+        }
+      },
+      {
+        $project: {
+          remaining: {
+            $max: [
+              0,
+              {
+                $round: [
+                  {
+                    $subtract: [
+                      {
+                        $subtract: [
+                          { $ifNull: ['$totals.netTotal', 0] },
+                          { $ifNull: ['$paidAmount', 0] }
+                        ]
+                      },
+                      '$creditNoteTotal'
+                    ]
+                  },
+                  2
+                ]
+              }
+            ]
+          }
+        }
       },
       {
         $group: {
           _id: null,
-          totalOutstanding: { 
-            $sum: { 
-              $subtract: [
-                { $ifNull: ['$totals.netTotal', 0] }, 
-                { $ifNull: ['$paidAmount', 0] }
-              ] 
-            } 
-          }
+          totalOutstanding: { $sum: '$remaining' }
         }
       }
     ]);
@@ -133,12 +183,15 @@ export class SalesAnalyticsService {
       return Number((((current - previous) / previous) * 100).toFixed(2));
     };
 
+    const rawOutstanding = Number(outstandingAgg[0]?.totalOutstanding) || 0;
+    const totalOutstanding = Math.round((rawOutstanding + Number.EPSILON) * 100) / 100;
+
     return {
       totalRevenue: currentInvoiceData.totalRevenue,
       totalInvoices: currentInvoiceData.totalInvoices,
       avgInvoiceValue: currentInvoiceData.avgInvoiceValue || 0,
       totalCollections: currentColData.totalCollections,
-      totalOutstanding: outstandingAgg[0]?.totalOutstanding || 0,
+      totalOutstanding,
       totalCreditNotes: creditNotesAgg[0]?.totalCreditNotes || 0,
       growth: {
         revenue: calcGrowth(currentInvoiceData.totalRevenue, prevInvoiceData.totalRevenue),

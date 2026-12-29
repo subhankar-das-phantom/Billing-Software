@@ -158,6 +158,7 @@ creditNoteSchema.index({ tenantId: 1, customer: 1 });
 creditNoteSchema.index({ tenantId: 1, creditNoteNumber: 1 }, { unique: true });
 creditNoteSchema.index({ tenantId: 1, createdAt: -1 });
 creditNoteSchema.index({ invoiceId: 1 });
+creditNoteSchema.index({ tenantId: 1, invoiceId: 1 });
 creditNoteSchema.index({ 'customer._id': 1 });
 creditNoteSchema.index({ 'customer._id': 1, createdAt: 1 });
 creditNoteSchema.index({ 'customer._id': 1, createdAt: -1 });
