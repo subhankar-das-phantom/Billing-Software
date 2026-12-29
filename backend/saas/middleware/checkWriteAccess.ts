@@ -2,6 +2,7 @@
  * checkWriteAccess Middleware
  *
  * Blocks write operations when subscription is expired beyond grace.
+ * Fails closed: rejects with 503 if req.subscription is missing.
  * Used on POST/PUT/DELETE routes for creating/modifying business data.
  *
  * Usage:
@@ -16,9 +17,12 @@ export function checkWriteAccess(
   res: Response,
   next: NextFunction,
 ): void {
-  // If subscription info wasn't attached, allow (graceful degradation)
   if (!req.subscription) {
-    next();
+    res.status(503).json({
+      success: false,
+      code: 'SUBSCRIPTION_CONTEXT_MISSING',
+      message: 'Unable to verify write access right now. Please try again shortly.',
+    });
     return;
   }
 

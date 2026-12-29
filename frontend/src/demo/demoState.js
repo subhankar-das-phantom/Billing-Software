@@ -32,7 +32,10 @@ export const enterDemoMode = (navigate) => {
   localStorage.setItem('isDemoMode', 'true');
   localStorage.setItem('userRole', 'admin');
   localStorage.setItem('admin', JSON.stringify(DEMO_ADMIN));
-  localStorage.setItem('cached_subscription', JSON.stringify(DEMO_SUBSCRIPTION));
+  localStorage.setItem(
+    'cached_subscription',
+    JSON.stringify({ ownerKey: 'demo:admin', info: DEMO_SUBSCRIPTION }),
+  );
 
   if (navigate) {
     navigate('/dashboard');

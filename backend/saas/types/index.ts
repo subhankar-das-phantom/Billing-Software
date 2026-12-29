@@ -236,7 +236,7 @@ export interface ISystemSetting {
 export interface SubscriptionInfo {
   status: SubscriptionStatus;
   plan: {
-    code: PlanCode;
+    code: PlanCode | null;
     name: string;
     features: Feature[];
   };

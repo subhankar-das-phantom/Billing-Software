@@ -4,6 +4,8 @@
  * Returns a middleware that checks if the tenant's plan
  * includes the specified feature.
  *
+ * Fails closed: rejects with 503 if req.subscription is missing.
+ *
  * Usage:
  *   router.use(protect, checkSubscription, checkFeatureAccess(Feature.PAYMENTS));
  */
@@ -14,9 +16,12 @@ import { Feature, SubscriptionStatus } from '../shared/features';
 
 export function checkFeatureAccess(feature: Feature) {
   return (req: SaaSRequest, res: Response, next: NextFunction): void => {
-    // If subscription info wasn't attached (middleware didn't run or errored), allow
     if (!req.subscription) {
-      next();
+      res.status(503).json({
+        success: false,
+        code: 'SUBSCRIPTION_CONTEXT_MISSING',
+        message: 'Unable to verify feature access right now. Please try again shortly.',
+      });
       return;
     }
 

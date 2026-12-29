@@ -9,10 +9,22 @@
  */
 
 import jwt from 'jsonwebtoken';
+import mongoose from 'mongoose';
 import { pickSupplierFields } from '../controllers/supplierController';
+import { checkSubscription } from '../saas/middleware/checkSubscription';
+import { checkFeatureAccess } from '../saas/middleware/checkFeatureAccess';
+import { checkWriteAccess } from '../saas/middleware/checkWriteAccess';
+import { buildNoSubscriptionInfo, invalidateSubscriptionCache } from '../saas/services/featureService';
+import { Feature, SubscriptionStatus } from '../saas/shared/features';
+import Subscription from '../saas/models/Subscription';
+import { SalesAnalyticsService } from '../src/modules/salesAnalytics/services/salesAnalyticsService';
 
 const Admin = require('../models/Admin');
 const Employee = require('../models/Employee');
+const Invoice = require('../models/Invoice');
+const Payment = require('../models/Payment');
+const CreditNote = require('../models/CreditNote');
+const ManualEntry = require('../models/ManualEntry');
 const { protect, requireSuperAdmin } = require('../middleware/auth');
 const verifyRequestOrigin = require('../middleware/csrfProtection');
 const { registrationGuard } = require('../middleware/registrationGuard');
@@ -458,6 +470,216 @@ async function run() {
       disallowed.every((k) => !Object.prototype.hasOwnProperty.call(sanitized, k)),
       'Strips tenantId, createdBy, _id, __v, isSuperAdmin, $set, and arbitrary keys'
     );
+  }
+
+  // ── 6. Fail-Closed SaaS Guards & No-Subscription Contract ──────────────
+  console.log('\n🔹 6. Fail-Closed checkSubscription / checkFeatureAccess & No-Plan Fallback');
+  const origSubFindOne = Subscription.findOne;
+  try {
+    // Missing tenant context -> 401
+    {
+      const req: any = { userRole: 'admin', user: {} };
+      const res = createMockRes();
+      let nextCalled = false;
+      await checkSubscription(req, res as any, () => { nextCalled = true; });
+      assert(
+        !nextCalled && res.statusCode === 401 && res.body?.code === 'TENANT_CONTEXT_MISSING',
+        'checkSubscription fails closed with 401 when tenantId is missing'
+      );
+    }
+
+    // Lookup error -> 503
+    {
+      const errTenantId = new mongoose.Types.ObjectId().toString();
+      invalidateSubscriptionCache(errTenantId);
+      Subscription.findOne = (() => {
+        throw new Error('simulated DB outage');
+      }) as any;
+      const req: any = { userRole: 'admin', user: { _id: errTenantId } };
+      const res = createMockRes();
+      let nextCalled = false;
+      await checkSubscription(req, res as any, () => { nextCalled = true; });
+      assert(
+        !nextCalled && res.statusCode === 503 && res.body?.code === 'SUBSCRIPTION_CHECK_UNAVAILABLE' && !req.subscription,
+        'checkSubscription fails closed with 503 when lookup throws'
+      );
+    }
+
+    // checkFeatureAccess without req.subscription -> 503
+    {
+      const res = createMockRes();
+      let nextCalled = false;
+      checkFeatureAccess(Feature.PAYMENTS)({} as any, res as any, () => { nextCalled = true; });
+      assert(
+        !nextCalled && res.statusCode === 503 && res.body?.code === 'SUBSCRIPTION_CONTEXT_MISSING',
+        'checkFeatureAccess fails closed with 503 when req.subscription is missing'
+      );
+    }
+
+    // checkWriteAccess without req.subscription -> 503
+    {
+      const res = createMockRes();
+      let nextCalled = false;
+      checkWriteAccess({} as any, res as any, () => { nextCalled = true; });
+      assert(
+        !nextCalled && res.statusCode === 503 && res.body?.code === 'SUBSCRIPTION_CONTEXT_MISSING',
+        'checkWriteAccess fails closed with 503 when req.subscription is missing'
+      );
+    }
+
+    // checkWriteAccess blocks expired canWrite=false with 403 and allows canWrite=true
+    {
+      const resDeny = createMockRes();
+      let denyNext = false;
+      checkWriteAccess({ subscription: buildNoSubscriptionInfo() } as any, resDeny as any, () => { denyNext = true; });
+      assert(
+        !denyNext && resDeny.statusCode === 403 && resDeny.body?.code === 'SUBSCRIPTION_EXPIRED',
+        'checkWriteAccess rejects expired subscription with 403'
+      );
+
+      const resAllow = createMockRes();
+      let allowNext = false;
+      checkWriteAccess(
+        {
+          subscription: {
+            ...buildNoSubscriptionInfo(),
+            status: SubscriptionStatus.ACTIVE,
+            canWrite: true,
+          },
+        } as any,
+        resAllow as any,
+        () => { allowNext = true; }
+      );
+      assert(allowNext && resAllow.statusCode === 200, 'checkWriteAccess allows active writable subscription');
+    }
+
+    // checkFeatureAccess denies missing feature with 403 and allows included feature
+    {
+      const resDeny = createMockRes();
+      let denyNext = false;
+      checkFeatureAccess(Feature.REPORTS)(
+        { subscription: buildNoSubscriptionInfo() } as any,
+        resDeny as any,
+        () => { denyNext = true; }
+      );
+      assert(
+        !denyNext && resDeny.statusCode === 403 && resDeny.body?.code === 'FEATURE_NOT_AVAILABLE',
+        'checkFeatureAccess rejects unsubscribed tenant with 403'
+      );
+
+      const resAllow = createMockRes();
+      let allowNext = false;
+      checkFeatureAccess(Feature.REPORTS)(
+        {
+          subscription: {
+            ...buildNoSubscriptionInfo(),
+            status: SubscriptionStatus.ACTIVE,
+            plan: { code: 'professional' as any, name: 'Professional', features: [Feature.REPORTS] },
+            canWrite: true,
+          },
+        } as any,
+        resAllow as any,
+        () => { allowNext = true; }
+      );
+      assert(allowNext && resAllow.statusCode === 200, 'checkFeatureAccess allows included feature');
+    }
+
+    // buildNoSubscriptionInfo returns code: null (never falsely reports "starter")
+    {
+      const noSub = buildNoSubscriptionInfo();
+      assert(
+        noSub.plan.code === null &&
+          noSub.plan.name === 'No Plan' &&
+          noSub.status === SubscriptionStatus.EXPIRED &&
+          noSub.canWrite === false &&
+          noSub.plan.features.length === 0,
+        'buildNoSubscriptionInfo returns code=null, name="No Plan", status=expired, canWrite=false, features=[]'
+      );
+    }
+  } finally {
+    Subscription.findOne = origSubFindOne;
+  }
+
+  // ── 7. SalesAnalyticsService.getOverview Reports Parity (Invoices + ManualEntries - Per-Customer CN) ─
+  console.log('\n🔹 7. SalesAnalyticsService.getOverview Outstanding Parity');
+  const origInvoiceAgg = Invoice.aggregate;
+  const origPaymentAgg = Payment.aggregate;
+  const origCreditNoteAgg = CreditNote.aggregate;
+  const origManualEntryAgg = ManualEntry.aggregate;
+  try {
+    const custA = new mongoose.Types.ObjectId();
+    const custB = new mongoose.Types.ObjectId();
+    const custC = new mongoose.Types.ObjectId(); // Manual-entry-only customer
+    let capturedManualOutstandingMatch: any = null;
+    let capturedCreditByCustomerGroup: any = null;
+
+    let invCall = 0;
+    Invoice.aggregate = async (pipeline: any[]) => {
+      invCall += 1;
+      if (pipeline.some((s) => s.$group?._id === '$customer._id')) {
+        return [
+          { _id: custA, outstanding: 500 },
+          { _id: custB, outstanding: 1000.55 },
+        ];
+      }
+      if (invCall === 1) return [{ totalRevenue: 1500.55, totalInvoices: 2, avgInvoiceValue: 750.28 }];
+      return [{ totalRevenue: 0, totalInvoices: 0 }];
+    };
+    Payment.aggregate = async () => [{ total: 200 }];
+    ManualEntry.aggregate = async (pipeline: any[]) => {
+      if (pipeline.some((s) => s.$group?._id === '$customer')) {
+        capturedManualOutstandingMatch = pipeline[0]?.$match || null;
+        return [
+          { _id: custB, outstanding: 200.20 },
+          { _id: custC, outstanding: 300.10 },
+        ];
+      }
+      return [{ total: 0 }];
+    };
+    CreditNote.aggregate = async (pipeline: any[]) => {
+      if (pipeline.some((s) => s.$group?._id === '$customer._id')) {
+        capturedCreditByCustomerGroup = pipeline.find((s) => s.$group?._id === '$customer._id');
+        // custA has EXCESS credit (900 > 500) -> must clamp at 0, NEVER reduce custB or custC!
+        return [
+          { _id: custA, total: 900 },
+          { _id: custB, total: 300.45 },
+        ];
+      }
+      return [{ totalCreditNotes: 1200.45 }];
+    };
+
+    const tenantId = new mongoose.Types.ObjectId();
+    const overview = await SalesAnalyticsService.getOverview(
+      tenantId,
+      new Date('2026-12-01T00:00:00.000+05:30'),
+      new Date('2026-12-31T23:59:59.999+05:30')
+    );
+
+    // Expected:
+    // custA: max(0, 500 - 900) = 0
+    // custB: max(0, 1000.55 + 200.20 - 300.45) = 900.30
+    // custC: max(0, 300.10 - 0) = 300.10
+    // Total = 1200.40
+    assert(
+      capturedManualOutstandingMatch?.type === 'Credit' &&
+        Array.isArray(capturedManualOutstandingMatch?.entryType?.$in) &&
+        capturedManualOutstandingMatch.entryType.$in.includes('opening_balance') &&
+        capturedManualOutstandingMatch.entryType.$in.includes('manual_bill'),
+      'getOverview includes unpaid Credit opening_balance and manual_bill ManualEntries'
+    );
+    assert(
+      Boolean(capturedCreditByCustomerGroup?.$group?.total?.$sum),
+      'getOverview pools CreditNotes per customer matching reportsController.js'
+    );
+    assert(
+      overview.totalOutstanding === 1200.40,
+      `getOverview clamps excess CN per customer and sums accurately (expected 1200.40, got ${overview.totalOutstanding})`
+    );
+  } finally {
+    Invoice.aggregate = origInvoiceAgg;
+    Payment.aggregate = origPaymentAgg;
+    CreditNote.aggregate = origCreditNoteAgg;
+    ManualEntry.aggregate = origManualEntryAgg;
   }
 
   console.log('\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');

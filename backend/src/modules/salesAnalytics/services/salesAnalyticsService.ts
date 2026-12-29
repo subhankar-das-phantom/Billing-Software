@@ -8,6 +8,13 @@ const ManualEntry = require('../../../../models/ManualEntry');
 // ManualEntry types that represent actual cash/payment collections
 const COLLECTION_ENTRY_TYPES = ['payment_adjustment', 'credit_adjustment'];
 
+const round2 = (n: number): number => {
+  const num = Number(n);
+  if (!Number.isFinite(num)) return 0;
+  const rounded = Math.sign(num) * Math.round((Math.abs(num) + 1e-10) * 100) / 100;
+  return Object.is(rounded, -0) ? 0 : rounded;
+};
+
 export class SalesAnalyticsService {
   /**
    * Retrieves high-level overview metrics with previous period comparisons.
@@ -81,29 +88,106 @@ export class SalesAnalyticsService {
     const currentCollectionsAgg = [{ totalCollections: (currentPaymentColAgg[0]?.total || 0) + (currentMeColAgg[0]?.total || 0) }];
     const prevCollectionsAgg = [{ totalCollections: (prevPaymentColAgg[0]?.total || 0) + (prevMeColAgg[0]?.total || 0) }];
 
-    // 5. Total Outstanding (All time, Unpaid/Partially Paid)
-    const outstandingAgg = await Invoice.aggregate([
-      { 
-        $match: { 
-          tenantId: tenantObjectId, 
-          status: { $ne: 'Cancelled' },
-          paymentStatus: { $in: ['Unpaid', 'Partial'] }
-        } 
-      },
-      {
-        $group: {
-          _id: null,
-          totalOutstanding: { 
-            $sum: { 
-              $subtract: [
-                { $ifNull: ['$totals.netTotal', 0] }, 
-                { $ifNull: ['$paidAmount', 0] }
-              ] 
-            } 
+    // 5. Total Outstanding (All time, Unpaid/Partial Invoices + Credit ManualEntries, net of Credit Notes per customer)
+    // Matches reportsController.js (getOutstandingReport / getCreditStats) for 100% paisa parity.
+    const [outstandingInvoiceAgg, outstandingManualAgg, outstandingCreditNoteAgg] = await Promise.all([
+      Invoice.aggregate([
+        {
+          $match: {
+            tenantId: tenantObjectId,
+            status: { $ne: 'Cancelled' },
+            paymentStatus: { $in: ['Unpaid', 'Partial'] }
+          }
+        },
+        {
+          $addFields: {
+            remaining: {
+              $round: [
+                {
+                  $subtract: [
+                    { $ifNull: ['$totals.netTotal', 0] },
+                    { $ifNull: ['$paidAmount', 0] }
+                  ]
+                },
+                2
+              ]
+            }
+          }
+        },
+        { $match: { remaining: { $gt: 0.01 } } },
+        {
+          $group: {
+            _id: '$customer._id',
+            outstanding: { $sum: '$remaining' }
           }
         }
-      }
+      ]),
+      ManualEntry.aggregate([
+        {
+          $match: {
+            tenantId: tenantObjectId,
+            entryType: { $in: ['opening_balance', 'manual_bill'] },
+            type: 'Credit'
+          }
+        },
+        {
+          $addFields: {
+            remaining: {
+              $round: [
+                {
+                  $subtract: [
+                    { $ifNull: ['$amount', 0] },
+                    { $ifNull: ['$paidAmount', 0] }
+                  ]
+                },
+                2
+              ]
+            }
+          }
+        },
+        { $match: { remaining: { $gt: 0.01 } } },
+        {
+          $group: {
+            _id: '$customer',
+            outstanding: { $sum: '$remaining' }
+          }
+        }
+      ]),
+      CreditNote.aggregate([
+        { $match: { tenantId: tenantObjectId } },
+        {
+          $group: {
+            _id: '$customer._id',
+            total: { $sum: { $ifNull: ['$totals.netTotal', 0] } }
+          }
+        }
+      ])
     ]);
+
+    const creditByCustomer = new Map<string, number>(
+      outstandingCreditNoteAgg
+        .filter((row: any) => row._id)
+        .map((row: any) => [String(row._id), Number(row.total) || 0])
+    );
+    const dueByCustomer = new Map<string, number>();
+
+    for (const row of outstandingInvoiceAgg) {
+      if (!row._id) continue;
+      const key = String(row._id);
+      dueByCustomer.set(key, (dueByCustomer.get(key) || 0) + (Number(row.outstanding) || 0));
+    }
+    for (const row of outstandingManualAgg) {
+      if (!row._id) continue;
+      const key = String(row._id);
+      dueByCustomer.set(key, (dueByCustomer.get(key) || 0) + (Number(row.outstanding) || 0));
+    }
+
+    let totalOutstanding = 0;
+    for (const [custId, rawDue] of dueByCustomer.entries()) {
+      const cnTotal = creditByCustomer.get(custId) || 0;
+      const netDue = round2(Math.max(0, rawDue - cnTotal));
+      totalOutstanding = round2(totalOutstanding + netDue);
+    }
 
     // 6. Current Period Credit Notes
     const creditNotesAgg = await CreditNote.aggregate([
@@ -138,7 +222,7 @@ export class SalesAnalyticsService {
       totalInvoices: currentInvoiceData.totalInvoices,
       avgInvoiceValue: currentInvoiceData.avgInvoiceValue || 0,
       totalCollections: currentColData.totalCollections,
-      totalOutstanding: outstandingAgg[0]?.totalOutstanding || 0,
+      totalOutstanding,
       totalCreditNotes: creditNotesAgg[0]?.totalCreditNotes || 0,
       growth: {
         revenue: calcGrowth(currentInvoiceData.totalRevenue, prevInvoiceData.totalRevenue),

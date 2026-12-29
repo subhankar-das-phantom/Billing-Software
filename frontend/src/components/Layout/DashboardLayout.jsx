@@ -231,7 +231,9 @@ export default function DashboardLayout() {
               setSidebarCollapsed(false);
               try {
                 localStorage.setItem(SIDEBAR_COLLAPSED_STORAGE_KEY, JSON.stringify(false));
-              } catch {}
+              } catch (err) {
+                console.error('Failed to save sidebar state', err);
+              }
             }
           } else if (isTablet) {
             setTabletDrawerOpen(true);
@@ -244,7 +246,9 @@ export default function DashboardLayout() {
         setSidebarCollapsed(true);
         try {
           localStorage.setItem(SIDEBAR_COLLAPSED_STORAGE_KEY, JSON.stringify(true));
-        } catch {}
+        } catch (err) {
+          console.error('Failed to save sidebar state', err);
+        }
       }
     };
 
@@ -266,12 +270,18 @@ export default function DashboardLayout() {
     };
   }, [mobileDrawerOpen, tabletDrawerOpen, isDesktop, isTablet, sidebarCollapsed]);
 
-  // Close overlays and reset scroll position on route change
-  useEffect(() => {
+  // Close overlays synchronously when the route pathname changes (avoids setState-in-effect cascades)
+  const [prevPathname, setPrevPathname] = useState(location.pathname);
+  if (prevPathname !== location.pathname) {
+    setPrevPathname(location.pathname);
     setMobileDrawerOpen(false);
     setTabletDrawerOpen(false);
     setCommandPaletteOpen(false);
     setShowScrollTop(false);
+  }
+
+  // Reset scroll position on route change (external DOM / ref side effects only)
+  useEffect(() => {
     lastScrollTopRef.current = 0;
 
     // Reset scroll position on fresh/forward navigation; preserve browser scroll restoration on back/forward (POP)
