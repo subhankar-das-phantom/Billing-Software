@@ -4,9 +4,9 @@ All notable changes to **Bharat Enterprise Billing System** are documented here.
 
 For full release notes with implementation details, see [GitHub Releases](https://github.com/subhankar-das-phantom/Billing-Software/releases).
 
-## [Unreleased]
+## [v2.14.2](https://github.com/subhankar-das-phantom/Billing-Software/releases/tag/v2.14.2) — 2026-12-29 — Sales Analytics Parity, Fail-Closed SaaS Guards & Tenant-Scoped Subscription Isolation
 
-### Bug Fixes & Tenant Isolation
+### 🔧 Bug Fixes, Fail-Closed Guards & Tenant Isolation
 - **Sales Analytics Outstanding Parity (`backend/src/modules/salesAnalytics/services/salesAnalyticsService.ts`, `backend/models/CreditNote.js`)**:
   - Aligned `SalesAnalyticsService.getOverview()` `totalOutstanding` identically with `reportsController.js` (`getOutstandingReport` / `getCreditStats`) via 3 parallel tenant-scoped aggregations: unpaid/partial `Invoice`s + unpaid Credit `ManualEntry` rows (`opening_balance`, `manual_bill`) minus `CreditNote` totals pooled **per customer** (clamped `>= 0` per customer and rounded to 2 decimals).
   - Kept compound ESR index `{ tenantId: 1, invoiceId: 1 }` on `CreditNote`.
