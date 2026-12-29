@@ -100,6 +100,7 @@ export const SubscriptionProvider = ({ children }) => {
   );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const [refetchTick, setRefetchTick] = useState(0);
 
   // Synchronously reset state on direct account switch (even if user never passed through null)
   if (prevOwnerKey !== ownerKey) {
@@ -163,12 +164,37 @@ export const SubscriptionProvider = ({ children }) => {
         return;
       }
 
-      if (event.key === SUBSCRIPTION_CACHE_KEY && event.newValue === null) {
-        requestIdRef.current += 1;
-        setSubscription(null);
-        setActiveDbSub(null);
-        setError(null);
-        setLoading(false);
+      if (event.key === SUBSCRIPTION_CACHE_KEY) {
+        if (event.newValue === null) {
+          const storedOwner = readOwnerKeyFromStorage();
+          if (storedOwner !== activeOwnerKeyRef.current) {
+            requestIdRef.current += 1;
+            setSubscription(null);
+            setActiveDbSub(null);
+            setError(null);
+            setLoading(false);
+          } else if (activeOwnerKeyRef.current) {
+            // Same account still logged in (e.g. sibling tab evicted legacy/corrupt cache) — re-fetch live state
+            setRefetchTick((t) => t + 1);
+          }
+          return;
+        }
+
+        try {
+          const parsed = JSON.parse(event.newValue);
+          if (
+            parsed &&
+            typeof parsed === 'object' &&
+            parsed.ownerKey === activeOwnerKeyRef.current &&
+            parsed.info &&
+            typeof parsed.info === 'object'
+          ) {
+            setSubscription(parsed.info);
+            setError(null);
+          }
+        } catch {
+          // Ignore malformed cross-tab cache payloads
+        }
       }
     };
 
@@ -233,7 +259,7 @@ export const SubscriptionProvider = ({ children }) => {
       cancelled = true;
       clearTimeout(safetyTimer);
     };
-  }, [ownerKey, isPublicMarketingRoute]);
+  }, [ownerKey, isPublicMarketingRoute, refetchTick]);
 
   /**
    * Check if the current plan includes a specific feature.

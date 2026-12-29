@@ -13,6 +13,7 @@ import mongoose from 'mongoose';
 import { pickSupplierFields } from '../controllers/supplierController';
 import { checkSubscription } from '../saas/middleware/checkSubscription';
 import { checkFeatureAccess } from '../saas/middleware/checkFeatureAccess';
+import { checkWriteAccess } from '../saas/middleware/checkWriteAccess';
 import { buildNoSubscriptionInfo, invalidateSubscriptionCache } from '../saas/services/featureService';
 import { Feature, SubscriptionStatus } from '../saas/shared/features';
 import Subscription from '../saas/models/Subscription';
@@ -515,6 +516,43 @@ async function run() {
       );
     }
 
+    // checkWriteAccess without req.subscription -> 503
+    {
+      const res = createMockRes();
+      let nextCalled = false;
+      checkWriteAccess({} as any, res as any, () => { nextCalled = true; });
+      assert(
+        !nextCalled && res.statusCode === 503 && res.body?.code === 'SUBSCRIPTION_CONTEXT_MISSING',
+        'checkWriteAccess fails closed with 503 when req.subscription is missing'
+      );
+    }
+
+    // checkWriteAccess blocks expired canWrite=false with 403 and allows canWrite=true
+    {
+      const resDeny = createMockRes();
+      let denyNext = false;
+      checkWriteAccess({ subscription: buildNoSubscriptionInfo() } as any, resDeny as any, () => { denyNext = true; });
+      assert(
+        !denyNext && resDeny.statusCode === 403 && resDeny.body?.code === 'SUBSCRIPTION_EXPIRED',
+        'checkWriteAccess rejects expired subscription with 403'
+      );
+
+      const resAllow = createMockRes();
+      let allowNext = false;
+      checkWriteAccess(
+        {
+          subscription: {
+            ...buildNoSubscriptionInfo(),
+            status: SubscriptionStatus.ACTIVE,
+            canWrite: true,
+          },
+        } as any,
+        resAllow as any,
+        () => { allowNext = true; }
+      );
+      assert(allowNext && resAllow.statusCode === 200, 'checkWriteAccess allows active writable subscription');
+    }
+
     // checkFeatureAccess denies missing feature with 403 and allows included feature
     {
       const resDeny = createMockRes();
@@ -562,26 +600,53 @@ async function run() {
     Subscription.findOne = origSubFindOne;
   }
 
-  // ── 7. SalesAnalyticsService.getOverview Credit Note Deduction ─────────
-  console.log('\n🔹 7. SalesAnalyticsService.getOverview Credit Note Deduction');
+  // ── 7. SalesAnalyticsService.getOverview Reports Parity (Invoices + ManualEntries - Per-Customer CN) ─
+  console.log('\n🔹 7. SalesAnalyticsService.getOverview Outstanding Parity');
   const origInvoiceAgg = Invoice.aggregate;
   const origPaymentAgg = Payment.aggregate;
   const origCreditNoteAgg = CreditNote.aggregate;
   const origManualEntryAgg = ManualEntry.aggregate;
   try {
-    const capturedInvoicePipelines: any[][] = [];
+    const custA = new mongoose.Types.ObjectId();
+    const custB = new mongoose.Types.ObjectId();
+    const custC = new mongoose.Types.ObjectId(); // Manual-entry-only customer
+    let capturedManualOutstandingMatch: any = null;
+    let capturedCreditByCustomerGroup: any = null;
+
     let invCall = 0;
     Invoice.aggregate = async (pipeline: any[]) => {
-      capturedInvoicePipelines.push(pipeline);
       invCall += 1;
-      if (invCall === 1) return [{ totalRevenue: 1000, totalInvoices: 1, avgInvoiceValue: 1000 }];
-      if (invCall === 2) return [{ totalRevenue: 0, totalInvoices: 0 }];
-      // Call 3 is outstandingAgg (net of credit notes: 1000 - 200 - 300.45 = 499.55)
-      return [{ totalOutstanding: 499.554 }];
+      if (pipeline.some((s) => s.$group?._id === '$customer._id')) {
+        return [
+          { _id: custA, outstanding: 500 },
+          { _id: custB, outstanding: 1000.55 },
+        ];
+      }
+      if (invCall === 1) return [{ totalRevenue: 1500.55, totalInvoices: 2, avgInvoiceValue: 750.28 }];
+      return [{ totalRevenue: 0, totalInvoices: 0 }];
     };
     Payment.aggregate = async () => [{ total: 200 }];
-    ManualEntry.aggregate = async () => [{ total: 0 }];
-    CreditNote.aggregate = async () => [{ totalCreditNotes: 300.45 }];
+    ManualEntry.aggregate = async (pipeline: any[]) => {
+      if (pipeline.some((s) => s.$group?._id === '$customer')) {
+        capturedManualOutstandingMatch = pipeline[0]?.$match || null;
+        return [
+          { _id: custB, outstanding: 200.20 },
+          { _id: custC, outstanding: 300.10 },
+        ];
+      }
+      return [{ total: 0 }];
+    };
+    CreditNote.aggregate = async (pipeline: any[]) => {
+      if (pipeline.some((s) => s.$group?._id === '$customer._id')) {
+        capturedCreditByCustomerGroup = pipeline.find((s) => s.$group?._id === '$customer._id');
+        // custA has EXCESS credit (900 > 500) -> must clamp at 0, NEVER reduce custB or custC!
+        return [
+          { _id: custA, total: 900 },
+          { _id: custB, total: 300.45 },
+        ];
+      }
+      return [{ totalCreditNotes: 1200.45 }];
+    };
 
     const tenantId = new mongoose.Types.ObjectId();
     const overview = await SalesAnalyticsService.getOverview(
@@ -590,22 +655,25 @@ async function run() {
       new Date('2026-12-31T23:59:59.999+05:30')
     );
 
-    const outstandingPipeline = capturedInvoicePipelines[2] || [];
-    const lookupStage = outstandingPipeline.find((stage) => stage.$lookup);
-    const projectStage = outstandingPipeline.find((stage) => stage.$project?.remaining);
+    // Expected:
+    // custA: max(0, 500 - 900) = 0
+    // custB: max(0, 1000.55 + 200.20 - 300.45) = 900.30
+    // custC: max(0, 300.10 - 0) = 300.10
+    // Total = 1200.40
     assert(
-      Boolean(lookupStage?.$lookup?.pipeline?.[0]?.$match?.$expr?.$and) &&
-        lookupStage.$lookup.from === (CreditNote.collection?.name || 'creditnotes'),
-      'outstandingAgg includes tenant-scoped $lookup against creditnotes'
+      capturedManualOutstandingMatch?.type === 'Credit' &&
+        Array.isArray(capturedManualOutstandingMatch?.entryType?.$in) &&
+        capturedManualOutstandingMatch.entryType.$in.includes('opening_balance') &&
+        capturedManualOutstandingMatch.entryType.$in.includes('manual_bill'),
+      'getOverview includes unpaid Credit opening_balance and manual_bill ManualEntries'
     );
     assert(
-      Boolean(projectStage?.$project?.remaining?.$max) &&
-        JSON.stringify(projectStage).includes('creditNoteTotal'),
-      'outstandingAgg deducts creditNoteTotal and clamps remaining >= 0'
+      Boolean(capturedCreditByCustomerGroup?.$group?.total?.$sum),
+      'getOverview pools CreditNotes per customer matching reportsController.js'
     );
     assert(
-      overview.totalOutstanding === 499.55,
-      `SalesAnalyticsService.getOverview rounds net totalOutstanding to 2 decimals (got ${overview.totalOutstanding})`
+      overview.totalOutstanding === 1200.40,
+      `getOverview clamps excess CN per customer and sums accurately (expected 1200.40, got ${overview.totalOutstanding})`
     );
   } finally {
     Invoice.aggregate = origInvoiceAgg;
