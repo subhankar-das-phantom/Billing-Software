@@ -19,6 +19,7 @@ export const INVOICE_COPY_MODES = Object.freeze({
 export const DOCUMENT_TYPES = Object.freeze({
   INVOICE: 'invoice',
   CREDIT_NOTE: 'creditNote',
+  DEBIT_NOTE: 'debitNote',
   PAYMENT_RECEIPT: 'paymentReceipt',
   CUSTOMER_LEDGER: 'customerLedger',
   SUPPLIER_LEDGER: 'supplierLedger',
@@ -80,6 +81,11 @@ export const DOCUMENT_CAPABILITY_MATRIX = Object.freeze({
     PRINT_FORMATS.THERMAL_58
   ],
   [DOCUMENT_TYPES.CREDIT_NOTE]: [
+    PRINT_FORMATS.A4,
+    PRINT_FORMATS.THERMAL_80,
+    PRINT_FORMATS.THERMAL_58
+  ],
+  [DOCUMENT_TYPES.DEBIT_NOTE]: [
     PRINT_FORMATS.A4,
     PRINT_FORMATS.THERMAL_80,
     PRINT_FORMATS.THERMAL_58

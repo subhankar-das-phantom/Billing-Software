@@ -377,16 +377,22 @@ export default function BillingPrintAtelier() {
 
                       {/* Thermal Totals */}
                       <div className="py-1.5 border-b border-dashed border-black space-y-0.5 text-[9.5px]">
+                        {totals.totalDiscount > 0 && (
+                          <>
+                            <div className="flex justify-between">
+                              <span>Subtotal:</span>
+                              <span>₹{(totals.totalTaxable + totals.totalDiscount).toFixed(2)}</span>
+                            </div>
+                            <div className="flex justify-between text-red-600">
+                              <span className="text-red-600">Discount:</span>
+                              <span className="text-red-600">-₹{totals.totalDiscount.toFixed(2)}</span>
+                            </div>
+                          </>
+                        )}
                         <div className="flex justify-between">
                           <span>{isThermal58 ? 'Taxable:' : 'Taxable Amount:'}</span>
                           <span>₹{totals.totalTaxable.toFixed(2)}</span>
                         </div>
-                        {!isThermal58 && totals.totalDiscount > 0 && (
-                          <div className="flex justify-between text-red-600">
-                            <span>Discount:</span>
-                            <span className="text-red-600">-₹{totals.totalDiscount.toFixed(2)}</span>
-                          </div>
-                        )}
                         {isThermal58 ? (
                           <div className="flex justify-between">
                             <span>{isIGST ? 'IGST:' : 'Taxes:'}</span>
@@ -494,8 +500,8 @@ export default function BillingPrintAtelier() {
                               <th className="border-r border-black p-1 text-center">Exp</th>
                               <th className="border-r border-black p-1 text-right">MRP</th>
                               <th className="border-r border-black p-1 text-right">Rate</th>
-                              <th className="border-r border-black p-1 text-right">Net</th>
                               <th className="border-r border-black p-1 text-center">Disc%</th>
+                              <th className="border-r border-black p-1 text-right">Net</th>
                               <th className="border-r border-black p-1 text-center">GST%</th>
                               <th className="p-1 text-right">Amount</th>
                             </tr>
@@ -513,8 +519,8 @@ export default function BillingPrintAtelier() {
                                   <td className="border-r border-black px-1 py-0.5 text-center">{line.expiry}</td>
                                   <td className="border-r border-black px-1 py-0.5 text-right">{line.mrp.toFixed(2)}</td>
                                   <td className="border-r border-black px-1 py-0.5 text-right">{line.rate.toFixed(2)}</td>
-                                  <td className="border-r border-black px-1 py-0.5 text-right">{lineNetPerUnit.toFixed(2)}</td>
                                   <td className="border-r border-black px-1 py-0.5 text-center">{discountPct}%</td>
+                                  <td className="border-r border-black px-1 py-0.5 text-right">{lineNetPerUnit.toFixed(2)}</td>
                                   <td className="border-r border-black px-1 py-0.5 text-center">{gstRate}%</td>
                                   <td className="px-1 py-0.5 text-right">{line.totalAmount.toFixed(2)}</td>
                                 </tr>
@@ -550,16 +556,22 @@ export default function BillingPrintAtelier() {
                         <div>
                           <table className="w-full be-font-mono text-[9.5px]">
                             <tbody>
+                              {totals.totalDiscount > 0 && (
+                                <>
+                                  <tr>
+                                    <td className="py-0">Subtotal:</td>
+                                    <td className="text-right">₹{(totals.totalTaxable + totals.totalDiscount).toFixed(2)}</td>
+                                  </tr>
+                                  <tr className="text-red-600">
+                                    <td className="py-0 text-red-600">Discount:</td>
+                                    <td className="text-right text-red-600">-₹{totals.totalDiscount.toFixed(2)}</td>
+                                  </tr>
+                                </>
+                              )}
                               <tr>
                                 <td className="py-0">Taxable Amount:</td>
                                 <td className="text-right font-semibold">₹{totals.totalTaxable.toFixed(2)}</td>
                               </tr>
-                              {totals.totalDiscount > 0 && (
-                                <tr className="text-red-600">
-                                  <td className="py-0 text-red-600">Discount:</td>
-                                  <td className="text-right text-red-600">-₹{totals.totalDiscount.toFixed(2)}</td>
-                                </tr>
-                              )}
                               {isIGST ? (
                                 <tr>
                                   <td className="py-0">IGST ({gstRate}%):</td>

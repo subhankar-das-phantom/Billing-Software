@@ -51,9 +51,14 @@ const getBatchGroups = (allocations) => {
 
 const DEFAULT_INVOICE_COLUMNS = [
   'qty', 'free', 'productName', 'hsn', 'batchNo',
-  'expiry', 'mrp', 'rate', 'net', 'disc',
+  'expiry', 'mrp', 'rate', 'disc', 'net',
   'gst', 'amount'
 ];
+
+const formatInr = (val) => (Number(val) || 0).toLocaleString('en-IN', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2
+});
 
 export default function PublicInvoicePage() {
   const { token } = useParams();
@@ -321,6 +326,16 @@ export default function PublicInvoicePage() {
       render: (item) => (Number(item.rate) || 0).toFixed(2)
     },
     {
+      key: 'disc',
+      label: 'Disc%',
+      width: '5%',
+      align: 'text-center',
+      render: (item) => {
+        const disc = Number(item.discountPercentage ?? item.schemeDiscount) || 0;
+        return disc > 0 ? `${disc}%` : '0%';
+      }
+    },
+    {
       key: 'net',
       label: 'Net',
       width: '7%',
@@ -331,13 +346,6 @@ export default function PublicInvoicePage() {
         const net = item.netRate != null ? Number(item.netRate) : (rate * (1 + gst / 100));
         return net.toFixed(2);
       }
-    },
-    {
-      key: 'disc',
-      label: 'Disc%',
-      width: '5%',
-      align: 'text-center',
-      render: (item) => (item.discountPercentage > 0 ? `${item.discountPercentage}%` : '0%')
     },
     {
       key: 'gst',
@@ -590,8 +598,8 @@ export default function PublicInvoicePage() {
                     <th className="py-2.5 px-2 text-center">Expiry</th>
                     <th className="py-2.5 px-2 text-right">MRP</th>
                     <th className="py-2.5 px-2 text-right">Rate</th>
-                    <th className="py-2.5 px-2 text-right">Net</th>
                     <th className="py-2.5 px-2 text-center">Disc%</th>
+                    <th className="py-2.5 px-2 text-right">Net</th>
                     <th className="py-2.5 px-2 text-center">GST%</th>
                     <th className="py-2.5 px-3 text-right">Amount</th>
                   </tr>
@@ -662,14 +670,16 @@ export default function PublicInvoicePage() {
                           {rate.toFixed(2)}
                         </td>
 
+                        {/* Disc% */}
+                        <td className="py-2.5 px-2 text-center text-slate-400">
+                          {(Number(item.discountPercentage ?? item.schemeDiscount) || 0) > 0
+                            ? `${Number(item.discountPercentage ?? item.schemeDiscount)}%`
+                            : '0%'}
+                        </td>
+
                         {/* Net */}
                         <td className="py-2.5 px-2 text-right text-slate-300 font-medium">
                           {net.toFixed(2)}
-                        </td>
-
-                        {/* Disc% */}
-                        <td className="py-2.5 px-2 text-center text-slate-400">
-                          {item.discountPercentage > 0 ? `${item.discountPercentage}%` : '0%'}
                         </td>
 
                         {/* GST% */}
@@ -724,30 +734,38 @@ export default function PublicInvoicePage() {
 
             {/* Right: Detailed Financial Breakdown */}
             <div className="space-y-1.5 text-xs">
+              {(Number(totals?.totalDiscount) || 0) > 0 && (
+                <>
+                  <div className="flex justify-between text-slate-400 py-1">
+                    <span>Subtotal</span>
+                    <span className="font-mono text-slate-300">
+                      ₹{formatInr(Number(totals?.baseAmount) > 0 ? totals.baseAmount : (Number(totals?.totalTaxable) || 0) + (Number(totals?.totalDiscount) || 0))}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-rose-400 py-1">
+                    <span>Total Discount</span>
+                    <span className="font-mono">-₹{formatInr(totals?.totalDiscount)}</span>
+                  </div>
+                </>
+              )}
               <div className="flex justify-between text-slate-400 py-1">
                 <span>Taxable Amount</span>
-                <span className="font-mono text-slate-300">₹{(Number(totals?.totalTaxable) || 0).toFixed(2)}</span>
+                <span className="font-mono text-slate-300">₹{formatInr(totals?.totalTaxable)}</span>
               </div>
-              {(Number(totals?.totalDiscount) || 0) > 0 && (
-                <div className="flex justify-between text-rose-400 py-1">
-                  <span>Total Discount</span>
-                  <span className="font-mono">-₹{(Number(totals?.totalDiscount) || 0).toFixed(2)}</span>
-                </div>
-              )}
               {isIGST ? (
                 <div className="flex justify-between text-slate-400 py-1">
                   <span>IGST</span>
-                  <span className="font-mono text-slate-300">₹{(Number(totalIGST) || 0).toFixed(2)}</span>
+                  <span className="font-mono text-slate-300">₹{formatInr(totalIGST)}</span>
                 </div>
               ) : (
                 <>
                   <div className="flex justify-between text-slate-400 py-1">
                     <span>CGST</span>
-                    <span className="font-mono text-slate-300">₹{(Number(totals?.totalCGST) || 0).toFixed(2)}</span>
+                    <span className="font-mono text-slate-300">₹{formatInr(totals?.totalCGST)}</span>
                   </div>
                   <div className="flex justify-between text-slate-400 py-1">
                     <span>SGST</span>
-                    <span className="font-mono text-slate-300">₹{(Number(totals?.totalSGST) || 0).toFixed(2)}</span>
+                    <span className="font-mono text-slate-300">₹{formatInr(totals?.totalSGST)}</span>
                   </div>
                 </>
               )}
@@ -802,12 +820,14 @@ export default function PublicInvoicePage() {
                 style={{ zIndex: 20 }}
               >
                 <div
+                  className="print-watermark"
                   style={{
                     transform: 'rotate(-26deg)',
                     fontSize: '68px',
                     fontWeight: '900',
-                    color: 'rgba(220, 38, 38, 0.25)',
-                    border: '5px dashed rgba(220, 38, 38, 0.40)',
+                    color: '#dc2626',
+                    opacity: 0.22,
+                    border: '5px dashed rgba(220, 38, 38, 0.85)',
                     borderRadius: '8px',
                     padding: '8px 48px',
                     letterSpacing: '0.15em',
@@ -993,30 +1013,38 @@ export default function PublicInvoicePage() {
                 <div className="text-[11px]">
                   <table className="w-full">
                     <tbody>
+                      {(Number(totals?.totalDiscount) || 0) > 0 && (
+                        <>
+                          <tr>
+                            <td className="py-0">Subtotal:</td>
+                            <td className="text-right">
+                              ₹{formatInr(Number(totals?.baseAmount) > 0 ? totals.baseAmount : (Number(totals?.totalTaxable) || 0) + (Number(totals?.totalDiscount) || 0))}
+                            </td>
+                          </tr>
+                          <tr className="text-red-600">
+                            <td className="py-0 text-red-600">Discount:</td>
+                            <td className="text-right text-red-600">-₹{formatInr(totals?.totalDiscount)}</td>
+                          </tr>
+                        </>
+                      )}
                       <tr>
                         <td className="py-0">Taxable:</td>
-                        <td className="text-right font-semibold">₹{(Number(totals?.totalTaxable) || 0).toFixed(2)}</td>
+                        <td className="text-right font-semibold">₹{formatInr(totals?.totalTaxable)}</td>
                       </tr>
-                      {(Number(totals?.totalDiscount) || 0) > 0 && (
-                        <tr>
-                          <td className="py-0">Discount:</td>
-                          <td className="text-right" style={{ color: '#dc2626' }}>-₹{(Number(totals?.totalDiscount) || 0).toFixed(2)}</td>
-                        </tr>
-                      )}
                       {isIGST ? (
                         <tr>
                           <td className="py-0">IGST:</td>
-                          <td className="text-right">₹{(Number(totalIGST) || 0).toFixed(2)}</td>
+                          <td className="text-right">₹{formatInr(totalIGST)}</td>
                         </tr>
                       ) : (
                         <>
                           <tr>
                             <td className="py-0">CGST:</td>
-                            <td className="text-right">₹{(Number(totals?.totalCGST) || 0).toFixed(2)}</td>
+                            <td className="text-right">₹{formatInr(totals?.totalCGST)}</td>
                           </tr>
                           <tr>
                             <td className="py-0">SGST:</td>
-                            <td className="text-right">₹{(Number(totals?.totalSGST) || 0).toFixed(2)}</td>
+                            <td className="text-right">₹{formatInr(totals?.totalSGST)}</td>
                           </tr>
                         </>
                       )}

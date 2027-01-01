@@ -222,13 +222,13 @@ export const shareService = {
         getDistributorByTenantId(invoice, share.tenantId),
         Admin.findById(share.tenantId).select('preferences.invoiceColumns preferences.allowPublicInvoicePrint').lean() as any,
         CreditNote.aggregate([
-          { $match: { invoiceId: invoice._id, tenantId: share.tenantId } },
+          { $match: { invoiceId: invoice._id, tenantId: share.tenantId, status: { $ne: 'CANCELLED' } } },
           { $group: { _id: null, total: { $sum: { $ifNull: ['$totals.netTotal', 0] } } } }
         ])
       ]);
       const creditNoteTotal = cnAgg?.[0]?.total || 0;
       const invoiceColumns = admin?.preferences?.invoiceColumns || [
-        'qty', 'free', 'productName', 'hsn', 'batchNo', 'expiry', 'mrp', 'rate', 'net', 'disc', 'gst', 'amount'
+        'qty', 'free', 'productName', 'hsn', 'batchNo', 'expiry', 'mrp', 'rate', 'disc', 'net', 'gst', 'amount'
       ];
       const allowPublicPrint = admin?.preferences?.allowPublicInvoicePrint === true;
       const publicData = serializePublicInvoice(invoice, distributor, rawToken, invoiceColumns, allowPublicPrint, creditNoteTotal);

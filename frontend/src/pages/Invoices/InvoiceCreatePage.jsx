@@ -211,7 +211,7 @@ export default function InvoiceCreatePage() {
   const [copyMode, setCopyMode] = useState(() => {
     try {
       const saved = localStorage.getItem("invoiceCopyMode");
-      if (saved === "double" || saved === "half") {
+      if (saved === "single" || saved === "double" || saved === "half") {
         return saved;
       }
       return "double";
@@ -493,9 +493,11 @@ export default function InvoiceCreatePage() {
       savedAt: new Date().toISOString(),
     };
 
-    // Only save if there's meaningful data
+    // Save when meaningful data exists; clear storage if user cleared all draft fields
     if (selectedCustomer || invoiceItems.length > 0 || notes || isIGST) {
       saveDraftToStorage(draft);
+    } else if (!isEditMode) {
+      clearDraftFromStorage();
     }
   }, [
     selectedCustomer,
@@ -844,8 +846,6 @@ export default function InvoiceCreatePage() {
 
       // Load saved draft (works for both create and edit modes)
       const savedDraft = loadDraftFromStorage();
-      console.log("Draft key:", getDraftStorageKey());
-      console.log("Loaded draft:", savedDraft);
 
       if (savedDraft?.createRequestId) {
         setCreateRequestId(savedDraft.createRequestId);
@@ -956,7 +956,7 @@ export default function InvoiceCreatePage() {
           const restoredCreateIGST = Boolean(savedDraft.isIGST);
           setIsIGST(restoredCreateIGST);
           isIGSTRef.current = restoredCreateIGST;
-          if (savedDraft.notes) setNotes(savedDraft.notes);
+          if (savedDraft.notes !== undefined) setNotes(savedDraft.notes);
           if (savedDraft.a5WarningDismissed) setA5WarningDismissed(true);
 
           success("Draft restored");
@@ -2078,7 +2078,8 @@ export default function InvoiceCreatePage() {
         clearDraftFromStorage();
         setA5WarningDismissed(false);
         a5WarningTriggeredRef.current = false;
-        // Invalidate cache so all tabs get updated data
+        // Invalidate cache so all tabs AND InvoiceViewPage (`invoice-${id}`) get updated data
+        invalidateCachePattern(`invoice-${editInvoiceId}`);
         invalidateCachePattern("invoices");
         invalidateCachePattern("dashboard");
         invalidateCachePattern("products"); // Stock changed
@@ -2095,6 +2096,9 @@ export default function InvoiceCreatePage() {
         setA5WarningDismissed(false);
         a5WarningTriggeredRef.current = false;
         // Invalidate cache so all tabs get updated data
+        if (result?.invoice?._id) {
+          invalidateCachePattern(`invoice-${result.invoice._id}`);
+        }
         invalidateCachePattern("invoices");
         invalidateCachePattern("dashboard");
         invalidateCachePattern("products"); // Stock changed
@@ -2112,8 +2116,8 @@ export default function InvoiceCreatePage() {
       );
     } catch (err) {
       error(
-        err.message ||
-          err.message ||
+        err?.response?.data?.message ||
+          err?.message ||
           `Failed to ${isEditMode ? "update" : "create"} invoice`,
       );
     } finally {
@@ -2562,8 +2566,8 @@ export default function InvoiceCreatePage() {
                         <th className="w-20">Qty</th>
                         <th className="w-20">Free</th>
                         <th className="w-24">Base</th>
-                        <th className="w-24">Net Rate</th>
                         <th className="w-20">Disc %</th>
+                        <th className="w-24">Net Rate</th>
                         <th className="w-20">GST</th>
                         <th className="w-28">Total</th>
                         <th className="w-12"></th>
@@ -2688,6 +2692,22 @@ export default function InvoiceCreatePage() {
                                   step="0.01"
                                 />
                               </td>
+                              <td>
+                                <input
+                                  type="number"
+                                  value={item.schemeDiscount}
+                                  onChange={(e) =>
+                                    updateItemQuantity(
+                                      index,
+                                      "schemeDiscount",
+                                      e.target.value,
+                                    )
+                                  }
+                                  className="input py-1.5 text-center"
+                                  min="0"
+                                  max="100"
+                                />
+                              </td>
                               <td className="text-center text-blue-400 font-medium">
                                 <input
                                   type="text"
@@ -2719,22 +2739,6 @@ export default function InvoiceCreatePage() {
                                     );
                                   }}
                                   className="input py-1.5 text-center text-blue-400"
-                                />
-                              </td>
-                              <td>
-                                <input
-                                  type="number"
-                                  value={item.schemeDiscount}
-                                  onChange={(e) =>
-                                    updateItemQuantity(
-                                      index,
-                                      "schemeDiscount",
-                                      e.target.value,
-                                    )
-                                  }
-                                  className="input py-1.5 text-center"
-                                  min="0"
-                                  max="100"
                                 />
                               </td>
                               <td className="text-slate-300">
@@ -2953,16 +2957,22 @@ export default function InvoiceCreatePage() {
               </div>
 
               <div className="md:col-span-2">
-                <label className="label flex items-center gap-2">
-                  <Clock className="w-4 h-4 text-slate-400" />
-                  Notes (Optional)
-                </label>
-                <input
-                  type="text"
+                <div className="flex items-center justify-between mb-1">
+                  <label className="label flex items-center gap-2 mb-0">
+                    <Clock className="w-4 h-4 text-slate-400" />
+                    Notes (Optional)
+                  </label>
+                  <span className="text-[11px] font-mono text-slate-500">
+                    {notes.length}/1000
+                  </span>
+                </div>
+                <textarea
+                  rows={2}
+                  maxLength={1000}
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  className="input"
-                  placeholder="Any special notes..."
+                  className="input resize-y min-h-[56px]"
+                  placeholder="Any special remarks, delivery instructions, or internal notes..."
                 />
               </div>
             </div>
