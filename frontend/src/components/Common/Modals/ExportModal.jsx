@@ -1,15 +1,38 @@
 import { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Download,
   X,
+  ArrowLeft,
   FileText,
   File,
   Calendar,
   CheckCircle,
   Loader2
 } from 'lucide-react';
-import { formatCurrency, formatDate } from '../../../utils/formatters';
+import { formatDate } from '../../../utils/formatters';
+
+const ENTITY_LABELS = {
+  invoices: 'Invoices',
+  purchases: 'Purchases',
+  'debit-notes': 'Debit Notes',
+  'credit-notes': 'Credit Notes',
+  'inventory-movements': 'Inventory Ledger',
+  customers: 'Customers',
+  suppliers: 'Suppliers',
+  products: 'Products',
+  collections: 'Collections',
+  'manual-entries': 'Manual Entries'
+};
+
+const formatEntityLabel = (entityType) => {
+  if (!entityType) return 'Records';
+  if (ENTITY_LABELS[entityType]) return ENTITY_LABELS[entityType];
+  return String(entityType)
+    .replace(/[-_]+/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+};
 
 const ExportModal = ({
   isOpen,
@@ -104,6 +127,23 @@ const ExportModal = ({
     }
   }, [isOpen]);
 
+  // Escape keyboard dismissal + body scroll lock
+  useEffect(() => {
+    if (!isOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const handleKey = (e) => {
+      if (e.key === 'Escape' && !isExporting) onClose();
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKey);
+    };
+  }, [isOpen, isExporting, onClose]);
+
+  const entityDisplayName = formatEntityLabel(entityType);
+
   const handleExport = () => {
     if (isExporting) return;
     onExport({
@@ -117,21 +157,24 @@ const ExportModal = ({
       value: 'excel',
       label: 'Excel',
       icon: FileText,
-      color: 'emerald',
+      activeCls: 'border-emerald-500 bg-emerald-500/20',
+      iconCls: 'text-emerald-400',
       desc: 'Full data with analysis'
     },
     {
       value: 'pdf',
       label: 'PDF',
       icon: FileText,
-      color: 'red',
+      activeCls: 'border-rose-500 bg-rose-500/20',
+      iconCls: 'text-rose-400',
       desc: 'Professional report'
     },
     {
       value: 'csv',
       label: 'CSV',
       icon: File,
-      color: 'blue',
+      activeCls: 'border-blue-500 bg-blue-500/20',
+      iconCls: 'text-blue-400',
       desc: 'Simple spreadsheet'
     }
   ];
@@ -147,87 +190,100 @@ const ExportModal = ({
     { value: 'all', label: 'All Time', icon: '🌐' }
   ];
 
-  return (
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
     <AnimatePresence>
       {isOpen && (
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+          transition={{ duration: 0.15 }}
+          className="fixed inset-0 bg-slate-950/75 z-[100] flex items-end sm:items-center justify-center sm:p-4 no-print"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Export ${entityDisplayName}`}
           onClick={() => {
             if (!isExporting) onClose();
           }}
         >
           <motion.div
-            initial={{ scale: 0.9, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-            exit={{ scale: 0.9, opacity: 0 }}
+            initial={{ y: 12, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            exit={{ y: 12, opacity: 0 }}
+            transition={{ duration: 0.15, ease: [0.16, 1, 0.3, 1] }}
             onClick={(e) => e.stopPropagation()}
-            className="glass-card w-full max-w-3xl overflow-hidden max-h-[90vh] overflow-y-auto"
+            className="bg-slate-900 border border-slate-700/80 rounded-t-2xl sm:rounded-2xl shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden will-change-[transform,opacity]"
           >
-            {/* Header */}
-            <div className="bg-gradient-to-r from-emerald-600 to-teal-600 p-6 text-white">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <div className="p-2.5 bg-white/15 rounded-lg text-white">
+            {/* Sticky Header */}
+            <div className="sticky top-0 z-10 bg-gradient-to-r from-emerald-600 to-teal-600 px-4 py-4 sm:p-6 text-white">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    disabled={isExporting}
+                    aria-label="Close export dialog"
+                    className="p-2 -ml-1 rounded-lg bg-white/15 hover:bg-white/25 text-white min-h-[44px] min-w-[44px] flex items-center justify-center sm:hidden"
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                  </button>
+                  <div className="hidden sm:flex p-2.5 bg-white/15 rounded-lg text-white shrink-0">
                     <Download className="w-6 h-6" />
                   </div>
-                  <div>
-                    <h2 className="text-2xl font-bold">Export {entityType}</h2>
-                    <p className="text-emerald-100 text-sm">Choose format {showDateRange && 'and date range'}</p>
+                  <div className="min-w-0">
+                    <h2 className="text-lg sm:text-2xl font-bold truncate">Export {entityDisplayName}</h2>
+                    <p className="text-emerald-100 text-xs sm:text-sm truncate">
+                      Choose format {showDateRange && 'and date range'}
+                    </p>
                   </div>
                 </div>
-                <motion.button
+                <button
+                  type="button"
                   onClick={onClose}
                   disabled={isExporting}
-                  className="p-2 hover:bg-white/20 rounded-lg transition-colors"
-                  whileHover={{ scale: 1.1, rotate: 90 }}
-                  whileTap={{ scale: 0.9 }}
+                  aria-label="Close dialog"
+                  className="hidden sm:flex p-2 hover:bg-white/20 rounded-lg transition-colors"
                 >
                   <X className="w-5 h-5" />
-                </motion.button>
+                </button>
               </div>
             </div>
 
-            {/* Body */}
-            <div className="p-6 space-y-6">
+            {/* Scrollable Body */}
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
 
               {/* Format Selection */}
               <div>
                 <label className="block text-sm font-semibold text-slate-100 mb-3">Select Export Format</label>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   {formatTypes.map((format) => (
-                    <motion.button
+                    <button
                       key={format.value}
+                      type="button"
                       onClick={() => setExportFormat(format.value)}
-                      className={`relative p-4 rounded-xl border-2 transition-all ${
+                      className={`relative p-4 rounded-xl border-2 transition-colors ${
                         exportFormat === format.value
-                          ? `border-${format.color}-500 bg-${format.color}-500/20`
+                          ? format.activeCls
                           : 'border-slate-700 hover:border-slate-600'
                       }`}
-                      whileHover={{ scale: 1.02 }}
-                      whileTap={{ scale: 0.98 }}
                     >
                       {exportFormat === format.value && (
-                        <motion.div
-                          initial={{ scale: 0 }}
-                          animate={{ scale: 1 }}
-                          className="absolute top-2 right-2"
-                        >
-                          <CheckCircle className={`w-5 h-5 text-${format.color}-400`} />
-                        </motion.div>
+                        <div className="absolute top-2 right-2">
+                          <CheckCircle className={`w-5 h-5 ${format.iconCls}`} />
+                        </div>
                       )}
                       <format.icon
                         className={`w-10 h-10 mx-auto mb-2 ${
-                          exportFormat === format.value ? `text-${format.color}-400` : 'text-slate-400'
+                          exportFormat === format.value ? format.iconCls : 'text-slate-400'
                         }`}
                       />
                       <div className="text-center">
                         <p className="font-semibold text-slate-100">{format.label}</p>
                         <p className="text-xs text-slate-400 mt-1">{format.desc}</p>
                       </div>
-                    </motion.button>
+                    </button>
                   ))}
                 </div>
               </div>
@@ -313,7 +369,11 @@ const ExportModal = ({
                       <span className="text-xs sm:text-sm font-medium">
                         <span className="text-slate-400">Selected Export Scope:</span>{' '}
                         {exportDateRange.preset === 'all' ? (
-                          <strong className="text-emerald-400 font-semibold">Complete History (All Time · Up to 365 Days)</strong>
+                          <strong className="text-emerald-400 font-semibold">
+                            {entityType === 'debit-notes' || entityType === 'credit-notes'
+                              ? 'Complete History (All Time — Multi-Year Supported)'
+                              : 'Complete History (All Time · Up to 365 Days)'}
+                          </strong>
                         ) : exportDateRange.startDate && exportDateRange.endDate && exportDateRange.startDate === exportDateRange.endDate ? (
                           <strong className="text-emerald-400 font-semibold">
                             Single Day · {formatDate(parseLocalYMD(exportDateRange.startDate))}
@@ -345,23 +405,21 @@ const ExportModal = ({
               )}
             </div>
 
-            {/* Footer */}
-            <div className="bg-slate-800/50 px-6 py-4 flex items-center justify-between border-t border-slate-700">
-              <motion.button
+            {/* Sticky Footer */}
+            <div className="sticky bottom-0 bg-slate-950/90 px-4 sm:px-6 py-3.5 sm:py-4 grid grid-cols-2 sm:flex sm:items-center sm:justify-between gap-2.5 border-t border-slate-800">
+              <button
+                type="button"
                 onClick={onClose}
                 disabled={isExporting}
-                className="btn btn-secondary disabled:opacity-60 disabled:cursor-not-allowed"
-                whileHover={{ scale: 1.05 }}
-                whileTap={{ scale: 0.95 }}
+                className="btn btn-secondary min-h-[44px] disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 Cancel
-              </motion.button>
-              <motion.button
+              </button>
+              <button
+                type="button"
                 onClick={handleExport}
                 disabled={isExporting}
-                className="btn btn-primary bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 flex items-center gap-2 px-6 py-3 disabled:opacity-70 disabled:cursor-not-allowed"
-                whileHover={{ scale: 1.05 }}
-                whileTap={{ scale: 0.95 }}
+                className="btn btn-primary bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 border-0 flex items-center justify-center gap-2 sm:px-6 min-h-[44px] disabled:opacity-70 disabled:cursor-not-allowed"
               >
                 {isExporting ? (
                   <>
@@ -371,15 +429,16 @@ const ExportModal = ({
                 ) : (
                   <>
                     <Download className="w-4 h-4" />
-                    Export as {exportFormat.toUpperCase()}
+                    Export {exportFormat.toUpperCase()}
                   </>
                 )}
-              </motion.button>
+              </button>
             </div>
           </motion.div>
         </motion.div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body
   );
 };
 

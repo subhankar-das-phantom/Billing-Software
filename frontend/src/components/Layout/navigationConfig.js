@@ -8,6 +8,7 @@ import {
   Banknote,
   Truck,
   ShoppingCart,
+  RotateCcw,
   History,
   UsersRound,
   BarChart3,
@@ -82,9 +83,16 @@ export const NAVIGATION_SECTIONS = [
         },
       },
       {
+        id: 'credit-notes',
+        path: '/credit-notes',
+        label: 'Credit Notes',
+        icon: RotateCcw,
+        permission: { module: 'creditNotes', action: 'view' },
+      },
+      {
         id: 'credits',
         path: '/credits',
-        label: 'Credits',
+        label: 'Receivables',
         icon: Wallet,
         permission: { module: 'creditNotes', action: 'view' },
       },
@@ -121,6 +129,13 @@ export const NAVIGATION_SECTIONS = [
         label: 'Purchases',
         icon: ShoppingCart,
         permission: { module: 'purchases', action: 'view' },
+      },
+      {
+        id: 'debit-notes',
+        path: '/debit-notes',
+        label: 'Debit Notes',
+        icon: RotateCcw,
+        permission: { module: 'debitNotes', action: 'view' },
       },
       {
         id: 'inventory-ledger',
@@ -301,12 +316,21 @@ export const QUICK_ACTIONS = [
   },
   {
     id: 'action-create-credit-note',
-    label: 'Create Credit Note',
+    label: 'Create Credit Note (Sales Return)',
     category: 'Quick Actions',
-    path: '/invoices',
-    icon: Wallet,
+    path: '/credit-notes?create=1',
+    icon: RotateCcw,
     permission: { module: 'creditNotes', action: 'create' },
-    keywords: ['credit note', 'return', 'credit', 'refund'],
+    keywords: ['credit note', 'sales return', 'customer return', 'credit', 'refund'],
+  },
+  {
+    id: 'action-create-debit-note',
+    label: 'Create Debit Note (Purchase Return)',
+    category: 'Quick Actions',
+    path: '/debit-notes?create=1',
+    icon: RotateCcw,
+    permission: { module: 'debitNotes', action: 'create' },
+    keywords: ['debit note', 'purchase return', 'supplier return', 'vendor return'],
   },
   {
     id: 'action-manual-entry',
@@ -369,18 +393,28 @@ export function getFilteredNavigation({
  * Route matching helper for active navigation state
  */
 export function isRouteActive(itemPath, currentPath) {
-  const isEditPage = currentPath.includes('/edit');
+  const isInvoiceEditPage = currentPath.startsWith('/invoices/') && currentPath.endsWith('/edit');
+  const isPurchaseEditPage = currentPath.startsWith('/purchases/') && currentPath.endsWith('/edit');
 
   if (itemPath === '/invoices/create') {
-    return currentPath === '/invoices/create' || isEditPage;
+    return currentPath === '/invoices/create' || isInvoiceEditPage;
   }
 
   if (itemPath === '/invoices') {
     return (
       currentPath === '/invoices' ||
       (currentPath.startsWith('/invoices/') &&
-        !isEditPage &&
-        !currentPath.includes('/create'))
+        !isInvoiceEditPage &&
+        !currentPath.includes('/create') &&
+        !currentPath.endsWith('/return'))
+    );
+  }
+
+  if (itemPath === '/credit-notes') {
+    return (
+      currentPath === '/credit-notes' ||
+      currentPath.startsWith('/credit-notes/') ||
+      (currentPath.startsWith('/invoices/') && currentPath.endsWith('/return'))
     );
   }
 
@@ -389,7 +423,16 @@ export function isRouteActive(itemPath, currentPath) {
       currentPath === '/purchases' ||
       (currentPath.startsWith('/purchases/') &&
         !currentPath.includes('/new') &&
-        !isEditPage)
+        !currentPath.includes('/debit-note') &&
+        !isPurchaseEditPage)
+    );
+  }
+
+  if (itemPath === '/debit-notes') {
+    return (
+      currentPath === '/debit-notes' ||
+      currentPath.startsWith('/debit-notes/') ||
+      (currentPath.startsWith('/purchases/') && currentPath.endsWith('/debit-note'))
     );
   }
 
@@ -424,9 +467,13 @@ export function resolveBreadcrumbs(pathname) {
         { label: 'Create Invoice', path: '/invoices/create' },
       ],
     },
-    '/credits': {
+    '/credit-notes': {
       title: 'Credit Notes',
-      crumbs: [{ label: 'Sales' }, { label: 'Credits', path: '/credits' }],
+      crumbs: [{ label: 'Sales' }, { label: 'Credit Notes', path: '/credit-notes' }],
+    },
+    '/credits': {
+      title: 'Receivables & Credit Management',
+      crumbs: [{ label: 'Sales' }, { label: 'Receivables', path: '/credits' }],
     },
     '/collections': {
       title: 'Collections & Payments',
@@ -451,6 +498,10 @@ export function resolveBreadcrumbs(pathname) {
         { label: 'Purchases', path: '/purchases' },
         { label: 'New Purchase', path: '/purchases/new' },
       ],
+    },
+    '/debit-notes': {
+      title: 'Debit Notes',
+      crumbs: [{ label: 'Inventory' }, { label: 'Debit Notes', path: '/debit-notes' }],
     },
     '/inventory/ledger': {
       title: 'Inventory Ledger',
@@ -504,11 +555,11 @@ export function resolveBreadcrumbs(pathname) {
 
   if (pathname.startsWith('/invoices/') && pathname.endsWith('/return')) {
     return {
-      title: 'Credit Note Return',
+      title: 'Create Credit Note',
       crumbs: [
         { label: 'Sales' },
-        { label: 'Invoices', path: '/invoices' },
-        { label: 'Return' },
+        { label: 'Credit Notes', path: '/credit-notes' },
+        { label: 'Create Return' },
       ],
     };
   }
@@ -529,7 +580,7 @@ export function resolveBreadcrumbs(pathname) {
       title: 'Credit Note Details',
       crumbs: [
         { label: 'Sales' },
-        { label: 'Credits', path: '/credits' },
+        { label: 'Credit Notes', path: '/credit-notes' },
         { label: 'Credit Note Details' },
       ],
     };
@@ -575,6 +626,28 @@ export function resolveBreadcrumbs(pathname) {
         { label: 'Inventory' },
         { label: 'Purchases', path: '/purchases' },
         { label: 'Edit Purchase' },
+      ],
+    };
+  }
+
+  if (pathname.startsWith('/purchases/') && pathname.endsWith('/debit-note')) {
+    return {
+      title: 'Create Debit Note',
+      crumbs: [
+        { label: 'Inventory' },
+        { label: 'Debit Notes', path: '/debit-notes' },
+        { label: 'Create Return' },
+      ],
+    };
+  }
+
+  if (pathname.startsWith('/debit-notes/')) {
+    return {
+      title: 'Debit Note Details',
+      crumbs: [
+        { label: 'Inventory' },
+        { label: 'Debit Notes', path: '/debit-notes' },
+        { label: 'Debit Note Details' },
       ],
     };
   }

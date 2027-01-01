@@ -1,5 +1,6 @@
 require('dotenv').config();
 const express = require('express');
+const compression = require('compression');
 const cors = require('cors');
 const helmet = require('helmet');
 const morgan = require('morgan');
@@ -70,10 +71,21 @@ app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 // Cookie parser
 app.use(cookieParser());
 
-// Enable CORS
+// Gzip/Deflate response compression (skip SSE stream so real-time events flush immediately)
+app.use(compression({
+  filter: (req, res) => {
+    if (req.path && req.path.startsWith('/api/stock-events')) {
+      return false;
+    }
+    return compression.filter(req, res);
+  }
+}));
+
+// Enable CORS with 24-hour preflight cache to eliminate repeat OPTIONS RTTs on cellular
 app.use(cors({
   origin: process.env.FRONTEND_URL || 'http://localhost:3000',
-  credentials: true
+  credentials: true,
+  maxAge: 86400
 }));
 
 // Security headers
@@ -129,6 +141,7 @@ app.use('/api/credit-notes', generalLimiter, require('./routes/creditNotes'));
 app.use('/api/saas', generalLimiter, require('./saas/routes'));
 app.use('/api/suppliers', generalLimiter, require('./routes/suppliers'));
 app.use('/api/purchases', generalLimiter, require('./routes/purchases'));
+app.use('/api/debit-notes', generalLimiter, require('./routes/debitNotes'));
 app.use('/api/stock-movements', generalLimiter, require('./routes/stockMovements'));
 app.use('/api/reports/purchases', generalLimiter, require('./routes/purchaseReports'));
 app.use('/api/analytics/inventory', generalLimiter, require('./routes/inventoryAnalytics'));

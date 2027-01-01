@@ -1,9 +1,10 @@
 import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { lazy, Suspense, useEffect } from 'react';
+import { Suspense, useEffect } from 'react';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { AuthProvider, useAuth, AdminRoute } from './contexts/AuthContext';
 import { SubscriptionProvider, useSubscription } from './contexts/SubscriptionContext';
 import { ToastProvider } from './contexts/ToastContext';
+import { NavigationPendingProvider } from './contexts/NavigationPendingContext';
 import { Feature, getFeatureForRoute } from './saas/features';
 import { ShieldAlert, LogOut } from 'lucide-react';
 import PlanAccessRestricted from './components/Common/Guards/PlanAccessRestricted';
@@ -16,47 +17,48 @@ import LoginPage from './pages/Auth/LoginPage';
 import RegisterPage from './pages/Auth/RegisterPage';
 import LandingPage from './pages/Landing/LandingPage';
 
-// Lazy load - loaded on-demand for better initial performance
-const DashboardPage = lazy(() => import('./pages/Dashboard/DashboardPage'));
-const ProductsPage = lazy(() => import('./pages/Products/ProductsPage'));
-const CustomersPage = lazy(() => import('./pages/Customers/CustomersPage'));
-const CustomerDetailsPage = lazy(() => import('./pages/Customers/CustomerDetailsPage'));
-const SuppliersPage = lazy(() => import('./pages/Suppliers/SuppliersPage'));
-const SupplierDetailsPage = lazy(() => import('./pages/Suppliers/SupplierDetailsPage'));
-const PurchasesPage = lazy(() => import('./pages/Purchases/PurchasesPage'));
-const PurchaseCreatePage = lazy(() => import('./pages/Purchases/PurchaseCreatePage'));
-const PurchaseDetailsPage = lazy(() => import('./pages/Purchases/PurchaseDetailsPage'));
-const InventoryLedgerPage = lazy(() => import('./pages/Inventory/InventoryLedgerPage'));
-const InvoicesPage = lazy(() => import('./pages/Invoices/InvoicesPage'));
-const InvoiceCreatePage = lazy(() => import('./pages/Invoices/InvoiceCreatePage'));
-const InvoiceViewPage = lazy(() => import('./pages/Invoices/InvoiceViewPage'));
-const NotesPage = lazy(() => import('./pages/Notes/NotesPage'));
-const ReportsPage = lazy(() => import('./pages/Reports/ReportsPage'));
-const SettingsPage = lazy(() => import('./pages/Settings/SettingsPage'));
-const NotFoundPage = lazy(() => import('./pages/NotFoundPage'));
-const CollectionsPage = lazy(() => import('./pages/Collections/CollectionsPage'));
-const SubscriptionPage = lazy(() => import('./pages/Subscription/SubscriptionPage'));
-const ReferralPage = lazy(() => import('./pages/Referral/ReferralPage'));
-const CreditsPage = lazy(() => import('./pages/CreditNotes/CreditsPage'));
-
-// Admin-only pages
-const EmployeesPage = lazy(() => import('./pages/Employees/EmployeesPage'));
-const EmployeeDetailPage = lazy(() => import('./pages/Employees/EmployeeDetailPage'));
-const EmployeeAnalyticsPage = lazy(() => import('./pages/Employees/EmployeeAnalyticsPage'));
-const ActivityLogPage = lazy(() => import('./pages/Admin/ActivityLogPage'));
-const ManualEntriesPage = lazy(() => import('./pages/Admin/ManualEntriesPage'));
-
-// Batch & Credit Note pages
-const ProductDetailsPage = lazy(() => import('./pages/Products/ProductDetailsPage'));
-const CreditNoteCreatePage = lazy(() => import('./pages/CreditNotes/CreditNoteCreatePage'));
-const CreditNoteViewPage = lazy(() => import('./pages/CreditNotes/CreditNoteViewPage'));
-
-// Report pages
-const PrivacyPolicyPage = lazy(() => import('./pages/Legal/PrivacyPolicyPage'));
-const TermsPage = lazy(() => import('./pages/Legal/TermsPage'));
-const PublicInvoicePage = lazy(() => import('./pages/Public/PublicInvoicePage'));
+// Centralized lazy route loaders (shared with intent prefetching & cellular retry)
+import {
+  DashboardPage,
+  ProductsPage,
+  ProductDetailsPage,
+  CustomersPage,
+  CustomerDetailsPage,
+  SuppliersPage,
+  SupplierDetailsPage,
+  PurchasesPage,
+  PurchaseCreatePage,
+  PurchaseDetailsPage,
+  InventoryLedgerPage,
+  InvoicesPage,
+  InvoiceCreatePage,
+  InvoiceViewPage,
+  NotesPage,
+  ReportsPage,
+  SettingsPage,
+  NotFoundPage,
+  CollectionsPage,
+  SubscriptionPage,
+  ReferralPage,
+  CreditsPage,
+  CreditNotesPage,
+  CreditNoteCreatePage,
+  CreditNoteViewPage,
+  DebitNotesPage,
+  DebitNoteCreatePage,
+  DebitNoteViewPage,
+  EmployeesPage,
+  EmployeeDetailPage,
+  EmployeeAnalyticsPage,
+  ActivityLogPage,
+  ManualEntriesPage,
+  PrivacyPolicyPage,
+  TermsPage,
+  PublicInvoicePage,
+} from './routes/routeLoaders';
 
 import AppShellSkeleton from './components/Layout/AppShellSkeleton';
+import RouteContentSkeleton from './components/Layout/RouteContentSkeleton';
 
 // Page loading fallback
 function PageLoader() {
@@ -140,7 +142,7 @@ function PlanGuard({ feature: explicitFeature, children }) {
   const isFeatureAllowed = requiredFeature ? (canAccess ? canAccess(requiredFeature) : true) : true;
 
   if (subLoading) {
-    return <AppShellSkeleton />;
+    return <RouteContentSkeleton targetPath={location.pathname} />;
   }
 
   if (!isFeatureAllowed) {
@@ -166,7 +168,7 @@ function PermissionRoute({ resource, action = 'view', feature: explicitFeature, 
   }, [loading, subLoading, isFeatureAllowed, hasPermission, resource, action, showToast]);
 
   if (loading || subLoading) {
-    return <AppShellSkeleton />;
+    return <RouteContentSkeleton targetPath={location.pathname} />;
   }
 
   // 1. Enforce SaaS Plan Entitlement first
@@ -271,11 +273,14 @@ function AppRoutes() {
           <Route path="/suppliers" element={<PermissionRoute resource="suppliers" feature={Feature.SUPPLIERS}><SuppliersPage /></PermissionRoute>} />
           <Route path="/suppliers/:id" element={<PermissionRoute resource="suppliers" feature={Feature.SUPPLIERS}><SupplierDetailsPage /></PermissionRoute>} />
           
-          {/* Business & Pro Tier: Purchases */}
+          {/* Business & Pro Tier: Purchases & Debit Notes */}
           <Route path="/purchases" element={<PermissionRoute resource="purchases" feature={Feature.PURCHASES}><PurchasesPage /></PermissionRoute>} />
           <Route path="/purchases/new" element={<PermissionRoute resource="purchases" action="create" feature={Feature.PURCHASES}><PurchaseCreatePage /></PermissionRoute>} />
           <Route path="/purchases/:id/edit" element={<PermissionRoute resource="purchases" action="edit" feature={Feature.PURCHASES}><PurchaseCreatePage /></PermissionRoute>} />
+          <Route path="/purchases/:id/debit-note" element={<PermissionRoute resource="debitNotes" action="create" feature={Feature.PURCHASES}><DebitNoteCreatePage /></PermissionRoute>} />
           <Route path="/purchases/:id" element={<PermissionRoute resource="purchases" feature={Feature.PURCHASES}><PurchaseDetailsPage /></PermissionRoute>} />
+          <Route path="/debit-notes" element={<PermissionRoute resource="debitNotes" feature={Feature.PURCHASES}><DebitNotesPage /></PermissionRoute>} />
+          <Route path="/debit-notes/:id" element={<PermissionRoute resource="debitNotes" feature={Feature.PURCHASES}><DebitNoteViewPage /></PermissionRoute>} />
           
           {/* Business & Pro Tier: Inventory Ledger */}
           <Route path="/inventory/ledger" element={<PermissionRoute resource="ledger" action="view" feature={Feature.INVENTORY_LEDGER}><InventoryLedgerPage /></PermissionRoute>} />
@@ -288,6 +293,7 @@ function AppRoutes() {
           <Route path="/invoices/:id" element={<PermissionRoute resource="invoices"><InvoiceViewPage /></PermissionRoute>} />
           
           {/* Business & Pro Tier: Credit Notes & Notes & Collections */}
+          <Route path="/credit-notes" element={<PermissionRoute resource="creditNotes" feature={Feature.CREDIT_NOTES}><CreditNotesPage /></PermissionRoute>} />
           <Route path="/credit-notes/:id" element={<PermissionRoute resource="creditNotes" feature={Feature.CREDIT_NOTES}><CreditNoteViewPage /></PermissionRoute>} />
           <Route path="/credits" element={<PermissionRoute resource="creditNotes" feature={Feature.CREDIT_NOTES}><CreditsPage /></PermissionRoute>} />
           <Route path="/notes" element={<PermissionRoute resource="notes" feature={Feature.NOTES}><NotesPage /></PermissionRoute>} />
@@ -394,7 +400,9 @@ export default function App() {
           <ToastProvider>
             <AuthProvider>
               <SubscriptionProvider>
-                <AppRoutes />
+                <NavigationPendingProvider>
+                  <AppRoutes />
+                </NavigationPendingProvider>
               </SubscriptionProvider>
             </AuthProvider>
           </ToastProvider>

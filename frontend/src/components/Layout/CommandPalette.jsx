@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Search, X, ArrowRight, CornerDownLeft } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
+import { useNavigationPending } from '../../contexts/NavigationPendingContext';
+import { preloadRoute } from '../../routes/routeLoaders';
 import {
   getFilteredNavigation,
   QUICK_ACTIONS,
@@ -15,6 +17,7 @@ export default function CommandPalette({ isOpen, onClose }) {
   const listRef = useRef(null);
   const navigate = useNavigate();
   const { isAdmin, hasPermission } = useAuth();
+  const { beginNavigation } = useNavigationPending();
 
   // Filter accessible navigation items
   const accessibleNavigation = useMemo(() => {
@@ -100,8 +103,28 @@ export default function CommandPalette({ isOpen, onClose }) {
 
   const handleNavigate = useCallback((path) => {
     onClose();
+    const isSmallViewport = typeof window !== 'undefined' && window.innerWidth < 1024;
+    beginNavigation(path, { immediateSkeleton: isSmallViewport });
     navigate(path);
-  }, [navigate, onClose]);
+  }, [navigate, onClose, beginNavigation]);
+
+  // Global window Escape listener + body scroll lock while palette is open
+  useEffect(() => {
+    if (!isOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const handleWindowEsc = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleWindowEsc);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleWindowEsc);
+    };
+  }, [isOpen, onClose]);
 
   // Keyboard navigation inside palette
   const handleKeyDown = useCallback(
@@ -141,7 +164,7 @@ export default function CommandPalette({ isOpen, onClose }) {
         <div className="fixed inset-0 z-50 flex items-start justify-center pt-16 sm:pt-24 px-4 no-print">
           {/* Backdrop */}
           <motion.div
-            className="fixed inset-0 bg-slate-950/80 backdrop-blur-md"
+            className="fixed inset-0 bg-slate-950/75"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -151,11 +174,12 @@ export default function CommandPalette({ isOpen, onClose }) {
 
           {/* Dialog Card */}
           <motion.div
-            className="relative w-full max-w-2xl bg-slate-900/95 border border-slate-700/70 rounded-2xl shadow-2xl shadow-black/60 overflow-hidden z-10 flex flex-col max-h-[75vh]"
-            initial={{ opacity: 0, scale: 0.95, y: -20 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95, y: -20 }}
-            transition={{ type: 'spring', damping: 28, stiffness: 350 }}
+            className="relative w-full max-w-2xl bg-slate-900 border border-slate-700/70 rounded-2xl shadow-2xl shadow-black/60 overflow-hidden z-10 flex flex-col max-h-[75vh] will-change-[transform,opacity]"
+            style={{ transformOrigin: 'top center' }}
+            initial={{ opacity: 0, y: -10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            transition={{ duration: 0.15, ease: [0.16, 1, 0.3, 1] }}
             onKeyDown={handleKeyDown}
           >
             {/* Search Input Bar */}
@@ -170,25 +194,34 @@ export default function CommandPalette({ isOpen, onClose }) {
                 className="w-full bg-transparent text-slate-100 placeholder-slate-400 text-base focus:outline-none"
                 aria-label="Search navigation and commands"
               />
-              {query ? (
+              {query && (
                 <button
                   type="button"
                   onClick={() => setQuery('')}
-                  className="p-1 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition-colors"
+                  className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition-colors"
                   aria-label="Clear search"
                 >
                   <X size={16} />
                 </button>
-              ) : (
-                <kbd className="hidden sm:inline-flex items-center px-2 py-0.5 text-xs text-slate-400 bg-slate-800 border border-slate-700 rounded font-mono">
-                  ESC
-                </kbd>
               )}
+              <button
+                type="button"
+                onClick={onClose}
+                className="sm:hidden min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center rounded-xl text-slate-300 hover:text-white hover:bg-slate-800 transition-colors"
+                aria-label="Close command palette"
+              >
+                <X size={18} />
+              </button>
+              <kbd className="hidden sm:inline-flex items-center px-2 py-0.5 text-xs text-slate-400 bg-slate-800 border border-slate-700 rounded font-mono shrink-0">
+                ESC
+              </kbd>
             </div>
 
             {/* Results List */}
             <div
               ref={listRef}
+              role="listbox"
+              aria-label="Navigation results"
               className="flex-1 overflow-y-auto p-2 space-y-1 custom-scrollbar min-h-[160px] max-h-[420px]"
             >
               {filteredItems.length === 0 ? (
@@ -202,12 +235,19 @@ export default function CommandPalette({ isOpen, onClose }) {
                   const Icon = item.icon;
 
                   return (
-                    <div
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={isSelected}
                       key={item.id}
                       data-active={isSelected}
                       onClick={() => handleNavigate(item.path)}
-                      onMouseEnter={() => setSelectedIndex(index)}
-                      className={`flex items-center justify-between px-3.5 py-2.5 rounded-xl cursor-pointer transition-colors ${
+                      onPointerDown={() => preloadRoute(item.path)}
+                      onMouseEnter={() => {
+                        setSelectedIndex(index);
+                        preloadRoute(item.path);
+                      }}
+                      className={`w-full text-left flex items-center justify-between px-3.5 py-2.5 min-h-[44px] rounded-xl cursor-pointer transition-colors ${
                         isSelected
                           ? 'bg-blue-600/20 text-white border border-blue-500/40 shadow-sm'
                           : 'text-slate-300 hover:bg-slate-800/60 border border-transparent'
@@ -246,7 +286,7 @@ export default function CommandPalette({ isOpen, onClose }) {
                           </div>
                         )}
                       </div>
-                    </div>
+                    </button>
                   );
                 })
               )}

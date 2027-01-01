@@ -111,11 +111,34 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [react(), tailwindcss(), dynamicSeoPlugin(env)],
     resolve: {
-    alias: {
-      '@': path.resolve(__dirname, './src'),
+      alias: {
+        '@': path.resolve(__dirname, './src'),
+      },
     },
-  },
-  server: {
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            const normId = id.replace(/\\/g, '/');
+            if (!normId.includes('node_modules')) return;
+            if (
+              normId.includes('/react/') ||
+              normId.includes('/react-dom/') ||
+              normId.includes('/react-router') ||
+              normId.includes('/scheduler/')
+            ) {
+              return 'vendor-react';
+            }
+            if (normId.includes('/framer-motion/')) return 'vendor-motion';
+            if (normId.includes('/recharts/') || normId.includes('/d3-')) return 'vendor-charts';
+            if (normId.includes('/@tanstack/')) return 'vendor-query';
+            if (normId.includes('/lucide-react/')) return 'vendor-icons';
+            if (normId.includes('/gsap/')) return 'vendor-gsap';
+          }
+        }
+      }
+    },
+    server: {
     host: true,
     port: 3000,
     proxy: {
