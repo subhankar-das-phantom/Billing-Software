@@ -134,7 +134,13 @@ When the user explicitly instructs to propagate a `master` release into active l
 > - Never just provide a link to a markdown file or an artifact (e.g. `[release_notes.md](...)`).
 > - Never ask the user to open a file or find a document to copy release notes.
 > - **You MUST output the full, unabridged release notes directly inside a fenced markdown codeblock (` ```markdown ... ``` `) in the chat response.**
-> - The content inside the codeblock must be **100% ready for GitHub Releases** — complete with titles, overview, problem/root cause, categorized features, tables of modified files, and QA results. Zero placeholders, zero unresolved variables, zero post-editing needed.
+> - The content inside the codeblock must be **100% ready for GitHub Releases** — complete with titles, overview, problem/root cause, categorized features, **a verified `## 📊 Benchmarks & Performance Metrics (Verified)` before/after table (1:1 parity with `CHANGELOG.md`)**, tables of modified files, and QA results. Zero placeholders, zero unresolved variables, zero post-editing needed.
+> - **Mandatory Release Benchmarks Rule**: Every GitHub Release body MUST document the release's verified benchmarks & performance metrics (never leave benchmarks only in `CHANGELOG.md` and omit them from the GitHub Release). Include measured before/after numbers across whichever dimensions apply:
+>   - Frontend bundle/chunk raw & gzip sizes, vendor chunk isolation, and build time (`vite build`)
+>   - Navigation/render latency, CLS/paint feedback, CORS preflights, and transfer compression
+>   - Backend query/aggregation `$lookup` counts, ESR index scans, cache deduplication, and payload bounds
+>   - Concurrency/streaming export ceilings and precision/property-based test timings & pass counts
+>   - **Zero Fabrication**: Only report numbers measured directly from build outputs, profiler/network checks, DB query plans, or automated test runs.
 > - **Zero Local Machine Paths (Privacy & Public Release Sanitation)**: Inside the GitHub release notes codeblock, NEVER include local filesystem paths or URLs (e.g. `file:///...`, `C:\...`, `D:\...`, `d:\...`, `/Users/...`). All file references must strictly use clean, repository-relative paths (`frontend/src/...`, `backend/src/...`) or standard markdown code backticks (`FileName.jsx`). Local paths break on GitHub and leak private PC directory structures.
 > - The user must be able to click the single-click "Copy" button on the codeblock in the chat UI and paste it directly into GitHub's release body textarea.
 > - **Direct Pre-filled Link**: Provide the direct pre-filled GitHub URL immediately above the codeblock:
@@ -145,6 +151,10 @@ The release note block must include:
 - **Overview & Operational Impact**: Executive summary of what the version delivers.
 - **Problem & Root Cause**: Why the changes were necessary.
 - **Categorized Change Highlights**: Grouped logically (`🎨 Frontend UI & Accessibility`, `🔧 Backend Services & APIs`, `📋 Legal & Compliance Documents`, `⚙️ Configuration & Tooling`).
-- **📊 Benchmarks & Performance Metrics (Verified)**: Before/after table of measured bundle/gzip sizes, latency/RTT wins, DB query/index complexity reductions, streaming ceilings, and test/benchmark timings (verified numbers only—zero estimates presented as measurements).
+- **📊 Benchmarks & Performance Metrics (Verified)**: Standardized before/after markdown table matching `CHANGELOG.md` 1:1:
+  ```markdown
+  | Metric / Workload | Before (`vX.Y.Z-prev`) | After (`vX.Y.Z`) | Verified Impact / Guarantee |
+  | --- | --- | --- | --- |
+  ```
 - **Key Files Modified**: Clear bulleted list or table of modified files and what changed in each.
 - **Verification & QA Status**: Confirmation that `npm run typecheck`, regression suites, and `npm run build` passed with 0 errors.
