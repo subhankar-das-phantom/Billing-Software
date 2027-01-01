@@ -661,7 +661,7 @@ async function run() {
     // custC: max(0, 300.10 - 0) = 300.10
     // Total = 1200.40
     assert(
-      capturedManualOutstandingMatch?.type === 'Credit' &&
+      capturedManualOutstandingMatch?.paymentType === 'Credit' &&
         Array.isArray(capturedManualOutstandingMatch?.entryType?.$in) &&
         capturedManualOutstandingMatch.entryType.$in.includes('opening_balance') &&
         capturedManualOutstandingMatch.entryType.$in.includes('manual_bill'),

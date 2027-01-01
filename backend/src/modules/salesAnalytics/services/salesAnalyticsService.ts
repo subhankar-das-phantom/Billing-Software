@@ -127,7 +127,7 @@ export class SalesAnalyticsService {
           $match: {
             tenantId: tenantObjectId,
             entryType: { $in: ['opening_balance', 'manual_bill'] },
-            type: 'Credit'
+            paymentType: 'Credit'
           }
         },
         {
@@ -154,7 +154,7 @@ export class SalesAnalyticsService {
         }
       ]),
       CreditNote.aggregate([
-        { $match: { tenantId: tenantObjectId } },
+        { $match: { tenantId: tenantObjectId, status: { $ne: 'CANCELLED' } } },
         {
           $group: {
             _id: '$customer._id',
@@ -189,12 +189,17 @@ export class SalesAnalyticsService {
       totalOutstanding = round2(totalOutstanding + netDue);
     }
 
-    // 6. Current Period Credit Notes
+    // 6. Current Period Active Credit Notes
     const creditNotesAgg = await CreditNote.aggregate([
       { 
         $match: { 
-          tenantId: tenantObjectId, 
-          createdAt: { $gte: start, $lte: end }
+          tenantId: tenantObjectId,
+          status: { $ne: 'CANCELLED' },
+          $or: [
+            { creditNoteDate: { $gte: start, $lte: end } },
+            { creditNoteDate: { $exists: false }, createdAt: { $gte: start, $lte: end } },
+            { creditNoteDate: null, createdAt: { $gte: start, $lte: end } }
+          ]
         } 
       },
       {

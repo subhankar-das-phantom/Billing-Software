@@ -503,8 +503,13 @@ export default function GstReportPage() {
                   <p className="text-lg sm:text-2xl lg:text-3xl font-bold text-slate-100 tracking-tight">
                     {formatCurrency(reportData.totalSales)}
                   </p>
+                  {reportData.creditNoteStats?.count > 0 && (
+                    <p className="text-xs text-amber-300/90 mt-1.5">
+                      Net of {reportData.creditNoteStats.count} Credit Note{reportData.creditNoteStats.count === 1 ? '' : 's'} (-{formatCurrency(reportData.creditNoteStats.totalAmount ?? reportData.creditNoteStats.sales ?? 0)})
+                    </p>
+                  )}
                   {reportData.excludedSales > 0 && (
-                    <p className="text-xs text-slate-500 mt-1.5">
+                    <p className="text-xs text-slate-500 mt-1">
                       <span className="text-red-400">{formatCurrency(reportData.excludedSales)}</span> excluded
                     </p>
                   )}

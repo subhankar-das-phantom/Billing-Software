@@ -46,7 +46,10 @@ const AnimatedCounter = ({ value, prefix = '', suffix = '', decimals = 0 }) => {
   useEffect(() => {
     const unsubscribe = springValue.on('change', (latest) => {
       if (ref.current) {
-        ref.current.textContent = `${prefix}${latest.toFixed(decimals)}${suffix}`;
+        ref.current.textContent = `${prefix}${Number(latest || 0).toLocaleString('en-IN', {
+          minimumFractionDigits: decimals,
+          maximumFractionDigits: decimals
+        })}${suffix}`;
       }
     });
     return unsubscribe;
@@ -610,7 +613,7 @@ export default function CreditsPage() {
                                 </div>
                                 <div className="min-w-0">
                                   <p className="text-sm sm:text-base font-medium text-slate-100 truncate">
-                                    {payment.customer?.customerName || 'Unknown Customer'}
+                                    {payment.customer?.customerName || payment.customer?.name || 'Unknown Customer'}
                                   </p>
                                   <div className="flex flex-wrap items-center gap-1 sm:gap-2 text-xs sm:text-sm text-slate-400">
                                     <span>{payment.invoiceSnapshot?.invoiceNumber}</span>
@@ -649,7 +652,7 @@ export default function CreditsPage() {
                             <div className="space-y-1">
                               <div className="flex items-center justify-between gap-2">
                                 <p className="text-sm font-semibold text-slate-100 truncate">
-                                  {payment.customer?.customerName || 'Unknown Customer'}
+                                  {payment.customer?.customerName || payment.customer?.name || 'Unknown Customer'}
                                 </p>
                                 <p className="text-sm font-bold font-mono text-emerald-400 shrink-0">
                                   +{formatCurrency(payment.amount)}

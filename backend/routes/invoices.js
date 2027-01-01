@@ -15,6 +15,7 @@ const {
 const { protect, requirePermission } = require('../middleware/auth');
 const { 
   createInvoiceValidator, 
+  updateInvoiceValidator,
   updateInvoiceStatusValidator,
   updateInvoiceTaxTypeValidator,
   mongoIdParam,
@@ -41,7 +42,7 @@ router.get('/:id/pdf', requirePermission('invoices', 'view'), mongoIdParam, gene
 
 router.route('/:id')
   .get(requirePermission('invoices', 'view'), mongoIdParam, getInvoice)
-  .put(checkWriteAccess, requirePermission('invoices', 'edit'), mongoIdParam, updateInvoice);
+  .put(checkWriteAccess, requirePermission('invoices', 'edit'), updateInvoiceValidator, updateInvoice);
 
 router.put('/:id/status', checkWriteAccess, requirePermission('invoices', 'cancel'), updateInvoiceStatusValidator, updateInvoiceStatus);
 router.put('/:id/tax-type', checkWriteAccess, requirePermission('invoices', 'edit'), updateInvoiceTaxTypeValidator, updateInvoiceTaxType);

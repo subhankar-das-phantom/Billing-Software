@@ -13,6 +13,8 @@ import {
   DEMO_INVOICES,
   DEMO_SUPPLIERS,
   DEMO_PURCHASES,
+  DEMO_CREDIT_NOTES,
+  DEMO_DEBIT_NOTES,
   DEMO_EMPLOYEES,
   DEMO_COLLECTIONS,
   DEMO_DASHBOARD_STATS,
@@ -23,6 +25,71 @@ import {
   DEMO_EMPLOYEE_ANALYTICS,
   DEMO_STOCK_MOVEMENTS,
 } from './demoData';
+import { getDemoSessionId } from './demoState';
+import { fromPaiseBigInt, toPaiseBigInt, toISTDateYMD } from '../utils/paiseMath';
+
+const DEMO_VALID_PDF_BYTES =
+  '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj 3 0 obj<</Type/Page/MediaBox[0 0 595 842]/Parent 2 0 R>>endobj\nxref\n0 4\n0000000000 65535 f\n0000000010 00000 n\n0000000053 00000 n\n0000000102 00000 n\ntrailer<</Size 4/Root 1 0 R>>\nstartxref\n178\n%%EOF';
+
+// Session-isolated in-memory Demo Debit Notes & Credit Notes stores (zero cross-session leakage)
+const demoDebitNoteStores = new Map();
+const demoCreditNoteStores = new Map();
+
+function getSessionDebitNotes() {
+  const sid = getDemoSessionId();
+  if (!demoDebitNoteStores.has(sid)) {
+    // Keep only current session to avoid unbounded memory across session resets
+    demoDebitNoteStores.clear();
+    demoDebitNoteStores.set(sid, JSON.parse(JSON.stringify(DEMO_DEBIT_NOTES)));
+  }
+  return demoDebitNoteStores.get(sid);
+}
+
+function getSessionCreditNotes() {
+  const sid = getDemoSessionId();
+  if (!demoCreditNoteStores.has(sid)) {
+    demoCreditNoteStores.clear();
+    demoCreditNoteStores.set(sid, JSON.parse(JSON.stringify(DEMO_CREDIT_NOTES)));
+  }
+  return demoCreditNoteStores.get(sid);
+}
+
+function getDemoSupplierFinancials(supplierId) {
+  const supplier = DEMO_SUPPLIERS.find((s) => s._id === supplierId) || DEMO_SUPPLIERS[0];
+  const supId = supplier._id;
+  const completedPurchases = DEMO_PURCHASES.filter(
+    (p) => (p.supplierId?._id || p.supplierId) === supId && p.status === 'COMPLETED'
+  );
+  const issuedDNs = getSessionDebitNotes().filter(
+    (dn) => dn.supplierId === supId && dn.status === 'ISSUED'
+  );
+
+  let purchPaise = 0n;
+  for (const p of completedPurchases) purchPaise += toPaiseBigInt(p.totals?.grandTotal || 0);
+
+  let dnPaise = 0n;
+  for (const dn of issuedDNs) dnPaise += toPaiseBigInt(dn.totals?.netTotal || 0);
+
+  const openingPaise = toPaiseBigInt(supplier.openingBalance || 0);
+  const netPurchPaise = purchPaise - dnPaise;
+  const balancePaise = openingPaise + netPurchPaise;
+
+  return {
+    supplier,
+    completedPurchases,
+    issuedDNs,
+    summary: {
+      purchaseCount: completedPurchases.length,
+      totalPurchases: fromPaiseBigInt(purchPaise),
+      debitNoteCount: issuedDNs.length,
+      totalDebitNotes: fromPaiseBigInt(dnPaise),
+      netPurchases: fromPaiseBigInt(netPurchPaise),
+      openingBalance: fromPaiseBigInt(openingPaise),
+      balance: fromPaiseBigInt(balancePaise),
+      balanceBasis: 'COMMERCIAL_ADJUSTED'
+    }
+  };
+}
 
 // Simulated realistic micro-delay for smooth UI transitions (30-50ms)
 const simulateLatency = (ms = 40) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -238,6 +305,9 @@ export const demoMockAdapter = async (config) => {
       (inv) => inv.customerId === custId || inv.customer?._id === custId
     );
     const custPayments = DEMO_COLLECTIONS.filter((p) => p.customerId === custId);
+    const custCreditNotes = getSessionCreditNotes().filter(
+      (cn) => (cn.customer?._id || cn.customer) === custId && cn.status !== 'CANCELLED'
+    );
 
     // Build running-balance ledger chronologically
     const ledgerEntries = [];
@@ -246,8 +316,12 @@ export const demoMockAdapter = async (config) => {
       ...custInvoices.map((inv) => ({
         _id: `led_inv_${inv._id}`,
         date: inv.invoiceDate,
-        type: 'invoice',
+        type: 'Invoice',
+        ref: inv.invoiceNumber,
         referenceNumber: inv.invoiceNumber,
+        mode: inv.paymentType || 'Credit',
+        linkId: inv._id,
+        linkType: 'invoice',
         invoiceId: inv._id,
         description: `Tax Invoice ${inv.invoiceNumber}`,
         debit: inv.grandTotal ?? inv.totals?.grandTotal ?? 0,
@@ -257,12 +331,30 @@ export const demoMockAdapter = async (config) => {
       ...custPayments.map((p) => ({
         _id: `led_pay_${p._id}`,
         date: p.paymentDate,
-        type: 'payment',
+        type: 'Payment',
+        ref: p.paymentNumber,
         referenceNumber: p.paymentNumber,
+        mode: p.paymentMethod || 'Cash',
+        linkId: p._id,
+        linkType: 'payment',
         description: `${p.paymentMethod} Payment received (${p.status === 'verified' ? 'Verified' : 'Pending'})`,
         debit: 0,
         credit: p.amount,
         sortKey: new Date(p.paymentDate).getTime(),
+      })),
+      ...custCreditNotes.map((cn) => ({
+        _id: `led_cn_${cn._id}`,
+        date: cn.creditNoteDate || cn.createdAt,
+        type: 'Credit Note',
+        ref: cn.creditNoteNumber,
+        referenceNumber: cn.creditNoteNumber,
+        mode: '-',
+        linkId: cn._id,
+        linkType: 'creditNote',
+        description: cn.reason || `Sales Return against ${cn.invoiceNumber}`,
+        debit: 0,
+        credit: cn.totals?.netTotal || 0,
+        sortKey: new Date(cn.creditNoteDate || cn.createdAt).getTime(),
       })),
     ].sort((a, b) => a.sortKey - b.sortKey);
 
@@ -295,8 +387,15 @@ export const demoMockAdapter = async (config) => {
       (inv) => inv.customerId === found._id || inv.customer?._id === found._id
     );
     const custPayments = DEMO_COLLECTIONS.filter((p) => p.customerId === found._id);
-    const liveOutstanding = parseFloat(
-      custInvoices.reduce((sum, inv) => sum + (inv.remainingAmount ?? inv.grandTotal ?? 0), 0).toFixed(2)
+    const custActiveCNs = getSessionCreditNotes().filter(
+      (cn) => (cn.customer?._id || cn.customer) === found._id && cn.status !== 'CANCELLED'
+    );
+    const totalCnAmount = custActiveCNs.reduce((sum, cn) => sum + (cn.totals?.netTotal || 0), 0);
+    const liveOutstanding = Math.max(
+      0,
+      parseFloat(
+        (custInvoices.reduce((sum, inv) => sum + (inv.remainingAmount ?? inv.grandTotal ?? 0), 0) - totalCnAmount).toFixed(2)
+      )
     );
     const liveTotalPurchases = parseFloat(
       custInvoices.reduce((sum, inv) => sum + (inv.grandTotal ?? inv.totals?.grandTotal ?? 0), 0).toFixed(2)
@@ -308,7 +407,7 @@ export const demoMockAdapter = async (config) => {
       totalPurchases: liveTotalPurchases,
       invoiceCount: custInvoices.length,
       paymentCount: custPayments.length,
-      creditNoteCount: 0,
+      creditNoteCount: custActiveCNs.length,
       manualEntryCount: 0,
       unpaidInvoicesCount: liveOutstanding > 0 ? custInvoices.filter((inv) => (inv.remainingAmount ?? 0) > 0).length : 0,
     };
@@ -374,6 +473,8 @@ export const demoMockAdapter = async (config) => {
       pages: 1,
       pagination: { page: 1, limit: 20, total: resultList.length, hasMore: false },
     };
+  } else if (path.match(/^\/invoices\/[^/]+\/pdf$/)) {
+    responseData = new Blob([DEMO_VALID_PDF_BYTES], { type: 'application/pdf' });
   } else if (path.startsWith('/invoices/')) {
     const id = path.replace('/invoices/', '');
     const found = DEMO_INVOICES.find((inv) => inv._id === id) || DEMO_INVOICES[0];
@@ -489,24 +590,338 @@ export const demoMockAdapter = async (config) => {
     };
   }
 
-  // 7. Suppliers & Purchases
+  // 7. Suppliers, Purchases & Debit Notes (Session-Isolated, Production-Rule Parity)
   else if (path === '/purchases/stats') {
+    const completedPurchases = DEMO_PURCHASES.filter((p) => p.status === 'COMPLETED');
+    const issuedDNs = getSessionDebitNotes().filter((dn) => dn.status === 'ISSUED');
+    let spendPaise = 0n;
+    for (const p of completedPurchases) spendPaise += toPaiseBigInt(p.totals?.grandTotal || 0);
+    let dnPaise = 0n;
+    for (const dn of issuedDNs) dnPaise += toPaiseBigInt(dn.totals?.netTotal || 0);
+
     responseData = {
       success: true,
       stats: {
-        totalPurchases: DEMO_PURCHASES.length,
+        totalPurchases: completedPurchases.length,
         todayPurchases: 0,
-        thisMonthPurchases: DEMO_PURCHASES.length,
-        totalSpend: 152880.00,
+        thisMonthPurchases: completedPurchases.length,
+        totalSpend: fromPaiseBigInt(spendPaise),
+        totalDebitNotes: fromPaiseBigInt(dnPaise),
+        debitNoteCount: issuedDNs.length,
+        netSpend: fromPaiseBigInt(spendPaise - dnPaise),
       },
+    };
+  } else if (path === '/debit-notes/stats') {
+    const allDNs = getSessionDebitNotes();
+    const issuedDNs = allDNs.filter((dn) => dn.status === 'ISSUED');
+    const cancelledDNs = allDNs.filter((dn) => dn.status === 'CANCELLED');
+    let totalPaise = 0n;
+    let pendingCnCount = 0;
+    let disputedCount = 0;
+    for (const dn of issuedDNs) {
+      totalPaise += toPaiseBigInt(dn.totals?.netTotal || 0);
+      if (dn.gstReconciliationStatus === 'PENDING_SUPPLIER_CN') pendingCnCount++;
+      if (dn.supplierAcceptanceStatus === 'DISPUTED') disputedCount++;
+    }
+    responseData = {
+      success: true,
+      stats: {
+        issuedCount: issuedDNs.length,
+        cancelledCount: cancelledDNs.length,
+        totalCount: allDNs.length,
+        todayCount: 0,
+        thisMonthCount: issuedDNs.length,
+        pendingCnCount,
+        disputedCount,
+        totalReturnedValue: fromPaiseBigInt(totalPaise),
+      },
+    };
+  } else if (path === '/debit-notes/export') {
+    const params = config.params || {};
+    const fmt = String(params.format || 'csv').toLowerCase();
+    let list = [...getSessionDebitNotes()];
+    if (params.status && params.status !== 'all') list = list.filter((dn) => dn.status === params.status);
+    if (params.startDate) list = list.filter((dn) => toISTDateYMD(dn.debitNoteDate) >= String(params.startDate));
+    if (params.endDate) list = list.filter((dn) => toISTDateYMD(dn.debitNoteDate) <= String(params.endDate));
+    if (params.search) {
+      const q = String(params.search).toLowerCase();
+      list = list.filter(
+        (dn) =>
+          (dn.debitNoteNumber || '').toLowerCase().includes(q) ||
+          (dn.purchaseNumber || '').toLowerCase().includes(q) ||
+          (dn.supplier?.name || '').toLowerCase().includes(q)
+      );
+    }
+    if (fmt === 'pdf') {
+      responseData = new Blob([DEMO_VALID_PDF_BYTES], { type: 'application/pdf' });
+    } else {
+      const header = '"Debit Note #","Date","FY","Purchase #","Supplier Name","Taxable Amt","GST Amt","Net Debit Total","Status"';
+      const rows = list.map((dn) =>
+        [
+          dn.debitNoteNumber,
+          toISTDateYMD(dn.debitNoteDate),
+          dn.financialYear || '2025-26',
+          dn.purchaseNumber || '-',
+          dn.supplier?.name || 'Supplier',
+          (Number(dn.totals?.totalTaxable) || 0).toFixed(2),
+          (Number(dn.totals?.totalGST) || 0).toFixed(2),
+          (Number(dn.totals?.netTotal) || 0).toFixed(2),
+          dn.status
+        ]
+          .map((c) => `"${String(c).replace(/"/g, '""')}"`)
+          .join(',')
+      );
+      // Emit honest UTF-8 CSV (opens cleanly in Excel & LibreOffice without corrupt .xlsx MIME mismatch)
+      responseData = new Blob([`\uFEFF${header}\r\n${rows.join('\r\n')}\r\n`], {
+        type: 'text/csv;charset=utf-8'
+      });
+    }
+  } else if (path === '/purchases/export') {
+    const params = config.params || {};
+    const fmt = String(params.format || 'csv').toLowerCase();
+    let list = [...DEMO_PURCHASES];
+    if (params.status && params.status !== 'all') list = list.filter((p) => p.status === params.status);
+    if (params.startDate) list = list.filter((p) => toISTDateYMD(p.purchaseDate) >= String(params.startDate));
+    if (params.endDate) list = list.filter((p) => toISTDateYMD(p.purchaseDate) <= String(params.endDate));
+    if (fmt === 'pdf') {
+      responseData = new Blob([DEMO_VALID_PDF_BYTES], { type: 'application/pdf' });
+    } else {
+      const header = '"Purchase #","Date","Supplier Name","Supplier Bill #","Taxable Amt","GST Amt","Grand Total","Status"';
+      const rows = list.map((p) =>
+        [
+          p.purchaseNumber,
+          toISTDateYMD(p.purchaseDate),
+          p.supplierId?.name || 'Supplier',
+          p.supplierInvoiceNumber || '-',
+          (Number(p.totals?.totalTaxable) || 0).toFixed(2),
+          (Number(p.totals?.totalGST) || 0).toFixed(2),
+          (Number(p.totals?.grandTotal) || 0).toFixed(2),
+          p.status
+        ]
+          .map((c) => `"${String(c).replace(/"/g, '""')}"`)
+          .join(',')
+      );
+      responseData = new Blob([`\uFEFF${header}\r\n${rows.join('\r\n')}\r\n`], {
+        type: 'text/csv;charset=utf-8'
+      });
+    }
+  } else if (path.startsWith('/debit-notes/purchase/')) {
+    const purchaseId = path.replace('/debit-notes/purchase/', '').split('?')[0];
+    const purchase = DEMO_PURCHASES.find((p) => p._id === purchaseId);
+    const list = getSessionDebitNotes().filter((dn) => dn.purchaseId === purchaseId);
+    const returnSummary = {};
+    let activeCount = 0;
+    let activeTotalPaise = 0n;
+
+    for (const dn of list) {
+      if (dn.status !== 'ISSUED') continue;
+      activeCount++;
+      activeTotalPaise += toPaiseBigInt(dn.totals?.netTotal || 0);
+      for (const item of dn.items || []) {
+        const key = String(item.purchaseItemId);
+        if (!returnSummary[key]) {
+          returnSummary[key] = {
+            productName: item.productName,
+            returnedPaid: 0,
+            returnedFree: 0,
+            totalReturned: 0,
+            returnedSubtotalPaise: '0',
+            returnedDiscountPaise: '0',
+            returnedTaxablePaise: '0',
+            returnedGstPaise: '0',
+            returnedCgstPaise: '0',
+            returnedSgstPaise: '0',
+            returnedIgstPaise: '0',
+            returnedTotalPaise: '0',
+          };
+        }
+        returnSummary[key].returnedPaid += Number(item.quantityReturned) || 0;
+        returnSummary[key].returnedFree += Number(item.freeQuantityReturned) || 0;
+        returnSummary[key].totalReturned += Number(item.physicalQuantityReturned) || 0;
+        returnSummary[key].returnedSubtotalPaise = (BigInt(returnSummary[key].returnedSubtotalPaise) + toPaiseBigInt(item.subtotalAmount || 0)).toString();
+        returnSummary[key].returnedDiscountPaise = (BigInt(returnSummary[key].returnedDiscountPaise) + toPaiseBigInt(item.discountAmount || 0)).toString();
+        returnSummary[key].returnedTaxablePaise = (BigInt(returnSummary[key].returnedTaxablePaise) + toPaiseBigInt(item.taxableAmount || 0)).toString();
+        returnSummary[key].returnedGstPaise = (BigInt(returnSummary[key].returnedGstPaise) + toPaiseBigInt(item.gstAmount || 0)).toString();
+        returnSummary[key].returnedCgstPaise = (BigInt(returnSummary[key].returnedCgstPaise) + toPaiseBigInt(item.cgstAmount || 0)).toString();
+        returnSummary[key].returnedSgstPaise = (BigInt(returnSummary[key].returnedSgstPaise) + toPaiseBigInt(item.sgstAmount || 0)).toString();
+        returnSummary[key].returnedIgstPaise = (BigInt(returnSummary[key].returnedIgstPaise) + toPaiseBigInt(item.igstAmount || 0)).toString();
+        returnSummary[key].returnedTotalPaise = (BigInt(returnSummary[key].returnedTotalPaise) + toPaiseBigInt(item.totalAmount || 0)).toString();
+      }
+    }
+
+    const availableStockByItem = {};
+    for (const item of purchase?.items || []) {
+      const prodId = item.productId?._id || item.productId;
+      const prod = DEMO_PRODUCTS.find((pr) => pr._id === prodId);
+      availableStockByItem[item._id] = {
+        representation: 'FREE',
+        totalAvailableStock: prod?.currentStockQty ?? 150,
+        originBatchId: null,
+        originBatchAvailable: null,
+        originBatchActive: false,
+        activeBatches: [],
+      };
+    }
+
+    responseData = {
+      success: true,
+      count: list.length,
+      activeCount,
+      activeDebitNoteTotal: fromPaiseBigInt(activeTotalPaise),
+      enableBatchTracking: false,
+      debitNotes: list,
+      returnSummary,
+      availableStockByItem,
+    };
+  } else if (path.startsWith('/debit-notes/supplier/')) {
+    const supId = path.replace('/debit-notes/supplier/', '').split('?')[0];
+    const list = getSessionDebitNotes().filter((dn) => dn.supplierId === supId);
+    responseData = {
+      success: true,
+      items: list,
+      debitNotes: list,
+      count: list.length,
+      pagination: { page: 1, limit: 20, total: list.length, pages: 1, hasMore: false },
+    };
+  } else if (path.startsWith('/debit-notes/')) {
+    const dnId = path.replace('/debit-notes/', '').split('?')[0];
+    const found = getSessionDebitNotes().find((dn) => dn._id === dnId);
+    responseData = {
+      success: Boolean(found),
+      debitNote: found || null,
+    };
+  } else if (path === '/debit-notes') {
+    const params = config.params || {};
+    let list = [...getSessionDebitNotes()];
+    if (params.status && params.status !== 'all') {
+      list = list.filter((dn) => dn.status === params.status);
+    }
+    if (params.supplierId) {
+      list = list.filter((dn) => dn.supplierId === params.supplierId);
+    }
+    if (params.startDate) {
+      list = list.filter((dn) => String(dn.debitNoteDate || '').slice(0, 10) >= String(params.startDate));
+    }
+    if (params.endDate) {
+      list = list.filter((dn) => String(dn.debitNoteDate || '').slice(0, 10) <= String(params.endDate));
+    }
+    if (params.search) {
+      const q = String(params.search).toLowerCase();
+      list = list.filter(
+        (dn) =>
+          (dn.debitNoteNumber || '').toLowerCase().includes(q) ||
+          (dn.purchaseNumber || '').toLowerCase().includes(q) ||
+          (dn.supplier?.name || '').toLowerCase().includes(q) ||
+          (dn.reason || '').toLowerCase().includes(q)
+      );
+    }
+    responseData = {
+      success: true,
+      debitNotes: list,
+      total: list.length,
+      page: 1,
+      pages: 1,
+    };
+  } else if (path.endsWith('/ledger') && path.startsWith('/suppliers/')) {
+    const params = config.params || {};
+    const supId = path.replace('/suppliers/', '').replace('/ledger', '');
+    const { supplier, completedPurchases, issuedDNs } = getDemoSupplierFinancials(supId);
+    const startStr = params.startDate ? String(params.startDate) : null;
+    const endStr = params.endDate ? String(params.endDate) : null;
+    const sortOrder = String(params.sortOrder || 'asc');
+
+    let openingPaise = toPaiseBigInt(supplier.openingBalance || 0);
+    const inRangePurchases = [];
+    for (const p of completedPurchases) {
+      const dStr = String(p.purchaseDate || '').slice(0, 10);
+      if (startStr && dStr < startStr) {
+        openingPaise += toPaiseBigInt(p.totals?.grandTotal || 0);
+      } else if (!endStr || dStr <= endStr) {
+        inRangePurchases.push(p);
+      }
+    }
+    const inRangeDNs = [];
+    for (const dn of issuedDNs) {
+      const dStr = toISTDateYMD(dn.debitNoteDate);
+      if (startStr && dStr < startStr) {
+        openingPaise -= toPaiseBigInt(dn.totals?.netTotal || 0);
+      } else if (!endStr || dStr <= endStr) {
+        inRangeDNs.push(dn);
+      }
+    }
+
+    const events = [
+      ...inRangePurchases.map((p) => ({
+        date: new Date(p.purchaseDate),
+        type: 'Purchase',
+        ref: p.purchaseNumber,
+        supplierInvoiceNumber: p.supplierInvoiceNumber || '-',
+        description: `${p.items?.length || 0} items purchased`,
+        debitPaise: 0n,
+        creditPaise: toPaiseBigInt(p.totals?.grandTotal || 0),
+        linkId: p._id,
+        linkType: 'purchase',
+      })),
+      ...inRangeDNs.map((dn) => ({
+        date: new Date(dn.debitNoteDate),
+        type: 'Debit Note',
+        ref: dn.debitNoteNumber,
+        supplierInvoiceNumber: dn.supplierInvoiceNumber || dn.purchaseNumber || '-',
+        description: dn.reason || `${dn.items?.length || 0} item(s) returned`,
+        debitPaise: toPaiseBigInt(dn.totals?.netTotal || 0),
+        creditPaise: 0n,
+        linkId: dn._id,
+        linkType: 'debitNote',
+      })),
+    ].sort((a, b) => a.date.getTime() - b.date.getTime());
+
+    let runningPaise = openingPaise;
+    let totalDebitPaise = 0n;
+    let totalCreditPaise = 0n;
+    let ledger = events.map((ev) => {
+      totalDebitPaise += ev.debitPaise;
+      totalCreditPaise += ev.creditPaise;
+      runningPaise = runningPaise + ev.creditPaise - ev.debitPaise;
+      return {
+        date: ev.date.toISOString(),
+        type: ev.type,
+        ref: ev.ref,
+        supplierInvoiceNumber: ev.supplierInvoiceNumber,
+        description: ev.description,
+        debit: fromPaiseBigInt(ev.debitPaise),
+        credit: fromPaiseBigInt(ev.creditPaise),
+        balance: fromPaiseBigInt(runningPaise),
+        linkId: ev.linkId,
+        linkType: ev.linkType,
+      };
+    });
+    if (sortOrder === 'desc') {
+      ledger = [...ledger].reverse();
+    }
+
+    responseData = {
+      success: true,
+      supplier,
+      ledger,
+      summary: {
+        openingBalance: fromPaiseBigInt(openingPaise),
+        totalDebit: fromPaiseBigInt(totalDebitPaise),
+        totalCredit: fromPaiseBigInt(totalCreditPaise),
+        closingBalance: fromPaiseBigInt(runningPaise),
+        totalPurchasesCount: inRangePurchases.length,
+        totalDebitNotesCount: inRangeDNs.length,
+        balanceBasis: 'COMMERCIAL_ADJUSTED',
+      },
+      totalCount: ledger.length,
     };
   } else if (path.startsWith('/suppliers/')) {
     const id = path.replace('/suppliers/', '');
-    const found = DEMO_SUPPLIERS.find((s) => s._id === id) || DEMO_SUPPLIERS[0];
+    const { supplier, summary } = getDemoSupplierFinancials(id);
     responseData = {
       success: true,
-      supplier: found,
-      data: found,
+      supplier,
+      summary,
+      data: supplier,
     };
   } else if (path === '/suppliers') {
     responseData = {
@@ -517,19 +932,61 @@ export const demoMockAdapter = async (config) => {
     };
   } else if (path.startsWith('/purchases/')) {
     const id = path.replace('/purchases/', '');
-    const found = DEMO_PURCHASES.find((p) => p._id === id) || DEMO_PURCHASES[0];
+    const raw = DEMO_PURCHASES.find((p) => p._id === id) || DEMO_PURCHASES[0];
+    const issued = getSessionDebitNotes().filter((dn) => dn.purchaseId === raw._id && dn.status === 'ISSUED');
+    let dnPaise = 0n;
+    for (const dn of issued) dnPaise += toPaiseBigInt(dn.totals?.netTotal || 0);
+    const grandPaise = toPaiseBigInt(raw.totals?.grandTotal || 0);
+    const found = {
+      ...raw,
+      activeDebitNoteCount: issued.length,
+      debitNoteCount: issued.length,
+      debitNoteTotal: fromPaiseBigInt(dnPaise),
+      netPurchaseTotal: fromPaiseBigInt(grandPaise > dnPaise ? grandPaise - dnPaise : 0n),
+    };
     responseData = {
       success: true,
       purchase: found,
       data: found,
     };
   } else if (path === '/purchases') {
+    const params = config.params || {};
+    const allDNs = getSessionDebitNotes();
+    let list = DEMO_PURCHASES.map((p) => {
+      const issued = allDNs.filter((dn) => dn.purchaseId === p._id && dn.status === 'ISSUED');
+      let dnPaise = 0n;
+      for (const dn of issued) dnPaise += toPaiseBigInt(dn.totals?.netTotal || 0);
+      const grandPaise = toPaiseBigInt(p.totals?.grandTotal || 0);
+      return {
+        ...p,
+        activeDebitNoteCount: issued.length,
+        debitNoteCount: issued.length,
+        debitNoteTotal: fromPaiseBigInt(dnPaise),
+        netPurchaseTotal: fromPaiseBigInt(grandPaise > dnPaise ? grandPaise - dnPaise : 0n),
+      };
+    });
+    if (params.supplierId) {
+      list = list.filter((p) => (p.supplierId?._id || p.supplierId) === params.supplierId);
+    }
+    if (params.status && params.status !== 'all') {
+      list = list.filter((p) => p.status === params.status);
+    }
+    if (params.search) {
+      const q = String(params.search).toLowerCase();
+      list = list.filter(
+        (p) =>
+          (p.purchaseNumber || '').toLowerCase().includes(q) ||
+          (p.supplierInvoiceNumber || '').toLowerCase().includes(q) ||
+          (p.supplierId?.name || '').toLowerCase().includes(q)
+      );
+    }
     responseData = {
       success: true,
-      purchases: DEMO_PURCHASES,
-      data: DEMO_PURCHASES,
-      total: DEMO_PURCHASES.length,
+      purchases: list,
+      data: list,
+      total: list.length,
       page: 1,
+      pages: 1,
       totalPages: 1,
     };
   }
@@ -743,14 +1200,36 @@ export const demoMockAdapter = async (config) => {
 
   // 13. Reports & Intelligence
   else if (path === '/reports/purchases/summary') {
+    const allDNs = getSessionDebitNotes().filter((dn) => dn.status === 'ISSUED');
+    let dnPaise = 0n;
+    for (const dn of allDNs) dnPaise += toPaiseBigInt(dn.totals?.netTotal || 0);
+    const completedPaise = toPaiseBigInt(DEMO_PURCHASE_REPORTS.summary.completed.value || 0);
     responseData = {
       success: true,
-      data: DEMO_PURCHASE_REPORTS.summary,
+      data: {
+        ...DEMO_PURCHASE_REPORTS.summary,
+        debitNotes: { count: allDNs.length, value: fromPaiseBigInt(dnPaise) },
+        netCompletedValue: fromPaiseBigInt(completedPaise - dnPaise),
+      },
     };
   } else if (path === '/reports/purchases/supplier-wise') {
+    const allDNs = getSessionDebitNotes().filter((dn) => dn.status === 'ISSUED');
+    const enriched = DEMO_PURCHASE_REPORTS.supplierWise.map((row) => {
+      if (row.status !== 'COMPLETED') return { ...row, returnedCount: 0, returnedValue: 0, netValue: row.totalValue };
+      const supDNs = allDNs.filter((dn) => dn.supplierId === row.supplierId);
+      let retPaise = 0n;
+      for (const dn of supDNs) retPaise += toPaiseBigInt(dn.totals?.netTotal || 0);
+      const totalPaise = toPaiseBigInt(row.totalValue || 0);
+      return {
+        ...row,
+        returnedCount: supDNs.length,
+        returnedValue: fromPaiseBigInt(retPaise),
+        netValue: fromPaiseBigInt(totalPaise - retPaise),
+      };
+    });
     responseData = {
       success: true,
-      data: DEMO_PURCHASE_REPORTS.supplierWise,
+      data: enriched,
     };
   } else if (path === '/reports/purchases/product-wise') {
     responseData = {
@@ -790,7 +1269,7 @@ export const demoMockAdapter = async (config) => {
   } else if (path === '/inventory/ledger' || path === '/stock-movements' || path.startsWith('/stock-movements')) {
     if (path === '/stock-movements/export') {
       return {
-        data: new Blob(['Date,Type,Product,Batch,Quantity,Valuation,Operator\n2026-03-24,SALE,Dolo 650mg,DL-2026-A1,-50,1425.00,Rajesh Sharma\n'], { type: 'text/csv' }),
+        data: new Blob(['Date,Type,Voucher #,Product,Batch,Quantity,Valuation,Operator\n2026-03-24,Sale Out,INV-2026-001,Dolo 650mg,DL-2026-A1,-50,1425.00,Rajesh Sharma\n'], { type: 'text/csv' }),
         status: 200,
         statusText: 'OK',
         headers: { 'content-type': 'text/csv' },
@@ -798,7 +1277,49 @@ export const demoMockAdapter = async (config) => {
       };
     }
     const params = config.params || {};
-    let list = DEMO_STOCK_MOVEMENTS;
+    const enriched = DEMO_STOCK_MOVEMENTS.map((m) => {
+      let voucher = null;
+      if (m.invoiceId) {
+        const inv = DEMO_INVOICES.find((i) => i._id === m.invoiceId);
+        voucher = {
+          kind: 'invoice',
+          id: m.invoiceId,
+          number: inv?.invoiceNumber || m.referenceNumber || 'INV-2026-001',
+          partyName: inv?.customerName || '',
+          url: `/invoices/${m.invoiceId}`
+        };
+      } else if (m.purchaseId) {
+        const p = DEMO_PURCHASES.find((x) => x._id === m.purchaseId);
+        voucher = {
+          kind: 'purchase',
+          id: m.purchaseId,
+          number: p?.purchaseNumber || m.referenceNumber || 'PO-2026-042',
+          partyName: p?.supplierId?.name || '',
+          url: `/purchases/${m.purchaseId}`
+        };
+      } else if (m.debitNoteId) {
+        const dn = getSessionDebitNotes().find((x) => x._id === m.debitNoteId);
+        voucher = {
+          kind: 'debit_note',
+          id: m.debitNoteId,
+          number: dn?.debitNoteNumber || m.referenceNumber || 'DN-2025-26-0001',
+          partyName: dn?.supplier?.name || '',
+          url: `/debit-notes/${m.debitNoteId}`
+        };
+      } else if (m.creditNoteId) {
+        const cn = getSessionCreditNotes().find((x) => x._id === m.creditNoteId);
+        voucher = {
+          kind: 'credit_note',
+          id: m.creditNoteId,
+          number: cn?.creditNoteNumber || m.referenceNumber || 'CN-2025-26-0001',
+          partyName: cn?.customer?.customerName || '',
+          url: `/credit-notes/${m.creditNoteId}`
+        };
+      }
+      return { ...m, voucher };
+    });
+
+    let list = enriched;
     if (params.type) {
       list = list.filter((m) => m.type === params.type);
     }
@@ -808,13 +1329,53 @@ export const demoMockAdapter = async (config) => {
     if (params.batchId) {
       list = list.filter((m) => m.batchNumber?.toLowerCase().includes(params.batchId.toLowerCase()));
     }
+
+    let finalList = list;
+    const totalMovements = list.length;
+    if (params.groupBy === 'voucher') {
+      const buckets = new Map();
+      for (const m of list) {
+        const key = m.voucher ? `${m.type}|${m.voucher.kind}|${m.voucher.id}` : `SINGLE|${m._id}`;
+        if (!buckets.has(key)) buckets.set(key, []);
+        buckets.get(key).push(m);
+      }
+      finalList = Array.from(buckets.entries()).map(([key, items]) => {
+        if (items.length === 1) return { ...items[0], isGroup: false, lineCount: 1 };
+        const first = items[0];
+        let totalQty = 0;
+        let totalValPaise = 0n;
+        const preview = [];
+        for (const it of items) {
+          totalQty += Math.abs(it.quantity || 0);
+          totalValPaise += toPaiseBigInt(it.totalValue ?? Math.abs((it.quantity || 0) * (it.rate || 0)));
+          const name = it.product?.productName || it.productName;
+          if (name && preview.length < 3 && !preview.includes(name)) preview.push(name);
+        }
+        return {
+          ...first,
+          _id: `grp_${key}`,
+          groupKey: key,
+          isGroup: true,
+          lineCount: items.length,
+          uniqueProductCount: new Set(items.map((x) => x.productId || x.productName)).size,
+          productPreview: preview,
+          batchedCount: items.filter((x) => x.batch?.batchNo || x.batchNumber).length,
+          quantity: totalQty,
+          totalValue: fromPaiseBigInt(totalValPaise),
+          items
+        };
+      });
+    }
+
     responseData = {
       success: true,
-      movements: list,
-      data: list,
-      total: list.length,
+      groupBy: params.groupBy === 'voucher' ? 'voucher' : 'none',
+      movements: finalList,
+      data: finalList,
+      total: finalList.length,
       pagination: {
-        total: list.length,
+        total: finalList.length,
+        totalMovements,
         page: 1,
         limit: 20,
         pages: 1,
@@ -921,11 +1482,197 @@ export const demoMockAdapter = async (config) => {
         },
       ],
     };
-  } else if (path === '/credits' || path === '/credit-notes') {
+  } else if (path === '/credit-notes/stats') {
+    const allCNs = getSessionCreditNotes();
+    const issuedCNs = allCNs.filter((cn) => cn.status !== 'CANCELLED');
+    const cancelledCNs = allCNs.filter((cn) => cn.status === 'CANCELLED');
+    let totalPaise = 0n;
+    let totalTaxablePaise = 0n;
+    let totalGstPaise = 0n;
+    for (const cn of issuedCNs) {
+      totalPaise += toPaiseBigInt(cn.totals?.netTotal || 0);
+      totalTaxablePaise += toPaiseBigInt(cn.totals?.totalTaxable || 0);
+      totalGstPaise += toPaiseBigInt(cn.totals?.totalGST || 0);
+    }
     responseData = {
       success: true,
-      creditNotes: [],
-      data: [],
+      stats: {
+        issuedCount: issuedCNs.length,
+        cancelledCount: cancelledCNs.length,
+        totalCount: allCNs.length,
+        todayCount: 0,
+        thisMonthCount: issuedCNs.length,
+        totalCreditedValue: fromPaiseBigInt(totalPaise),
+        totalTaxableCredited: fromPaiseBigInt(totalTaxablePaise),
+        totalGstCredited: fromPaiseBigInt(totalGstPaise),
+        totalGstReversed: fromPaiseBigInt(totalGstPaise),
+      },
+    };
+  } else if (path === '/credit-notes/export') {
+    const params = config.params || {};
+    const fmt = String(params.format || 'csv').toLowerCase();
+    let list = [...getSessionCreditNotes()];
+    if (params.status && params.status !== 'all') {
+      list = list.filter((cn) => (cn.status || 'ISSUED') === params.status);
+    }
+    if (params.startDate) {
+      list = list.filter((cn) => toISTDateYMD(cn.creditNoteDate || cn.createdAt) >= String(params.startDate));
+    }
+    if (params.endDate) {
+      list = list.filter((cn) => toISTDateYMD(cn.creditNoteDate || cn.createdAt) <= String(params.endDate));
+    }
+    if (params.search) {
+      const q = String(params.search).toLowerCase();
+      list = list.filter(
+        (cn) =>
+          (cn.creditNoteNumber || '').toLowerCase().includes(q) ||
+          (cn.invoiceNumber || '').toLowerCase().includes(q) ||
+          (cn.customer?.customerName || cn.customer?.name || '').toLowerCase().includes(q)
+      );
+    }
+    if (fmt === 'pdf') {
+      responseData = new Blob([DEMO_VALID_PDF_BYTES], { type: 'application/pdf' });
+    } else {
+      const header = '"Credit Note #","Date","FY","Invoice #","Customer Name","Taxable Amt","GST Amt","Net Credit Total","Status"';
+      const rows = list.map((cn) =>
+        [
+          cn.creditNoteNumber,
+          toISTDateYMD(cn.creditNoteDate || cn.createdAt),
+          cn.financialYear || '2025-26',
+          cn.invoiceNumber || '-',
+          cn.customer?.customerName || cn.customer?.name || 'Customer',
+          (Number(cn.totals?.totalTaxable) || 0).toFixed(2),
+          (Number(cn.totals?.totalGST) || 0).toFixed(2),
+          (Number(cn.totals?.netTotal) || 0).toFixed(2),
+          cn.status || 'ISSUED'
+        ]
+          .map((c) => `"${String(c).replace(/"/g, '""')}"`)
+          .join(',')
+      );
+      responseData = new Blob([`\uFEFF${header}\r\n${rows.join('\r\n')}\r\n`], {
+        type: 'text/csv;charset=utf-8'
+      });
+    }
+  } else if (path.match(/^\/credit-notes\/[^/]+\/pdf$/)) {
+    responseData = new Blob([DEMO_VALID_PDF_BYTES], { type: 'application/pdf' });
+  } else if (path.startsWith('/credit-notes/invoice/')) {
+    const invoiceId = path.replace('/credit-notes/invoice/', '').split('?')[0];
+    const list = getSessionCreditNotes().filter((cn) => (cn.invoiceId || cn.invoice?._id || cn.invoice) === invoiceId);
+    const returnSummary = {};
+    let activeCount = 0;
+    let activeRawNetPaise = 0n;
+    let activeRoundedNetPaise = 0n;
+    for (const cn of list) {
+      if (cn.status === 'CANCELLED') continue;
+      activeCount++;
+      const cnNetPaise = toPaiseBigInt(cn.totals?.netTotal ?? 0);
+      const cnRawPaise =
+        cn.totals?.rawNetTotal !== undefined && cn.totals?.rawNetTotal !== null
+          ? toPaiseBigInt(cn.totals.rawNetTotal)
+          : cnNetPaise;
+      activeRoundedNetPaise += cnNetPaise;
+      activeRawNetPaise += cnRawPaise;
+      for (const item of cn.items || []) {
+        const key = item.invoiceItemId ? String(item.invoiceItemId) : String(item.productId || item.product?._id || item.product);
+        if (!returnSummary[key]) {
+          returnSummary[key] = {
+            productName: item.productName,
+            totalReturned: 0,
+            freeReturned: 0,
+            returnedByBatch: {},
+            returnedPaise: {
+              subtotal: 0,
+              discount: 0,
+              taxable: 0,
+              gst: 0,
+              cgst: 0,
+              sgst: 0,
+              igst: 0,
+              total: 0
+            }
+          };
+        }
+        const paidQty = Number(item.quantityReturned) || 0;
+        const freeQty = Number(item.freeQuantityReturned) || 0;
+        returnSummary[key].totalReturned += paidQty;
+        returnSummary[key].freeReturned += freeQty;
+
+        const baseAmt =
+          item.baseAmount !== undefined && item.baseAmount !== null && Number(item.baseAmount) > 0
+            ? Number(item.baseAmount)
+            : (Number(item.taxableAmount) || 0) + (Number(item.discountAmount) || 0);
+        const rp = returnSummary[key].returnedPaise;
+        rp.subtotal = fromPaiseBigInt(toPaiseBigInt(rp.subtotal) + toPaiseBigInt(baseAmt));
+        rp.discount = fromPaiseBigInt(toPaiseBigInt(rp.discount) + toPaiseBigInt(item.discountAmount || 0));
+        rp.taxable = fromPaiseBigInt(toPaiseBigInt(rp.taxable) + toPaiseBigInt(item.taxableAmount || 0));
+        rp.gst = fromPaiseBigInt(toPaiseBigInt(rp.gst) + toPaiseBigInt(item.gstAmount || 0));
+        rp.cgst = fromPaiseBigInt(toPaiseBigInt(rp.cgst) + toPaiseBigInt(item.cgstAmount || 0));
+        rp.sgst = fromPaiseBigInt(toPaiseBigInt(rp.sgst) + toPaiseBigInt(item.sgstAmount || 0));
+        rp.igst = fromPaiseBigInt(toPaiseBigInt(rp.igst) + toPaiseBigInt(item.igstAmount || 0));
+        rp.total = fromPaiseBigInt(toPaiseBigInt(rp.total) + toPaiseBigInt(item.totalAmount ?? item.total ?? 0));
+      }
+    }
+    responseData = {
+      success: true,
+      count: list.length,
+      activeCount,
+      activeCreditNoteTotal: fromPaiseBigInt(activeRoundedNetPaise),
+      invoiceReturnTotals: {
+        activeRawNetTotal: fromPaiseBigInt(activeRawNetPaise),
+        activeNetTotal: fromPaiseBigInt(activeRoundedNetPaise)
+      },
+      creditNotes: list,
+      returnSummary,
+    };
+  } else if (path.startsWith('/credit-notes/customer/')) {
+    const custId = path.replace('/credit-notes/customer/', '').split('?')[0];
+    const list = getSessionCreditNotes().filter((cn) => (cn.customer?._id || cn.customer) === custId);
+    responseData = {
+      success: true,
+      items: list,
+      creditNotes: list,
+      count: list.length,
+      pagination: { page: 1, limit: 20, total: list.length, pages: 1, hasMore: false },
+    };
+  } else if (path.startsWith('/credit-notes/')) {
+    const cnId = path.replace('/credit-notes/', '').split('?')[0];
+    const found = getSessionCreditNotes().find((cn) => cn._id === cnId);
+    responseData = {
+      success: Boolean(found),
+      creditNote: found || null,
+    };
+  } else if (path === '/credits' || path === '/credit-notes') {
+    const params = config.params || {};
+    let list = [...getSessionCreditNotes()];
+    if (params.status && params.status !== 'all') {
+      list = list.filter((cn) => (cn.status || 'ISSUED') === params.status);
+    }
+    if (params.customerId) {
+      list = list.filter((cn) => (cn.customer?._id || cn.customer) === params.customerId);
+    }
+    if (params.startDate) {
+      list = list.filter((cn) => toISTDateYMD(cn.creditNoteDate || cn.createdAt) >= String(params.startDate));
+    }
+    if (params.endDate) {
+      list = list.filter((cn) => toISTDateYMD(cn.creditNoteDate || cn.createdAt) <= String(params.endDate));
+    }
+    if (params.search) {
+      const q = String(params.search).toLowerCase();
+      list = list.filter(
+        (cn) =>
+          (cn.creditNoteNumber || '').toLowerCase().includes(q) ||
+          (cn.invoiceNumber || '').toLowerCase().includes(q) ||
+          (cn.customer?.customerName || cn.customer?.name || '').toLowerCase().includes(q) ||
+          (cn.reason || '').toLowerCase().includes(q)
+      );
+    }
+    responseData = {
+      success: true,
+      creditNotes: list,
+      data: list,
+      total: list.length,
+      page: 1,
+      pages: 1,
     };
   } else if (path === '/activity-logs' || path === '/admin/activity-logs') {
     responseData = {
