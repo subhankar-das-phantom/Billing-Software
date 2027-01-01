@@ -4,6 +4,56 @@ All notable changes to **Bharat Enterprise Billing System** are documented here.
 
 For full release notes with implementation details, see [GitHub Releases](https://github.com/subhankar-das-phantom/Billing-Software/releases).
 
+## [v2.15.0](https://github.com/subhankar-das-phantom/Billing-Software/releases/tag/v2.15.0) — 2027-01-01 — Purchase Return Debit Notes v2.3, Credit Notes v2.3 (CGST Sec. 34(1)), Cellular Instant Navigation, Invoice Layout/Notes & Grouped Inventory Ledger
+
+### 🧾 Purchase Return Debit Notes v2.3 (Financial & Inventory Subsystem)
+- **Transactional Core & Exact BigInt Paise Engine (`backend/utils/paiseMath.ts`, `frontend/src/utils/paiseMath.js`, `backend/models/DebitNote.ts`, `backend/models/DocumentSequence.ts`, `backend/services/debitNoteService.ts`)**:
+  - Built a full Purchase-linked Commercial Purchase Return Debit Note engine (`DN-YYYY-YY-NNNN`, atomic IST financial-year `DocumentSequence` with fresh-session `E11000` retry and zero sequence gaps on abort).
+  - Implemented bounded BigInt paise cumulative residual allocation (up to ₹99,999,999,999.99) eliminating partial-return paise drift, separating paid vs. free returned quantities, preserving historical purchase-line tax rates, and keeping commercial debit notes legally distinct from statutory CGST Section 34(3) supplier debit notes.
+  - Enforced strict parent `Purchase` serialization boundary (`concurrencyVersion`, `activeDebitNoteCount` non-clamping integrity checks), SHA-256 canonical payload-fingerprinted `createRequestId` idempotency (`200` replay on equivalent payload, `409 Conflict` on mutation), and atomic `ISSUED → CANCELLED` reversal.
+  - Built strict original-batch stock deduction with explicit authorized manual multi-batch substitution (8 server-side validation rules), 4-quadrant `BATCH ↔ FREE` migration-safe stock restoration with exact-expiry matching (`ORIGINAL_BATCH`, `MATCHING_ACTIVE_BATCH`, `NEW_RESTORATION_BATCH`, `FREE_STOCK`), and 1:1 `sourceMovementId` reversal lineage.
+  - Added dedicated `debitNotes: ['view', 'create', 'cancel', 'reconcile']` RBAC permissions, append-only `reconciliationAuditLog` for supplier acceptance & statutory supplier GST Credit Note tracking with optimistic concurrency control, and gated under existing `Feature.PURCHASES`.
+- **Purchase, Supplier & Reporting Integration (`backend/services/purchaseLifecycleService.ts`, `backend/services/purchaseInventoryService.ts`, `backend/services/purchaseReportService.ts`, `backend/controllers/supplierController.ts`, `backend/controllers/debitNoteController.ts`, `backend/controllers/debitNoteExportController.ts`, `backend/routes/debitNotes.ts`)**:
+  - Hardened supplier balances & ledgers to strictly compute `COMPLETED Purchases − ISSUED Debit Notes` (excluding `DRAFT` and `CANCELLED` records), wired return-only supplier outer joins into purchase reports, added streaming CSV/Excel/PDF exports with `ipKeyGenerator` rate limiting, and locked editing/cancelling purchases with active Debit Notes (`409 Conflict`).
+- **Frontend Debit Notes Workspace, Printing & Demo Mode (`frontend/src/pages/DebitNotes/*`, `frontend/src/features/documentPrinting/renderers/DebitNoteDocument.jsx`, `frontend/src/pages/Purchases/*`, `frontend/src/pages/Suppliers/SupplierDetailsPage.jsx`, `frontend/src/pages/Reports/PurchaseReportsPage.jsx`, `frontend/src/demo/*`)**:
+  - Added Debit Notes register (`/debit-notes`), Purchase-linked Create page (`/purchases/:purchaseId/return`), View/Reconciliation/Cancel page (`/debit-notes/:id`), A4/A5/Thermal `PURCHASE RETURN DEBIT NOTE` document printing, Supplier & Purchase detail integrations, and isolated Demo Mode parity.
+
+### 🔁 Credit Notes v2.3 Overhaul (CGST Act Section 34(1) Parity)
+- **Server-Authoritative BigInt Engine & Anti-Over-Credit Protection (`backend/models/CreditNote.js`, `backend/models/Invoice.js`, `backend/models/Product.js`, `backend/services/creditNoteService.ts`, `backend/controllers/creditNoteController.js`, `backend/controllers/creditNoteExportController.ts`, `backend/routes/creditNotes.js`)**:
+  - Upgraded Credit Notes to full v2.3 architectural parity: parent `Invoice` concurrency serialization (`concurrencyVersion`, `activeCreditNoteCount`), `409 Conflict` lock preventing editing/cancelling invoices with active Credit Notes, atomic IST FY `DocumentSequence` (`CN-YYYY-YY-NNNN`) allocated after stock mutations, and SHA-256 fingerprinted `createRequestId` idempotency.
+  - Added BigInt paise cumulative residual allocation with anti-over-credit integer round-off capping (`sum(CN netTotal) <= Invoice.totals.netTotal`), independent paid + free quantity tracking, 4-quadrant migration-safe stock restoration, atomic `ISSUED → CANCELLED` reversal (`SALE_RETURN_REVERSAL` + `'sales_return_reversal'` in `Product.stockHistory`), resale stock guard (`409`), and `creditNotes.cancel` RBAC permission.
+  - Wired statutory CGST Section 34(1) GST Report slab deductions in `backend/controllers/gstReportController.js`, streaming CSV/Excel/PDF register exports + single Credit Note PDF streaming with historical distributor snapshot precedence, and ESR compound indexes + idempotent legacy backfill (`backend/scripts/migrateCreditNoteIndexes.ts`).
+- **Rebuilt Credit Notes Register, Create, View & Print UI (`frontend/src/pages/CreditNotes/CreditNotesPage.jsx`, `CreditNoteCreatePage.jsx`, `CreditNoteViewPage.jsx`, `CreditNotesPageSkeleton.jsx`, `frontend/src/features/documentPrinting/renderers/CreditNoteDocument.jsx`, `frontend/src/pages/Customers/CustomerDetailsPage.jsx`)**:
+  - Added dedicated `/credit-notes` register with live KPI cards, status/date/search filters, URL sync, portaled `ExportModal` (`entityType="credit-notes"`), rebuilt Create/View pages with BigInt parity preview, mobile-first cards with stock restoration lineage, translucent `CANCELLED` print watermarks, thermal `Orig. Inv Date`, Customer `Credit Notes` tab, and Demo Mode v2.3 schema parity.
+
+### 📄 Invoice Discount Placement, Private Notes & Print Polish
+- **Canonical Accounting Order & Private Notes (`frontend/src/features/documentPrinting/renderers/invoiceColumns.jsx`, `InvoiceDocument.jsx`, `frontend/src/pages/Invoices/InvoiceCreatePage.jsx`, `InvoiceViewPage.jsx`, `InvoiceItemMobileCard.jsx`, `frontend/src/pages/Public/PublicInvoicePage.jsx`, `frontend/src/index.css`)**:
+  - Standardized invoice columns to `Rate | Disc% | Net | GST% | Amount` with Indian `'en-IN'` 2-decimal comma formatting and strict totals order (`Subtotal → Total Discount → Taxable Amount → CGST/SGST or IGST → Round Off → NET`), mirrored across desktop, mobile cards, Print/PDF, and backend `invoiceExportController.ts`.
+  - Surfaced internal `invoice.notes` on `InvoiceViewPage` and internal Print/PDF outputs while keeping `invoice.notes` strictly private and excluded from `publicInvoiceSerializer.ts` and public shared links.
+  - Fixed solid-black `@media print` `CANCELLED` watermark override by adding `.print-watermark` exclusion.
+
+### ⚡ Cellular Navigation Zero-Freeze Architecture & Backend Latency
+- **Instant Feedback on Slow Cellular Networks (`frontend/src/routes/routeLoaders.js`, `frontend/src/contexts/NavigationPendingContext.jsx`, `frontend/src/components/Layout/RouteContentSkeleton.jsx`, `RouteErrorBoundary.jsx`, `DashboardLayout.jsx`, `Sidebar.jsx`, `Header.jsx`, `CommandPalette.jsx`, `frontend/src/App.jsx`, `frontend/vite.config.js`)**:
+  - Replaced React Router `startTransition` zero-feedback chunk stalls with synchronous `NavigationPendingContext` route feedback across Sidebar, Header, Command Palette, `Alt+N`, and capture-phase `<main>` internal `<Link>` delegation, backed by contextual `RouteContentSkeleton` and top progress bar.
+  - Added safe chunk retry (`allowReload: false` on background hover/idle preloaders so unsaved forms never reload) and `resetLazyRoute` recovery inside `RouteErrorBoundary`.
+  - Normalized Windows path separators in `vite.config.js` so `vendor-react`, `vendor-query`, `vendor-motion`, `vendor-icons`, `vendor-charts`, and `vendor-gsap` split cleanly (`index` reduced to `106.47 kB` gzip).
+- **Network, Compression & Modal Layering (`backend/server.js`, `frontend/src/services/api.js`, `frontend/src/components/Common/Motion/PageTransition.jsx`, `frontend/src/components/Common/Modals/ExportModal.jsx`, `ConfirmActionModal.jsx`)**:
+  - Enabled Express `compression`, CORS preflight `maxAge`, and stripped non-simple GET headers in `api.js` to cut cellular preflight round-trips.
+  - Fixed `PageTransition` `will-change: transform` fixed-modal containing-block trap, re-imported `AnimatePresence` for `LoadingTransition`, and portaled all Credit Note, Debit Note, and `ExportModal` dialogs to `document.body` at `z-[100]` with scroll lock and `Escape` support.
+
+### 📦 Inventory Ledger Voucher Links, Grouped View & Reports Parity
+- **Universal Voucher Traceability & Scalable Grouping (`backend/services/stockMovementService.ts`, `backend/controllers/stockMovementController.ts`, `backend/models/StockMovement.ts`, `backend/routes/stockMovements.ts`, `frontend/src/pages/Inventory/InventoryLedgerPage.jsx`)**:
+  - Resolved clickable voucher links across `CreditNote` (v2.3 + legacy), `DebitNote`, `Invoice`, `Purchase`, and Purchase Cancellation/Edit reversals, plus `SALE_RETURN_REVERSAL` badge support.
+  - Added backend-paginated `groupBy=voucher` mode capped at 25 inline children (`totalItemCount`, `hasMoreItems`), streaming CSV/Excel/PDF exports with `ipKeyGenerator` rate limiting, URL-synced filters (`useListFilterParams`), progressive child expansion, keyboard-accessible accordion toggles, and mobile-first flat cards.
+- **Receivables & Analytics `ManualEntry` Fix (`backend/controllers/reportsController.js`, `backend/src/modules/salesAnalytics/services/salesAnalyticsService.ts`, `backend/scripts/testSecurityHardening.ts`)**:
+  - Fixed `ManualEntry` unpaid Credit aggregation filter from non-existent `type: 'Credit'` to schema field `paymentType: 'Credit'`, restoring 100% parity with Customer ledgers and outstanding balances.
+
+### 📋 Legal, Compliance & Automated Verification
+- **Legal Documentation (`frontend/src/pages/Legal/PrivacyPolicyPage.jsx`, `TermsPage.jsx`)**: Documented Purchase Return Debit Notes, commercial vs. statutory CGST Sec. 34(3) distinction, reconciliation audit logs, private invoice notes, and return cancellation reversal trails.
+- **Verification & Regression Suites (`backend/scripts/testCreditNoteRegression.ts`, `testDebitNoteRegression.ts`, `testPaiseMath.ts`, `testPaiseMathParity.ts`, `testInvoicePrintingRegression.ts`)**: Added and passed live non-production MongoDB replica-set concurrency/migration suites (Debit Notes 10/10, Credit Notes 7/7) alongside all 5 offline regression suites, `npm run typecheck`, and `npm run build` with 0 errors.
+
+---
+
 ## [v2.14.2](https://github.com/subhankar-das-phantom/Billing-Software/releases/tag/v2.14.2) — 2026-12-29 — Sales Analytics Parity, Fail-Closed SaaS Guards & Tenant-Scoped Subscription Isolation
 
 ### 🔧 Bug Fixes, Fail-Closed Guards & Tenant Isolation
