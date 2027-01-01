@@ -575,8 +575,8 @@ function drawSingleInvoicePDF(doc: PDFKit.PDFDocument, invoice: IInvoice, distri
     { key: 'expiry', label: 'Expiry', weight: 32, align: 'center' as const },
     { key: 'mrp', label: 'MRP', weight: 36, align: 'right' as const },
     { key: 'rate', label: 'Rate', weight: 36, align: 'right' as const },
-    { key: 'net', label: 'Net', weight: 36, align: 'right' as const },
     { key: 'disc', label: 'Disc%', weight: 28, align: 'center' as const },
+    { key: 'net', label: 'Net', weight: 36, align: 'right' as const },
     { key: 'gst', label: 'GST%', weight: 26, align: 'center' as const },
     { key: 'total', label: 'Amount', weight: 45, align: 'right' as const }
   ];
@@ -672,8 +672,8 @@ function drawSingleInvoicePDF(doc: PDFKit.PDFDocument, invoice: IInvoice, distri
       expiry,
       mrp ? currency.format(Number(mrp) || 0) : '-',
       currency.format(rate),
-      currency.format(netRate),
       disc > 0 ? `${disc.toFixed(1)}%` : '0%',
+      currency.format(netRate),
       `${gst}%`,
       currency.format(total)
     ];
@@ -694,11 +694,21 @@ function drawSingleInvoicePDF(doc: PDFKit.PDFDocument, invoice: IInvoice, distri
   const words = formatAmountInWords(invoice).toUpperCase();
   const wordsInnerW = leftBoxWidth - 16;
   const wordsH = measureTextHeight(doc, words, 'Helvetica-Bold', 7.5, wordsInnerW);
+  const rawInvoiceNotes = typeof invoice.notes === 'string' ? invoice.notes.trim() : '';
+  const safeInvoiceNotes = rawInvoiceNotes.length > 500
+    ? `${rawInvoiceNotes.slice(0, 497)}...`
+    : rawInvoiceNotes;
+  const notesTitleOffset = safeInvoiceNotes ? Math.max(46, Math.ceil(22 + wordsH + 6)) : 0;
+  const notesH = safeInvoiceNotes
+    ? measureTextHeight(doc, safeInvoiceNotes, 'Helvetica', 6.5, wordsInnerW, { lineGap: 1.5 })
+    : 0;
   const termsText =
     '1. Goods once sold will not be taken back without valid batch verification.\n' +
     '2. Subject to local jurisdiction only.\n' +
     '3. Discrepancy if any should be notified within 24 hours of receipt.';
-  const termsTitleOffset = Math.max(50, Math.ceil(22 + wordsH + 8));
+  const termsTitleOffset = safeInvoiceNotes
+    ? Math.ceil(notesTitleOffset + 10 + notesH + 6)
+    : Math.max(50, Math.ceil(22 + wordsH + 8));
   const termsH = measureTextHeight(doc, termsText, 'Helvetica', 6, wordsInnerW, { lineGap: 2 });
   const leftNeededH = termsTitleOffset + 11 + termsH + 8;
 
@@ -710,9 +720,20 @@ function drawSingleInvoicePDF(doc: PDFKit.PDFDocument, invoice: IInvoice, distri
     ? (Number((invoice.totals as any).roundOff) || 0)
     : Math.round((canonicalFinalTotal - rawStoredNet) * 100) / 100;
 
+  const totalDiscountVal = Number(invoice.totals?.totalDiscount) || 0;
+  const totalTaxableVal = Number(invoice.totals?.totalTaxable) || 0;
+  const baseAmountVal = Number(invoice.totals?.baseAmount) > 0
+    ? Number(invoice.totals?.baseAmount)
+    : Math.round((totalTaxableVal + totalDiscountVal) * 100) / 100;
+
   const totals: Array<[string, number | undefined]> = [
-    ['Taxable Amount', invoice.totals?.totalTaxable],
-    ['Total Discount', invoice.totals?.totalDiscount],
+    ...(totalDiscountVal > 0
+      ? ([
+          ['Subtotal', baseAmountVal],
+          ['Total Discount', totalDiscountVal]
+        ] as Array<[string, number | undefined]>)
+      : []),
+    ['Taxable Amount', totalTaxableVal],
     ...(isIGST
       ? ([['IGST', invoice.totals?.totalIGST ?? invoice.totals?.totalGST]] as Array<[string, number | undefined]>)
       : ([
@@ -743,7 +764,7 @@ function drawSingleInvoicePDF(doc: PDFKit.PDFDocument, invoice: IInvoice, distri
 
   const totalsStartY = doc.y;
 
-  // Left Box: Amount in Words & Notes
+  // Left Box: Amount in Words, Optional Notes & Terms
   doc.roundedRect(pageLeft, totalsStartY, leftBoxWidth, leftBoxHeight, 4)
      .fillAndStroke('#ffffff', '#cbd5e1');
 
@@ -761,6 +782,22 @@ function drawSingleInvoicePDF(doc: PDFKit.PDFDocument, invoice: IInvoice, distri
     .fontSize(7.5)
     .fillColor('#0f172a')
     .text(words, pageLeft + 8, totalsStartY + 22, { width: wordsInnerW });
+
+  if (safeInvoiceNotes) {
+    doc
+      .font('Helvetica-Bold')
+      .fontSize(6.5)
+      .fillColor('#475569')
+      .text('Notes:', pageLeft + 8, totalsStartY + notesTitleOffset, { width: wordsInnerW });
+    doc
+      .font('Helvetica')
+      .fontSize(6.5)
+      .fillColor('#1e293b')
+      .text(safeInvoiceNotes, pageLeft + 8, totalsStartY + notesTitleOffset + 10, {
+        width: wordsInnerW,
+        lineGap: 1.5
+      });
+  }
 
   // Terms & Conditions
   doc

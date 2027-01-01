@@ -36,11 +36,19 @@ export const getBatchGroups = (allocations) => {
   return Object.values(groupsMap);
 };
 
+const formatInrNum = (n) =>
+  (Number(n) || 0).toLocaleString('en-IN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+
 export const DEFAULT_INVOICE_COLUMNS = [
   'qty', 'free', 'productName', 'hsn', 'batchNo',
-  'expiry', 'mrp', 'rate', 'net', 'disc',
+  'expiry', 'mrp', 'rate', 'disc', 'net',
   'gst', 'amount'
 ];
+
+export const REQUIRED_INVOICE_COLUMNS = new Set(['productName', 'amount']);
 
 /**
  * 12 Authoritative Invoice Columns Definition
@@ -142,7 +150,7 @@ export const ALL_INVOICE_COLUMNS = [
     align: 'right',
     render: (item) => {
       const mrp = item.product?.newMRP ?? item.mrp ?? item.newMRP;
-      return mrp != null && Number(mrp) > 0 ? Number(mrp).toFixed(2) : '-';
+      return mrp != null && Number(mrp) > 0 ? formatInrNum(mrp) : '-';
     }
   },
   {
@@ -150,7 +158,14 @@ export const ALL_INVOICE_COLUMNS = [
     label: 'Rate',
     width: '7%',
     align: 'right',
-    render: (item) => (Number(item.ratePerUnit ?? item.rate) || 0).toFixed(2)
+    render: (item) => formatInrNum(item.ratePerUnit ?? item.rate)
+  },
+  {
+    key: 'disc',
+    label: 'Disc%',
+    width: '5%',
+    align: 'center',
+    render: (item) => `${item.schemeDiscount ?? item.discountPercentage ?? 0}%`
   },
   {
     key: 'net',
@@ -161,15 +176,8 @@ export const ALL_INVOICE_COLUMNS = [
       const rate = Number(item.ratePerUnit ?? item.rate) || 0;
       const gst = Number(item.product?.gstPercentage ?? item.gstPercentage ?? item.gstRate) || 0;
       const net = item.netRate != null ? Number(item.netRate) : (rate * (1 + gst / 100));
-      return net.toFixed(2);
+      return formatInrNum(net);
     }
-  },
-  {
-    key: 'disc',
-    label: 'Disc%',
-    width: '5%',
-    align: 'center',
-    render: (item) => `${item.schemeDiscount ?? item.discountPercentage ?? 0}%`
   },
   {
     key: 'gst',
@@ -184,36 +192,56 @@ export const ALL_INVOICE_COLUMNS = [
     width: '9%',
     align: 'right',
     render: (item) => {
-      const qty = item.quantitySold ?? item.quantity ?? 0;
-      const rate = (item.ratePerUnit ?? item.rate) || 0;
-      const amt = item.totalAmount != null ? item.totalAmount : (item.amount != null ? item.amount : qty * rate);
-      return Number(amt || 0).toFixed(2);
+      const qty = Number(item.quantitySold ?? item.quantity) || 0;
+      const rate = Number(item.ratePerUnit ?? item.rate) || 0;
+      const disc = Number(item.schemeDiscount ?? item.discountPercentage) || 0;
+      const gst = Number(item.product?.gstPercentage ?? item.gstPercentage ?? item.gstRate) || 0;
+      const fallbackTaxable = item.taxableAmount != null ? Number(item.taxableAmount) : qty * rate * (1 - disc / 100);
+      const fallbackTotal = item.gstAmount != null ? fallbackTaxable + Number(item.gstAmount) : fallbackTaxable * (1 + gst / 100);
+      const amt = item.totalAmount != null ? item.totalAmount : (item.amount != null ? item.amount : fallbackTotal);
+      return formatInrNum(amt);
     }
   }
 ];
 
 /**
- * Resolves active column objects from either:
+ * Resolves active column objects in canonical ALL_INVOICE_COLUMNS order from either:
+ * - An array of column key strings (self-heals previously appended/out-of-order preferences)
  * - An array of column objects
- * - An array of column key strings
  * - Undefined / null (defaults to all columns)
+ * Dynamically redistributes unused width into productName so columns always sum to 100%.
  */
 export function resolveActiveColumns(columnsInput, { enableBatchTracking = false } = {}) {
   let resolved = ALL_INVOICE_COLUMNS;
 
   if (Array.isArray(columnsInput) && columnsInput.length > 0) {
     if (typeof columnsInput[0] === 'string') {
-      const colMap = new Map(ALL_INVOICE_COLUMNS.map(c => [c.key, c]));
-      const ordered = columnsInput.map(k => colMap.get(k)).filter(Boolean);
+      const selectedSet = new Set(columnsInput);
+      const ordered = ALL_INVOICE_COLUMNS.filter(c => selectedSet.has(c.key));
       resolved = ordered.length > 0 ? ordered : ALL_INVOICE_COLUMNS;
     } else if (typeof columnsInput[0] === 'object' && columnsInput[0]?.key) {
       resolved = columnsInput;
     }
   }
 
-  // Ensure options like enableBatchTracking are passed when rendering
-  return resolved.map(col => ({
-    ...col,
-    renderCell: (item) => col.render(item, { enableBatchTracking })
-  }));
+  // Redistribute hidden columns' percentage widths into productName (or distribute evenly if hidden)
+  const numericWidths = resolved.map((col) => parseFloat(col.width) || 0);
+  const sumWidth = numericWidths.reduce((s, w) => s + w, 0);
+  const productIdx = resolved.findIndex((c) => c.key === 'productName');
+
+  return resolved.map((col, idx) => {
+    let computedWidth = col.width;
+    if (sumWidth > 0 && Math.abs(100 - sumWidth) > 0.1) {
+      if (productIdx >= 0 && idx === productIdx) {
+        computedWidth = `${Math.max(10, Math.round((numericWidths[idx] + (100 - sumWidth)) * 10) / 10)}%`;
+      } else if (productIdx < 0) {
+        computedWidth = `${Math.round(((numericWidths[idx] / sumWidth) * 100) * 10) / 10}%`;
+      }
+    }
+    return {
+      ...col,
+      width: computedWidth,
+      renderCell: (item) => col.render(item, { enableBatchTracking })
+    };
+  });
 }

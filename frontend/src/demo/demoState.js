@@ -7,6 +7,33 @@ import { clearCache as clearApiCache } from '../services/api';
 import { clearAllSWRCache } from '../hooks/useSWR';
 import { queryClient } from '../lib/queryClient';
 
+const DEMO_SESSION_ID_KEY = 'bharat_demo_session_id';
+
+const generateDemoSessionId = () =>
+  `demo_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+
+export const rotateDemoSessionId = () => {
+  if (typeof window === 'undefined') return 'demo_ssr';
+  const id = generateDemoSessionId();
+  localStorage.setItem(DEMO_SESSION_ID_KEY, id);
+  return id;
+};
+
+export const clearDemoSessionId = () => {
+  if (typeof window === 'undefined') return;
+  localStorage.removeItem(DEMO_SESSION_ID_KEY);
+};
+
+export const getDemoSessionId = () => {
+  if (typeof window === 'undefined') return 'demo_ssr';
+  let id = localStorage.getItem(DEMO_SESSION_ID_KEY);
+  if (!id) {
+    id = generateDemoSessionId();
+    localStorage.setItem(DEMO_SESSION_ID_KEY, id);
+  }
+  return id;
+};
+
 export const isDemoModeActive = () => {
   if (typeof window === 'undefined') return false;
   return localStorage.getItem('isDemoMode') === 'true';
@@ -26,9 +53,10 @@ export const enterDemoMode = (navigate) => {
   clearAllCaches();
   localStorage.removeItem('user');
 
-  // Seed demo session synchronously
+  // Seed demo session synchronously with fresh isolated demoSessionId
   // Note: No 'token' in localStorage — demo mode is identified by isDemoMode flag.
   // The mock adapter intercepts all requests before they reach the network.
+  localStorage.setItem(DEMO_SESSION_ID_KEY, generateDemoSessionId());
   localStorage.setItem('isDemoMode', 'true');
   localStorage.setItem('userRole', 'admin');
   localStorage.setItem('admin', JSON.stringify(DEMO_ADMIN));
@@ -49,6 +77,7 @@ export const exitDemoMode = (navigate) => {
 
   clearAllCaches();
 
+  localStorage.removeItem(DEMO_SESSION_ID_KEY);
   localStorage.removeItem('isDemoMode');
   localStorage.removeItem('token');
   localStorage.removeItem('admin');

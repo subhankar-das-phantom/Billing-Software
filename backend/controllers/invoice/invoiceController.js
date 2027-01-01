@@ -60,7 +60,7 @@ const round2 = round;
 const getRoundedNumber = (n) => round2(Number(n) || 0);
 const getInvoiceCreditNoteTotal = async (invoiceId, tenantId, session = null) => {
   const agg = CreditNote.aggregate([
-    { $match: { invoiceId, tenantId } },
+    { $match: { invoiceId, tenantId, status: { $ne: 'CANCELLED' } } },
     { $group: { _id: null, total: { $sum: { $ifNull: ['$totals.netTotal', 0] } } } }
   ]);
   if (session) agg.session(session);
@@ -246,6 +246,7 @@ const getInvoicesWithCreditNotesPage = async (query, { sort, skip, limit, payabl
         pipeline: [
           {
             $match: {
+              status: { $ne: 'CANCELLED' },
               $expr: {
                 $and: [
                   { $eq: ['$invoiceId', '$$invoiceId'] },
@@ -378,15 +379,25 @@ exports.getInvoices = async (req, res, next) => {
 
     const sort = { invoiceDate: -1, _id: -1 };
     const usePayableFilter = shouldUsePayableFilter(req.query, paymentStatuses);
-    const { invoices, total } = usePayableFilter
-      ? await getInvoicesWithCreditNotesPage(query, { sort, skip, limit, payableOnly: true })
-      : {
-          invoices: await Invoice.find(query)
-            .sort(sort)
-            .skip(skip)
-            .limit(limit),
-          total: await Invoice.countDocuments(query)
-        };
+    let invoices;
+    let total;
+    if (usePayableFilter) {
+      const pageRes = await getInvoicesWithCreditNotesPage(query, { sort, skip, limit, payableOnly: true });
+      invoices = pageRes.invoices;
+      total = pageRes.total;
+    } else {
+      const [docs, totalCount] = await Promise.all([
+        Invoice.find(query)
+          .select('invoiceNumber invoiceDate customer.customerName customer.phone customer._id totals.netTotal totals.totalTaxable totals.totalGST totals.roundOff paymentType paymentStatus paidAmount isIGST status items._id createdAt')
+          .sort(sort)
+          .skip(skip)
+          .limit(limit)
+          .lean(),
+        Invoice.countDocuments(query)
+      ]);
+      invoices = docs;
+      total = totalCount;
+    }
 
     const pages = Math.max(1, Math.ceil(total / limit));
 
@@ -409,29 +420,54 @@ exports.getInvoices = async (req, res, next) => {
 // @access  Private
 exports.getInvoiceStats = async (req, res, next) => {
   try {
-    const todayStart = new Date();
-    todayStart.setHours(0, 0, 0, 0);
     const tenantId = getTenantId(req);
-    const baseQuery = { tenantId };
+    const tenantObjectId = new mongoose.Types.ObjectId(tenantId.toString());
 
-    const tomorrowStart = new Date(todayStart);
-    tomorrowStart.setDate(tomorrowStart.getDate() + 1);
+    // Compute IST (+05:30) day and month boundaries deterministically regardless of server TZ
+    const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+    const nowIst = new Date(Date.now() + IST_OFFSET_MS);
+    const y = nowIst.getUTCFullYear();
+    const m = nowIst.getUTCMonth();
+    const d = nowIst.getUTCDate();
+    const todayStart = new Date(Date.UTC(y, m, d) - IST_OFFSET_MS);
+    const tomorrowStart = new Date(Date.UTC(y, m, d + 1) - IST_OFFSET_MS);
+    const monthStart = new Date(Date.UTC(y, m, 1) - IST_OFFSET_MS);
+    const nextMonthStart = new Date(Date.UTC(y, m + 1, 1) - IST_OFFSET_MS);
 
-    const monthStart = new Date(todayStart.getFullYear(), todayStart.getMonth(), 1);
-    const nextMonthStart = new Date(todayStart.getFullYear(), todayStart.getMonth() + 1, 1);
-
-    const [totalInvoices, todayInvoices, thisMonthInvoices] = await Promise.all([
-      Invoice.countDocuments(baseQuery),
-      Invoice.countDocuments({ ...baseQuery, invoiceDate: { $gte: todayStart, $lt: tomorrowStart } }),
-      Invoice.countDocuments({ ...baseQuery, invoiceDate: { $gte: monthStart, $lt: nextMonthStart } })
+    const [agg] = await Invoice.aggregate([
+      { $match: { tenantId: tenantObjectId } },
+      {
+        $group: {
+          _id: null,
+          totalInvoices: { $sum: 1 },
+          todayInvoices: {
+            $sum: {
+              $cond: [
+                { $and: [{ $gte: ['$invoiceDate', todayStart] }, { $lt: ['$invoiceDate', tomorrowStart] }] },
+                1,
+                0
+              ]
+            }
+          },
+          thisMonthInvoices: {
+            $sum: {
+              $cond: [
+                { $and: [{ $gte: ['$invoiceDate', monthStart] }, { $lt: ['$invoiceDate', nextMonthStart] }] },
+                1,
+                0
+              ]
+            }
+          }
+        }
+      }
     ]);
 
     res.status(200).json({
       success: true,
       stats: {
-        totalInvoices,
-        todayInvoices,
-        thisMonthInvoices
+        totalInvoices: agg?.totalInvoices || 0,
+        todayInvoices: agg?.todayInvoices || 0,
+        thisMonthInvoices: agg?.thisMonthInvoices || 0
       }
     });
   } catch (error) {
@@ -1014,20 +1050,45 @@ exports.updateInvoice = async (req, res, next) => {
       const { customerId, items, paymentType, notes, lastKnownUpdatedAt, isBatchTrackingEnabled } = req.body;
       const tenantId = getTenantId(req);
 
-    // ── STEP 1: Fetch existing invoice ─────────────────────────────────
-    const existingInvoice = await Invoice.findOne({
-      _id: req.params.id,
-      tenantId
-    }).session(session);
+    // ── STEP 1: Acquire upfront parent Invoice concurrency write lock ──
+    // Serializes edits against concurrent Credit Note creation & invoice cancellation,
+    // and prevents orphaning cnItem.invoiceItemId subdoc references on edited invoices.
+    const existingInvoice = await Invoice.findOneAndUpdate(
+      { _id: req.params.id, tenantId, status: { $ne: 'Cancelled' } },
+      { $inc: { concurrencyVersion: 1 } },
+      { new: false, session }
+    );
 
     if (!existingInvoice) {
+      const checkInv = await Invoice.findOne({ _id: req.params.id, tenantId })
+        .select('status')
+        .session(session)
+        .lean();
       await session.abortTransaction();
-      return res.status(404).json({ success: false, message: 'Invoice not found' });
+      if (!checkInv) {
+        return res.status(404).json({ success: false, message: 'Invoice not found' });
+      }
+      return res.status(400).json({ success: false, message: 'Cannot edit a cancelled invoice' });
     }
 
-    if (existingInvoice.status === 'Cancelled') {
+    // Block editing an invoice that has active (non-cancelled) Credit Notes
+    // (Prevents regenerating invoice.items._id subdoc IDs and enabling 200% double returns)
+    const hasActiveCreditNote =
+      (Number(existingInvoice.activeCreditNoteCount) || 0) > 0 ||
+      Boolean(
+        await CreditNote.exists({
+          invoiceId: existingInvoice._id,
+          tenantId,
+          status: { $ne: 'CANCELLED' }
+        }).session(session)
+      );
+
+    if (hasActiveCreditNote) {
       await session.abortTransaction();
-      return res.status(400).json({ success: false, message: 'Cannot edit a cancelled invoice' });
+      return res.status(409).json({
+        success: false,
+        message: 'Cannot edit an invoice that has active Credit Notes. Cancel the Credit Note(s) first to preserve return lineage.'
+      });
     }
 
     // ── STEP 2: Idempotency guard ──────────────────────────────────────
@@ -1367,30 +1428,46 @@ exports.updateInvoice = async (req, res, next) => {
 
     const existingCreditNotes = await CreditNote.find({
       invoiceId: existingInvoice._id,
-      tenantId
+      tenantId,
+      status: { $ne: 'CANCELLED' }
     }).session(session).lean();
     const creditNoteTotal = round2(existingCreditNotes.reduce((sum, cn) => sum + (Number(cn.totals?.netTotal) || 0), 0));
 
-    // Validate edited quantities do not drop below already-returned Credit Note quantities
+    // Validate edited quantities do not drop below already-returned Credit Note quantities (paid & free)
     if (existingCreditNotes.length > 0) {
-      const returnedByProduct = {};
+      const returnedPaidByProduct = {};
+      const returnedFreeByProduct = {};
       for (const cn of existingCreditNotes) {
         for (const cnItem of (cn.items || [])) {
           const pid = cnItem.productId?.toString();
-          if (pid) returnedByProduct[pid] = (returnedByProduct[pid] || 0) + (Number(cnItem.quantityReturned) || 0);
+          if (pid) {
+            returnedPaidByProduct[pid] = (returnedPaidByProduct[pid] || 0) + (Number(cnItem.quantityReturned) || 0);
+            returnedFreeByProduct[pid] = (returnedFreeByProduct[pid] || 0) + (Number(cnItem.freeQuantityReturned) || 0);
+          }
         }
       }
       const newSoldByProduct = {};
+      const newFreeByProduct = {};
       for (const pItem of processedItems) {
         const pid = pItem.product._id.toString();
         newSoldByProduct[pid] = (newSoldByProduct[pid] || 0) + (Number(pItem.quantitySold) || 0);
+        newFreeByProduct[pid] = (newFreeByProduct[pid] || 0) + (Number(pItem.freeQuantity) || 0);
       }
-      for (const [pid, returnedQty] of Object.entries(returnedByProduct)) {
+      for (const [pid, returnedQty] of Object.entries(returnedPaidByProduct)) {
         if ((newSoldByProduct[pid] || 0) < returnedQty) {
           await session.abortTransaction();
           return res.status(400).json({
             success: false,
             message: `Cannot reduce quantity below already returned quantity (${returnedQty}) for product ${productMap[pid]?.productName || pid}`
+          });
+        }
+      }
+      for (const [pid, returnedFree] of Object.entries(returnedFreeByProduct)) {
+        if ((newFreeByProduct[pid] || 0) < returnedFree) {
+          await session.abortTransaction();
+          return res.status(400).json({
+            success: false,
+            message: `Cannot reduce free quantity below already returned free quantity (${returnedFree}) for product ${productMap[pid]?.productName || pid}`
           });
         }
       }
@@ -1557,19 +1634,22 @@ exports.updateInvoice = async (req, res, next) => {
       }
     }
 
-    // ── STEP 10: Update invoice document ───────────────────────────────
+    // ── STEP 10: Update invoice document (bumps concurrencyVersion for CN serialization) ─
     const updatedInvoice = await Invoice.findOneAndUpdate(
       { _id: req.params.id, tenantId },
       {
-        customer,
-        items: processedItems,
-        totals,
-        paymentType: newPaymentType,
-        isIGST: resolvedIsIGST,
-        paidAmount: effectivePaidAmount,
-        paymentStatus: newPaymentStatus,
-        notes: notes !== undefined ? notes : existingInvoice.notes,
-        updatedAt: new Date()
+        $set: {
+          customer,
+          items: processedItems,
+          totals,
+          paymentType: newPaymentType,
+          isIGST: resolvedIsIGST,
+          paidAmount: effectivePaidAmount,
+          paymentStatus: newPaymentStatus,
+          notes: notes !== undefined ? notes : existingInvoice.notes,
+          updatedAt: new Date()
+        },
+        $inc: { concurrencyVersion: 1 }
       },
       { new: true, session }
     );
@@ -1663,18 +1743,48 @@ exports.updateInvoiceStatus = async (req, res, next) => {
       let cancelledInvoice = invoice;
       let session;
       const runCancellationWork = async (activeSession) => {
+        // Acquire parent Invoice concurrency lock AND enforce zero active Credit Notes
         const claimed = await Invoice.findOneAndUpdate(
-          { _id: req.params.id, tenantId, status: { $ne: 'Cancelled' } },
-          { $set: { status: 'Cancelled' } },
+          {
+            _id: req.params.id,
+            tenantId,
+            status: { $ne: 'Cancelled' },
+            activeCreditNoteCount: { $in: [0, null] }
+          },
+          {
+            $set: { status: 'Cancelled' },
+            $inc: { concurrencyVersion: 1 }
+          },
           activeSession ? { session: activeSession, new: true } : { new: true }
         );
         if (!claimed) {
-          const alreadyErr = new Error('Invoice is already cancelled');
-          alreadyErr.statusCode = 400;
-          throw alreadyErr;
+          const checkQuery = Invoice.findOne({ _id: req.params.id, tenantId }).select('status activeCreditNoteCount');
+          if (activeSession) checkQuery.session(activeSession);
+          const cur = await checkQuery.lean();
+          if (cur && cur.status === 'Cancelled') {
+            const alreadyErr = new Error('Invoice is already cancelled');
+            alreadyErr.statusCode = 400;
+            throw alreadyErr;
+          }
+          const conflictErr = new Error('Cannot cancel an invoice that has active credit notes. Cancel the credit note(s) first.');
+          conflictErr.statusCode = 409;
+          throw conflictErr;
         }
 
-        const cnTotal = await getInvoiceCreditNoteTotal(claimed._id, tenantId, activeSession);
+        // Defensive verification against legacy invoices where activeCreditNoteCount was unset
+        const cnExistsQuery = CreditNote.exists({
+          invoiceId: claimed._id,
+          tenantId,
+          status: { $ne: 'CANCELLED' }
+        });
+        if (activeSession) cnExistsQuery.session(activeSession);
+        if (await cnExistsQuery) {
+          const conflictErr = new Error('Cannot cancel an invoice that has active credit notes. Cancel the credit note(s) first.');
+          conflictErr.statusCode = 409;
+          throw conflictErr;
+        }
+
+        const cnTotal = 0;
         const originalPaid = getRoundedNumber(claimed.paidAmount);
 
         // Remove any auto-generated Cash bill payment so cancelled Cash bills leave zero ghost collections
@@ -1819,124 +1929,119 @@ exports.updateInvoiceStatus = async (req, res, next) => {
 // @route   PUT /api/invoices/:id/tax-type
 // @access  Private
 exports.updateInvoiceTaxType = async (req, res, next) => {
+  const session = await mongoose.startSession();
   try {
     const isIGST = Boolean(req.body?.isIGST);
     const tenantId = getTenantId(req);
+    let resultInvoice = null;
+    let alreadyMatching = false;
 
-    const existingInvoice = await Invoice.findOne({
-      _id: req.params.id,
-      tenantId
-    }).lean();
+    await session.withTransaction(async () => {
+      resultInvoice = null;
+      alreadyMatching = false;
 
-    if (!existingInvoice) {
-      return res.status(404).json({
-        success: false,
-        message: 'Invoice not found'
-      });
-    }
+      // Acquire parent Invoice concurrency write boundary first so concurrent Credit Note creation serializes
+      const lockedInvoice = await Invoice.findOneAndUpdate(
+        {
+          _id: req.params.id,
+          tenantId,
+          status: { $ne: 'Cancelled' },
+          activeCreditNoteCount: { $in: [0, null] }
+        },
+        { $inc: { concurrencyVersion: 1 } },
+        { new: true, session }
+      );
 
-    if (existingInvoice.status === 'Cancelled') {
-      return res.status(400).json({
-        success: false,
-        message: 'Cannot change tax type of a cancelled invoice'
-      });
-    }
-
-    const hasCreditNote = await CreditNote.exists({
-      invoiceId: existingInvoice._id,
-      tenantId
-    });
-    if (hasCreditNote) {
-      return res.status(400).json({
-        success: false,
-        message: 'Cannot switch tax type after a credit note has been issued against this invoice'
-      });
-    }
-
-    if (Boolean(existingInvoice.isIGST) === isIGST && existingInvoice.totals?.totalIGST !== undefined) {
-      return res.status(200).json({
-        success: true,
-        invoice: existingInvoice,
-        message: isIGST
-          ? 'Invoice is already set to IGST (Out-of-state bill)'
-          : 'Invoice is already set to CGST + SGST (Intra-state bill)'
-      });
-    }
-
-    const updatedItems = (existingInvoice.items || []).map((item) => {
-      const gstAmt = getRoundedNumber(item.gstAmount);
-      if (isIGST) {
-        return {
-          ...item,
-          cgstAmount: 0,
-          sgstAmount: 0,
-          igstAmount: gstAmt
-        };
+      if (!lockedInvoice) {
+        const check = await Invoice.findOne({ _id: req.params.id, tenantId })
+          .select('status activeCreditNoteCount')
+          .session(session)
+          .lean();
+        if (!check) {
+          const err = new Error('Invoice not found');
+          err.statusCode = 404;
+          throw err;
+        }
+        if (check.status === 'Cancelled') {
+          const err = new Error('Cannot change tax type of a cancelled invoice');
+          err.statusCode = 400;
+          throw err;
+        }
+        const err = new Error('Cannot switch tax type after a credit note has been issued against this invoice');
+        err.statusCode = 400;
+        throw err;
       }
 
-      // Residual split preserves cgst + sgst === gstAmount === igstAmount invariantly
-      const cgstAmount = round2(gstAmt / 2);
-      const sgstAmount = round2(gstAmt - cgstAmount);
+      const hasCreditNote = await CreditNote.exists({
+        invoiceId: lockedInvoice._id,
+        tenantId,
+        status: { $ne: 'CANCELLED' }
+      }).session(session);
+      if (hasCreditNote) {
+        const err = new Error('Cannot switch tax type after a credit note has been issued against this invoice');
+        err.statusCode = 400;
+        throw err;
+      }
 
-      return {
-        ...item,
-        cgstAmount,
-        sgstAmount,
-        igstAmount: 0
+      if (Boolean(lockedInvoice.isIGST) === isIGST && lockedInvoice.totals?.totalIGST !== undefined) {
+        alreadyMatching = true;
+        resultInvoice = lockedInvoice;
+        return;
+      }
+
+      const existingObj = lockedInvoice.toObject();
+      const updatedItems = (existingObj.items || []).map((item) => {
+        const gstAmt = getRoundedNumber(item.gstAmount);
+        if (isIGST) {
+          return { ...item, cgstAmount: 0, sgstAmount: 0, igstAmount: gstAmt };
+        }
+        const cgstAmount = round2(gstAmt / 2);
+        const sgstAmount = round2(gstAmt - cgstAmount);
+        return { ...item, cgstAmount, sgstAmount, igstAmount: 0 };
+      });
+
+      let totalCGST = 0;
+      let totalSGST = 0;
+      let totalIGST = 0;
+      for (const item of updatedItems) {
+        totalCGST += Number(item.cgstAmount) || 0;
+        totalSGST += Number(item.sgstAmount) || 0;
+        totalIGST += Number(item.igstAmount) || 0;
+      }
+
+      lockedInvoice.isIGST = isIGST;
+      lockedInvoice.items = updatedItems;
+      lockedInvoice.totals = {
+        ...(existingObj.totals || {}),
+        totalCGST: round2(totalCGST),
+        totalSGST: round2(totalSGST),
+        totalIGST: round2(totalIGST)
       };
+      await lockedInvoice.save({ session });
+      resultInvoice = lockedInvoice;
     });
 
-    let totalCGST = 0;
-    let totalSGST = 0;
-    let totalIGST = 0;
-    for (const item of updatedItems) {
-      totalCGST += Number(item.cgstAmount) || 0;
-      totalSGST += Number(item.sgstAmount) || 0;
-      totalIGST += Number(item.igstAmount) || 0;
+    if (!alreadyMatching && resultInvoice?.invoiceDate) {
+      invalidateGstReportCache(resultInvoice.invoiceDate, tenantId);
     }
-
-    const updatedTotals = {
-      ...(existingInvoice.totals || {}),
-      totalCGST: round2(totalCGST),
-      totalSGST: round2(totalSGST),
-      totalIGST: round2(totalIGST)
-    };
-
-    const updatedInvoice = await Invoice.findOneAndUpdate(
-      {
-        _id: req.params.id,
-        tenantId,
-        status: { $ne: 'Cancelled' },
-        updatedAt: existingInvoice.updatedAt
-      },
-      {
-        $set: {
-          isIGST,
-          items: updatedItems,
-          totals: updatedTotals
-        }
-      },
-      { new: true }
-    );
-
-    if (!updatedInvoice) {
-      return res.status(409).json({
-        success: false,
-        message: 'Invoice was modified concurrently. Please refresh and try again.'
-      });
-    }
-
-    invalidateGstReportCache(updatedInvoice.invoiceDate, tenantId);
 
     return res.status(200).json({
       success: true,
-      invoice: updatedInvoice,
-      message: isIGST
-        ? 'Invoice switched to IGST (Out-of-state bill)'
-        : 'Invoice switched to CGST + SGST (Intra-state bill)'
+      invoice: resultInvoice,
+      message: alreadyMatching
+        ? (isIGST ? 'Invoice is already set to IGST (Out-of-state bill)' : 'Invoice is already set to CGST + SGST (Intra-state bill)')
+        : (isIGST ? 'Invoice switched to IGST (Out-of-state bill)' : 'Invoice switched to CGST + SGST (Intra-state bill)')
     });
   } catch (error) {
+    if (error?.statusCode) {
+      return res.status(error.statusCode).json({
+        success: false,
+        message: error.message
+      });
+    }
     next(error);
+  } finally {
+    await session.endSession();
   }
 };
 

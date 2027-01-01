@@ -15,6 +15,8 @@ import {
   PanelLeftOpen,
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
+import { useNavigationPending } from '../../contexts/NavigationPendingContext';
+import { preloadRoute } from '../../routes/routeLoaders';
 import { resolveBreadcrumbs } from './navigationConfig';
 import ThemeToggle from '../Common/Buttons/ThemeToggle';
 import { isDemoModeActive, exitDemoMode } from '../../demo/demoState';
@@ -28,12 +30,13 @@ export default function Header({
   const location = useLocation();
   const navigate = useNavigate();
   const { admin, user, isAdmin, logout } = useAuth();
+  const { pendingPath, isNavigating, beginNavigation } = useNavigationPending();
   const [profileOpen, setProfileOpen] = useState(false);
   const profileDropdownRef = useRef(null);
   const isDemo = isDemoModeActive();
 
-  // Derive dynamic breadcrumbs and title from current route
-  const { title, crumbs } = resolveBreadcrumbs(location.pathname);
+  // Derive dynamic breadcrumbs and title optimistically so Header updates at t=0ms on cellular
+  const { title, crumbs } = resolveBreadcrumbs(pendingPath || location.pathname);
 
   // Close profile dropdown on outside click or ESC
   useEffect(() => {
@@ -78,7 +81,17 @@ export default function Header({
   });
 
   return (
-    <header className="w-full shrink-0 bg-slate-900/90 dark:bg-slate-950/90 backdrop-blur-xl border-b border-slate-800/80 transition-colors no-print">
+    <header className="relative w-full shrink-0 bg-slate-900/95 dark:bg-slate-950/95 border-b border-slate-800/80 transition-colors no-print">
+      {/* Subtle 2px GPU-composited top navigation progress bar (visible during cold cellular chunk fetch) */}
+      {isNavigating && (
+        <div
+          className="absolute bottom-0 left-0 right-0 h-[2px] overflow-hidden bg-blue-500/15 pointer-events-none z-40"
+          role="progressbar"
+          aria-label="Loading page"
+        >
+          <div className="h-full w-1/3 bg-gradient-to-r from-transparent via-blue-400 to-blue-500 nav-progress-bar will-change-transform" />
+        </div>
+      )}
       <div className="flex items-center justify-between px-4 sm:px-6 h-16 gap-3">
         {/* ─── Left: Navigation Toggle & Breadcrumbs ───────────────────── */}
         <div className="flex items-center gap-3 min-w-0">
@@ -122,6 +135,9 @@ export default function Header({
             >
               <Link
                 to="/dashboard"
+                onMouseEnter={() => preloadRoute('/dashboard')}
+                onPointerDown={() => preloadRoute('/dashboard')}
+                onClick={() => beginNavigation('/dashboard', { immediateSkeleton: !isDesktop })}
                 className="hover:text-blue-400 transition-colors shrink-0"
               >
                 Home
@@ -132,6 +148,9 @@ export default function Header({
                   {crumb.path && idx < crumbs.length - 1 ? (
                     <Link
                       to={crumb.path}
+                      onMouseEnter={() => preloadRoute(crumb.path)}
+                      onPointerDown={() => preloadRoute(crumb.path)}
+                      onClick={() => beginNavigation(crumb.path, { immediateSkeleton: !isDesktop })}
                       className="hover:text-blue-400 transition-colors"
                     >
                       {crumb.label}
@@ -247,7 +266,7 @@ export default function Header({
                         {displayName}
                       </p>
                       {isAdmin && (
-                        <span className="text-[9px] px-1.5 py-0.2 bg-teal-500/20 text-teal-300 border border-teal-500/30 rounded font-medium">
+                        <span className="text-[9px] px-1.5 py-0.5 bg-teal-500/20 text-teal-300 border border-teal-500/30 rounded font-medium">
                           Admin
                         </span>
                       )}
@@ -263,8 +282,10 @@ export default function Header({
                       <>
                         <button
                           type="button"
+                          onMouseEnter={() => preloadRoute('/subscription')}
                           onClick={() => {
                             setProfileOpen(false);
+                            beginNavigation('/subscription', { immediateSkeleton: !isDesktop });
                             navigate('/subscription');
                           }}
                           className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium transition-colors ${
@@ -279,8 +300,10 @@ export default function Header({
 
                         <button
                           type="button"
+                          onMouseEnter={() => preloadRoute('/referral')}
                           onClick={() => {
                             setProfileOpen(false);
+                            beginNavigation('/referral', { immediateSkeleton: !isDesktop });
                             navigate('/referral');
                           }}
                           className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium transition-colors ${
@@ -295,8 +318,10 @@ export default function Header({
 
                         <button
                           type="button"
+                          onMouseEnter={() => preloadRoute('/settings')}
                           onClick={() => {
                             setProfileOpen(false);
+                            beginNavigation('/settings', { immediateSkeleton: !isDesktop });
                             navigate('/settings');
                           }}
                           className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium transition-colors ${

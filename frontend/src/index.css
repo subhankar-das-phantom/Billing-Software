@@ -1711,6 +1711,17 @@ html.light .invoice-copy .text-red-600,
   color: #dc2626 !important;
 }
 
+/* Preserve translucent red diagonal watermarks inside .invoice-copy (never override to solid black) */
+html.dark .invoice-print .print-watermark,
+html.dark .invoice-copy .print-watermark,
+html.light .invoice-print .print-watermark,
+html.light .invoice-copy .print-watermark,
+.invoice-print .print-watermark,
+.invoice-copy .print-watermark {
+  color: #dc2626 !important;
+  opacity: 0.22 !important;
+}
+
 /* Hero shape entrance — pure CSS, GPU-composited, zero jitter */
 @keyframes heroShapeIn {
   from {
@@ -1722,6 +1733,20 @@ html.light .invoice-copy .text-red-600,
     opacity: 1;
     transform: translateY(0) rotate(var(--end-rotate, 0deg));
   }
+}
+
+/* Indeterminate top navigation progress bar — GPU-composited transform only */
+@keyframes navProgressSlide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(400%);
+  }
+}
+
+.nav-progress-bar {
+  animation: navProgressSlide 1.1s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
 /* ═══════════════════════════════════════════

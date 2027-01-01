@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const Invoice = require('../models/Invoice');
+const CreditNote = require('../models/CreditNote');
 const getTenantId = require('../utils/getTenantId');
 
 // ============================================================================
@@ -268,7 +269,46 @@ exports.getGstReport = async (req, res, next) => {
         : {})
     };
 
-    const [result] = await Invoice.aggregate([globalMatch, globalProject, { $facet: facetPipeline }]);
+    const cnPipeline = [
+      {
+        $match: {
+          tenantId,
+          status: { $ne: 'CANCELLED' },
+          $or: [
+            { creditNoteDate: { $gte: startDate, $lte: endDate } },
+            { creditNoteDate: { $exists: false }, createdAt: { $gte: startDate, $lte: endDate } },
+            { creditNoteDate: null, createdAt: { $gte: startDate, $lte: endDate } }
+          ]
+        }
+      },
+      {
+        $facet: {
+          meta: [{ $count: 'count' }],
+          slabReturns: [
+            { $unwind: '$items' },
+            ...(excludedObjectIds.length > 0
+              ? [{ $match: { 'items.productId': { $nin: excludedObjectIds } } }]
+              : []),
+            {
+              $group: {
+                _id: '$items.gstPercent',
+                sales: { $sum: { $add: [{ $ifNull: ['$items.taxableAmount', 0] }, { $ifNull: ['$items.gstAmount', 0] }] } },
+                taxable: { $sum: { $ifNull: ['$items.taxableAmount', 0] } },
+                cgst: { $sum: { $ifNull: ['$items.cgstAmount', 0] } },
+                sgst: { $sum: { $ifNull: ['$items.sgstAmount', 0] } },
+                igst: { $sum: { $ifNull: ['$items.igstAmount', 0] } },
+                totalGst: { $sum: { $ifNull: ['$items.gstAmount', 0] } }
+              }
+            }
+          ]
+        }
+      }
+    ];
+
+    const [[result], [cnResult]] = await Promise.all([
+      Invoice.aggregate([globalMatch, globalProject, { $facet: facetPipeline }]),
+      CreditNote.aggregate(cnPipeline)
+    ]);
 
     // --- Process results ---
 
@@ -276,12 +316,14 @@ exports.getGstReport = async (req, res, next) => {
     const statsDoc = result.stats[0] || { totalInvoices: 0, cancelledInvoices: 0, interStateInvoices: 0 };
     const activeInvoices = statsDoc.totalInvoices - statsDoc.cancelledInvoices;
     const interStateInvoices = statsDoc.interStateInvoices || 0;
+    const creditNotesCount = cnResult?.meta?.[0]?.count || 0;
     const stats = {
       totalInvoices: statsDoc.totalInvoices,
       cancelledInvoices: statsDoc.cancelledInvoices,
       activeInvoices,
       interStateInvoices,
-      intraStateInvoices: Math.max(0, activeInvoices - interStateInvoices)
+      intraStateInvoices: Math.max(0, activeInvoices - interStateInvoices),
+      creditNotesCount
     };
 
     // Range
@@ -294,8 +336,7 @@ exports.getGstReport = async (req, res, next) => {
     const round2 = (n) => Math.round(((Number(n) || 0) + Number.EPSILON) * 100) / 100;
 
     // Dynamic + fallback slab normalization:
-    // Always include standard slabs, but also allow any unknown slabs
-    // returned by the aggregation (future-proof).
+    // Start with gross sales per slab, then deduct statutory Section 34(1) ISSUED Credit Notes.
     const slabs = {};
     for (const slab of STANDARD_SLABS) {
       slabs[slab] = { sales: 0, taxable: 0, cgst: 0, sgst: 0, igst: 0, totalGst: 0 };
@@ -314,7 +355,41 @@ exports.getGstReport = async (req, res, next) => {
       }
     }
 
-    // Aggregate tax & sales totals across all slabs
+    const grossSales = round2(Object.values(slabs).reduce((sum, s) => sum + s.sales, 0));
+
+    // Deduct statutory Credit Notes per GST slab (CGST Section 34(1) / GSTR-1 Table 9B)
+    const cnTotals = { sales: 0, taxable: 0, cgst: 0, sgst: 0, igst: 0, totalGst: 0 };
+    for (const cnDoc of (cnResult?.slabReturns || [])) {
+      const pct = cnDoc._id;
+      if (pct === null || pct === undefined) continue;
+      if (!slabs[pct]) {
+        slabs[pct] = { sales: 0, taxable: 0, cgst: 0, sgst: 0, igst: 0, totalGst: 0 };
+      }
+      const cnSales = round2(cnDoc.sales);
+      const cnTaxable = round2(cnDoc.taxable);
+      const cnCgst = round2(cnDoc.cgst);
+      const cnSgst = round2(cnDoc.sgst);
+      const cnIgst = round2(cnDoc.igst);
+      const cnGst = round2(cnDoc.totalGst);
+
+      slabs[pct] = {
+        sales: round2(slabs[pct].sales - cnSales),
+        taxable: round2(slabs[pct].taxable - cnTaxable),
+        cgst: round2(slabs[pct].cgst - cnCgst),
+        sgst: round2(slabs[pct].sgst - cnSgst),
+        igst: round2(slabs[pct].igst - cnIgst),
+        totalGst: round2(slabs[pct].totalGst - cnGst)
+      };
+
+      cnTotals.sales = round2(cnTotals.sales + cnSales);
+      cnTotals.taxable = round2(cnTotals.taxable + cnTaxable);
+      cnTotals.cgst = round2(cnTotals.cgst + cnCgst);
+      cnTotals.sgst = round2(cnTotals.sgst + cnSgst);
+      cnTotals.igst = round2(cnTotals.igst + cnIgst);
+      cnTotals.totalGst = round2(cnTotals.totalGst + cnGst);
+    }
+
+    // Aggregate net tax & sales totals across all slabs (Invoices minus ISSUED Credit Notes)
     const slabValues = Object.values(slabs);
     const totalSales = slabValues.reduce((sum, s) => sum + s.sales, 0);
     const taxTotals = {
@@ -337,6 +412,12 @@ exports.getGstReport = async (req, res, next) => {
       range,
       slabs,
       taxTotals,
+      grossSales,
+      creditNoteStats: {
+        count: creditNotesCount,
+        totalAmount: cnTotals.sales,
+        ...cnTotals
+      },
       totalSales: round2(totalSales),
       excludedSales
     };

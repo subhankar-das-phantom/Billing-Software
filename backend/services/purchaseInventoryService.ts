@@ -3,101 +3,112 @@ import Purchase from '../models/Purchase';
 import Product from '../models/Product';
 import Batch from '../models/Batch';
 import Admin from '../models/Admin';
+import Supplier from '../models/Supplier';
+import DebitNote from '../models/DebitNote';
 import { ensureProductMigratedToBatch, normalizeBatchNo, NO_BATCH_BATCH_NO, recordStockMovement } from './inventoryService';
 import { reversePurchaseInventory } from './purchaseLifecycleService';
-
-const round2 = (n: number): number => {
-  const num = Number(n);
-  if (!Number.isFinite(num)) return 0;
-  const r = Math.sign(num) * Math.round((Math.abs(num) + 1e-10) * 100) / 100;
-  return Object.is(r, -0) ? 0 : r;
-};
+import {
+  fromAggregatePaiseBigInt,
+  fromPaiseBigInt,
+  percentToMicroBigInt,
+  roundHalfAwayFromZeroDiv,
+  toPaiseBigInt
+} from '../utils/paiseMath';
 
 /**
- * Recomputes purchase item amounts and totals server-side so client totals can never drift or be forged.
+ * Recomputes purchase item amounts and totals server-side using exact BigInt paise arithmetic.
+ * Guarantees 100% mathematical parity with paiseMath.ts assertOriginalPurchaseLineReconciles
+ * (prevents unrounded purchaseRate or > ₹10.48L float epsilon drift from bricking Debit Notes).
  */
 export const computePurchaseItemsAndTotals = (rawItems: any[]) => {
-  let subtotal = 0;
-  let totalDiscount = 0;
-  let totalTaxable = 0;
-  let totalGST = 0;
-  let totalCGST = 0;
-  let totalSGST = 0;
-  let totalIGST = 0;
+  let subtotalPaise = 0n;
+  let totalDiscountPaise = 0n;
+  let totalTaxablePaise = 0n;
+  let totalGstPaise = 0n;
+  let totalCgstPaise = 0n;
+  let totalSgstPaise = 0n;
+  let totalIgstPaise = 0n;
 
   const items = (rawItems || []).map((raw: any) => {
     const qty = Number(raw.quantity);
     const freeQty = Number(raw.freeQuantity) || 0;
-    const purchaseRate = Number(raw.purchaseRate) || 0;
-    const sellingRate = raw.sellingRate !== undefined && raw.sellingRate !== null && raw.sellingRate !== ''
+    const rawPurchaseRate = Number(raw.purchaseRate) || 0;
+    const rawSellingRate = raw.sellingRate !== undefined && raw.sellingRate !== null && raw.sellingRate !== ''
       ? Number(raw.sellingRate)
-      : purchaseRate;
-    const mrp = Number(raw.mrp) || 0;
+      : rawPurchaseRate;
+    const rawMrp = Number(raw.mrp) || 0;
     const discount = Math.min(100, Math.max(0, Number(raw.discount) || 0));
     const gstPercent = raw.gstPercent !== undefined && raw.gstPercent !== null && raw.gstPercent !== ''
       ? Number(raw.gstPercent)
       : 0;
 
-    if (!Number.isFinite(qty) || qty <= 0) {
+    if (!Number.isFinite(qty) || !Number.isInteger(qty) || qty <= 0) {
       throw new Error(`Invalid purchase quantity (${raw.quantity}) for item ${raw.productName || raw.productId}`);
     }
-    if (!Number.isFinite(freeQty) || freeQty < 0) {
+    if (!Number.isFinite(freeQty) || !Number.isInteger(freeQty) || freeQty < 0) {
       throw new Error(`Invalid free quantity (${raw.freeQuantity}) for item ${raw.productName || raw.productId}`);
     }
-    if (!Number.isFinite(purchaseRate) || purchaseRate < 0) {
+    if (!Number.isFinite(rawPurchaseRate) || rawPurchaseRate < 0) {
       throw new Error(`Invalid purchase rate (${raw.purchaseRate}) for item ${raw.productName || raw.productId}`);
     }
     if (!Number.isFinite(gstPercent) || gstPercent < 0 || gstPercent > 100) {
       throw new Error(`Invalid GST percent (${raw.gstPercent}) for item ${raw.productName || raw.productId}`);
     }
 
-    const itemTotal = round2(qty * purchaseRate);
-    const discountAmount = round2((itemTotal * discount) / 100);
-    const taxableAmount = round2(Math.max(0, itemTotal - discountAmount));
-    const gstAmount = round2((taxableAmount * gstPercent) / 100);
-    const cgstAmount = round2(gstAmount / 2);
-    const sgstAmount = round2(gstAmount - cgstAmount);
-    const igstAmount = 0;
-    const total = round2(taxableAmount + gstAmount);
+    // Round rate to exact integer paise FIRST so persisted purchaseRate * quantity === subtotalPaise
+    const ratePaise = toPaiseBigInt(rawPurchaseRate);
+    const sellingRatePaise = toPaiseBigInt(rawSellingRate);
+    const mrpPaise = toPaiseBigInt(rawMrp);
 
-    subtotal += itemTotal;
-    totalDiscount += discountAmount;
-    totalTaxable += taxableAmount;
-    totalGST += gstAmount;
-    totalCGST += cgstAmount;
-    totalSGST += sgstAmount;
-    totalIGST += igstAmount;
+    const itemTotalPaise = ratePaise * BigInt(qty);
+    const discountMicro = percentToMicroBigInt(discount);
+    const discountPaise = roundHalfAwayFromZeroDiv(itemTotalPaise * discountMicro, 100_000_000n);
+    const taxablePaise = itemTotalPaise > discountPaise ? itemTotalPaise - discountPaise : 0n;
+    const gstMicro = percentToMicroBigInt(gstPercent);
+    const gstPaise = roundHalfAwayFromZeroDiv(taxablePaise * gstMicro, 100_000_000n);
+    const cgstPaise = roundHalfAwayFromZeroDiv(gstPaise, 2n);
+    const sgstPaise = gstPaise - cgstPaise;
+    const igstPaise = 0n;
+    const totalPaise = taxablePaise + gstPaise;
+
+    subtotalPaise += itemTotalPaise;
+    totalDiscountPaise += discountPaise;
+    totalTaxablePaise += taxablePaise;
+    totalGstPaise += gstPaise;
+    totalCgstPaise += cgstPaise;
+    totalSgstPaise += sgstPaise;
+    totalIgstPaise += igstPaise;
 
     return {
       productId: raw.productId,
       productName: raw.productName,
       quantity: qty,
       freeQuantity: freeQty,
-      purchaseRate: round2(purchaseRate),
-      sellingRate: round2(sellingRate),
-      mrp: round2(mrp),
+      purchaseRate: fromPaiseBigInt(ratePaise),
+      sellingRate: fromPaiseBigInt(sellingRatePaise),
+      mrp: fromPaiseBigInt(mrpPaise),
       discount,
       gstPercent,
-      cgstAmount,
-      sgstAmount,
-      igstAmount,
-      gstAmount,
-      taxableAmount,
-      total,
+      cgstAmount: fromPaiseBigInt(cgstPaise),
+      sgstAmount: fromPaiseBigInt(sgstPaise),
+      igstAmount: fromPaiseBigInt(igstPaise),
+      gstAmount: fromPaiseBigInt(gstPaise),
+      taxableAmount: fromPaiseBigInt(taxablePaise),
+      total: fromPaiseBigInt(totalPaise),
       ...(raw.expiryDate ? { expiryDate: raw.expiryDate } : {}),
       ...(raw.batchNumber ? { batchNumber: String(raw.batchNumber).trim() } : {})
     };
   });
 
   const totals = {
-    subtotal: round2(subtotal),
-    totalDiscount: round2(totalDiscount),
-    totalTaxable: round2(totalTaxable),
-    totalGST: round2(totalGST),
-    totalCGST: round2(totalCGST),
-    totalSGST: round2(totalSGST),
-    totalIGST: round2(totalIGST),
-    grandTotal: round2(totalTaxable + totalGST)
+    subtotal: fromAggregatePaiseBigInt(subtotalPaise),
+    totalDiscount: fromAggregatePaiseBigInt(totalDiscountPaise),
+    totalTaxable: fromAggregatePaiseBigInt(totalTaxablePaise),
+    totalGST: fromAggregatePaiseBigInt(totalGstPaise),
+    totalCGST: fromAggregatePaiseBigInt(totalCgstPaise),
+    totalSGST: fromAggregatePaiseBigInt(totalSgstPaise),
+    totalIGST: fromAggregatePaiseBigInt(totalIgstPaise),
+    grandTotal: fromAggregatePaiseBigInt(totalTaxablePaise + totalGstPaise)
   };
 
   return { items, totals };
@@ -185,19 +196,22 @@ export const processPurchaseCompletion = async (
       item.batchId = batch._id as any;
       item.batchNumber = batch.batchNo ?? undefined;
 
+      // BATCH mode authoritative contract: bump stockVersion & push capped stockHistory ONLY
+      // (never mutate Product.currentStockQty when Batch.remainingQty is sole stock authority)
       await Product.updateOne(
         { _id: item.productId, tenantId },
         {
-          $inc: { currentStockQty: receivedQuantity, stockVersion: 1 },
+          $inc: { stockVersion: 1 },
           $push: {
             stockHistory: {
-              type: 'purchase',
-              changeQty: receivedQuantity,
-              previousQty: product.currentStockQty,
-              newQty: product.currentStockQty + receivedQuantity,
-              reference: `Purchase ${purchase.purchaseNumber}`,
-              timestamp: new Date(),
-              adjustedBy: purchase.createdBy
+              $each: [{
+                type: 'purchase',
+                changeQty: receivedQuantity,
+                reference: `Purchase ${purchase.purchaseNumber}`,
+                timestamp: new Date(),
+                adjustedBy: purchase.createdBy
+              }],
+              $slice: -200
             }
           }
         },
@@ -211,7 +225,7 @@ export const processPurchaseCompletion = async (
         type: 'PURCHASE',
         quantity: receivedQuantity,
         rate: item.purchaseRate || 0,
-        totalValue: round2((item.purchaseRate || 0) * item.quantity),
+        totalValue: fromPaiseBigInt(toPaiseBigInt(item.purchaseRate || 0) * BigInt(item.quantity)),
         referenceType: 'Purchase',
         referenceId: String(purchase._id),
         createdBy: purchase.createdBy
@@ -221,13 +235,16 @@ export const processPurchaseCompletion = async (
         $inc: { currentStockQty: receivedQuantity, stockVersion: 1 },
         $push: {
           stockHistory: {
-            type: 'purchase',
-            changeQty: receivedQuantity,
-            previousQty: product.currentStockQty,
-            newQty: product.currentStockQty + receivedQuantity,
-            reference: `Purchase ${purchase.purchaseNumber}`,
-            timestamp: new Date(),
-            adjustedBy: purchase.createdBy
+            $each: [{
+              type: 'purchase',
+              changeQty: receivedQuantity,
+              previousQty: product.currentStockQty,
+              newQty: product.currentStockQty + receivedQuantity,
+              reference: `Purchase ${purchase.purchaseNumber}`,
+              timestamp: new Date(),
+              adjustedBy: purchase.createdBy
+            }],
+            $slice: -200
           }
         }
       };
@@ -248,7 +265,7 @@ export const processPurchaseCompletion = async (
         type: 'PURCHASE',
         quantity: receivedQuantity,
         rate: item.purchaseRate || 0,
-        totalValue: round2((item.purchaseRate || 0) * item.quantity),
+        totalValue: fromPaiseBigInt(toPaiseBigInt(item.purchaseRate || 0) * BigInt(item.quantity)),
         referenceType: 'Purchase',
         referenceId: String(purchase._id),
         createdBy: purchase.createdBy
@@ -267,13 +284,75 @@ export const processPurchaseEdit = async (
   updatedBy: { user: mongoose.Types.ObjectId; userModel: 'Admin' | 'Employee' },
   session: ClientSession
 ): Promise<mongoose.Document> => {
-  const purchase = await Purchase.findOne({ _id: purchaseId, tenantId }).session(session);
+  // Safeguard E: Acquire parent Purchase write lock atomically before reading or reversing inventory
+  const purchase = await Purchase.findOneAndUpdate(
+    {
+      _id: purchaseId,
+      tenantId,
+      status: { $in: ['DRAFT', 'COMPLETED'] },
+      activeDebitNoteCount: { $in: [0, null] }
+    },
+    {
+      $inc: { concurrencyVersion: 1 }
+    },
+    { new: true, session }
+  );
+
   if (!purchase) {
-    throw new Error('Purchase not found or does not belong to this tenant');
+    const existing = await Purchase.findOne({ _id: purchaseId, tenantId })
+      .session(session)
+      .select('status activeDebitNoteCount');
+    if (!existing) {
+      throw new Error('Purchase not found or does not belong to this tenant');
+    }
+    if (existing.status === 'CANCELLED') {
+      throw new Error('Cannot edit a cancelled purchase');
+    }
+    if ((existing.activeDebitNoteCount || 0) > 0) {
+      throw new Error('Cannot edit purchase because active debit note(s) exist against it. Cancel the debit note(s) first.');
+    }
+    throw new Error('Purchase could not be edited due to a concurrent update. Please retry.');
   }
 
-  if (purchase.status === 'CANCELLED') {
-    throw new Error('Cannot edit a cancelled purchase');
+  // Defense-in-depth inside the same transaction
+  const hasIssuedDebitNote = await DebitNote.exists({
+    tenantId,
+    purchaseId: purchase._id,
+    status: 'ISSUED'
+  }).session(session);
+
+  if (hasIssuedDebitNote) {
+    throw new Error('Cannot edit purchase because active debit note(s) exist against it. Cancel the debit note(s) first.');
+  }
+
+  // Cross-Tenant IDOR Guard: validate foreign keys belong strictly to tenantId before mutating
+  if (updateData.supplierId !== undefined) {
+    if (!mongoose.Types.ObjectId.isValid(String(updateData.supplierId))) {
+      throw new Error('Supplier not found or invalid');
+    }
+    const supplierExists = await Supplier.exists({
+      _id: updateData.supplierId,
+      tenantId
+    }).session(session);
+    if (!supplierExists) {
+      throw new Error('Supplier not found or does not belong to this tenant');
+    }
+  }
+
+  if (Array.isArray(updateData.items) && updateData.items.length > 0) {
+    const uniqueProductIds = [...new Set<string>(updateData.items.map((it: any) => String(it.productId || '')))];
+    for (const pid of uniqueProductIds) {
+      if (!mongoose.Types.ObjectId.isValid(pid)) {
+        throw new Error(`Product ${pid} is invalid`);
+      }
+    }
+    const ownedCount = await Product.countDocuments({
+      _id: { $in: uniqueProductIds },
+      tenantId
+    }).session(session);
+    if (ownedCount !== uniqueProductIds.length) {
+      throw new Error('One or more products are invalid or do not belong to this tenant');
+    }
   }
 
   const wasCompleted = purchase.status === 'COMPLETED';

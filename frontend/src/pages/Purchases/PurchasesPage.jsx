@@ -8,7 +8,7 @@ import {
   Truck,
   Building2,
   Package,
-  DollarSign,
+  IndianRupee,
   CreditCard,
   XCircle,
   CheckCircle,
@@ -24,10 +24,11 @@ import {
 import purchaseService from '../../services/purchaseService';
 import { formatCurrency, formatDate } from '../../utils/formatters';
 import ExportModal from '../../components/Common/Modals/ExportModal';
+import ConfirmActionModal from '../../components/Common/Modals/ConfirmActionModal';
 import { useToast } from '../../contexts/ToastContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { 
-  invalidateCachePattern, 
+  invalidateCachePatterns, 
   useDebounce, 
   useFirstVisit, 
   useMediaQuery, 
@@ -131,6 +132,7 @@ export default function PurchasesPage() {
   const [showExportModal, setShowExportModal] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [actionLoading, setActionLoading] = useState({});
+  const [pendingAction, setPendingAction] = useState(null); // { type: 'complete'|'cancel'|'delete', purchase }
   const { showToast } = useToast();
   const { hasPermission, isAdmin } = useAuth();
   const navigate = useNavigate();
@@ -239,14 +241,17 @@ export default function PurchasesPage() {
     hasMore,
     isFetching,
     isValidating,
-    onLoadMore: loadNextPage
+    onLoadMore: loadNextPage,
+    resetKey: currentQueryKey
   });
 
   const stats = {
     total: statsData?.stats?.totalPurchases ?? purchases.length,
     today: statsData?.stats?.todayPurchases ?? 0,
     thisMonth: statsData?.stats?.thisMonthPurchases ?? 0,
-    totalSpend: statsData?.stats?.totalSpend ?? 0
+    totalSpend: statsData?.stats?.totalSpend ?? 0,
+    totalDebitNotes: statsData?.stats?.totalDebitNotes ?? 0,
+    netSpend: statsData?.stats?.netSpend ?? statsData?.stats?.totalSpend ?? 0
   };
 
   const statusConfig = {
@@ -256,57 +261,42 @@ export default function PurchasesPage() {
   };
 
   const paymentConfig = {
-    Cash: { icon: DollarSign, class: 'badge-success' },
+    Cash: { icon: IndianRupee, class: 'badge-success' },
     Credit: { icon: CreditCard, class: 'badge-info' },
     'Bank Transfer': { icon: CreditCard, class: 'badge-purple' },
     UPI: { icon: CreditCard, class: 'badge-teal' },
     Cheque: { icon: CreditCard, class: 'badge-amber' }
   };
 
-  const handleComplete = async (purchaseId) => {
-    if (!window.confirm('Completing this purchase will permanently receive stock. Continue?')) return;
+  const executeConfirmedAction = async () => {
+    if (!pendingAction?.purchase?._id) return;
+    const { type, purchase } = pendingAction;
+    const purchaseId = purchase._id;
     setActionLoading(prev => ({ ...prev, [purchaseId]: true }));
     try {
-      await purchaseService.completePurchase(purchaseId);
-      showToast('Purchase completed successfully. Inventory updated.', 'success');
-      invalidateCachePattern('purchases');
-      invalidateCachePattern('products');
-      invalidateCachePattern('batches');
+      if (type === 'complete') {
+        await purchaseService.completePurchase(purchaseId);
+        showToast('Purchase completed successfully. Inventory updated.', 'success');
+        invalidateCachePatterns(['purchases', 'products', 'batches', 'suppliers'], {
+          excludeKeys: [`purchases-page-${currentQueryKey}-${page}`]
+        });
+      } else if (type === 'cancel') {
+        await purchaseService.cancelPurchase(purchaseId);
+        showToast('Purchase cancelled successfully. Inventory reversed.', 'success');
+        invalidateCachePatterns(['purchases', 'products', 'batches', 'suppliers'], {
+          excludeKeys: [`purchases-page-${currentQueryKey}-${page}`]
+        });
+      } else if (type === 'delete') {
+        await purchaseService.deletePurchase(purchaseId);
+        showToast('Purchase deleted successfully', 'success');
+        invalidateCachePatterns(['purchases'], {
+          excludeKeys: [`purchases-page-${currentQueryKey}-${page}`]
+        });
+      }
+      setPendingAction(null);
       mutate();
     } catch (error) {
-      showToast(error.response?.data?.message || 'Error completing purchase', 'error');
-    } finally {
-      setActionLoading(prev => ({ ...prev, [purchaseId]: false }));
-    }
-  };
-
-  const handleCancel = async (purchaseId) => {
-    if (!window.confirm('Cancelling this purchase will reverse the inventory received from it. Continue?')) return;
-    setActionLoading(prev => ({ ...prev, [purchaseId]: true }));
-    try {
-      await purchaseService.cancelPurchase(purchaseId);
-      showToast('Purchase cancelled successfully. Inventory reversed.', 'success');
-      invalidateCachePattern('purchases');
-      invalidateCachePattern('products');
-      invalidateCachePattern('batches');
-      mutate();
-    } catch (error) {
-      showToast(error.response?.data?.message || 'Error cancelling purchase', 'error');
-    } finally {
-      setActionLoading(prev => ({ ...prev, [purchaseId]: false }));
-    }
-  };
-
-  const handleDelete = async (purchaseId) => {
-    if (!window.confirm('Are you sure you want to delete this draft purchase?')) return;
-    setActionLoading(prev => ({ ...prev, [purchaseId]: true }));
-    try {
-      await purchaseService.deletePurchase(purchaseId);
-      showToast('Purchase deleted successfully', 'success');
-      invalidateCachePattern('purchases');
-      mutate();
-    } catch (error) {
-      showToast(error.response?.data?.message || 'Error deleting purchase', 'error');
+      showToast(error.response?.data?.message || `Error performing purchase ${type}`, 'error');
     } finally {
       setActionLoading(prev => ({ ...prev, [purchaseId]: false }));
     }
@@ -323,13 +313,20 @@ export default function PurchasesPage() {
       if (statusFilter !== 'all') params.status = statusFilter;
 
       const blob = await purchaseService.exportPurchases(params);
+      if (!(blob instanceof Blob)) {
+        throw new Error('Invalid export file received');
+      }
 
       const url = window.URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
 
       const extensionMap = { excel: 'xlsx', pdf: 'pdf', csv: 'csv' };
-      const extension = extensionMap[format] || 'xlsx';
+      const extension = blob.type?.includes('text/csv')
+        ? 'csv'
+        : blob.type?.includes('application/pdf')
+        ? 'pdf'
+        : extensionMap[format] || 'xlsx';
 
       const now = new Date();
       const y = now.getFullYear();
@@ -394,7 +391,10 @@ export default function PurchasesPage() {
           {
             label: 'Total Spend',
             value: formatCurrency(stats.totalSpend),
-            icon: DollarSign,
+            subLabel: stats.totalDebitNotes > 0
+              ? `Net: ${formatCurrency(stats.netSpend)} (DN: -${formatCurrency(stats.totalDebitNotes)})`
+              : null,
+            icon: IndianRupee,
             color: 'from-teal-500 to-teal-600',
             iconColor: 'text-teal-400',
             bgColor: 'bg-teal-500/20'
@@ -402,7 +402,7 @@ export default function PurchasesPage() {
         ].map((stat) => (
           <div
             key={stat.label}
-            className="glass-card p-3 sm:p-5 lg:p-6 cursor-pointer group transition-transform hover:-translate-y-1 hover:scale-[1.02]"
+            className="glass-card p-3 sm:p-5 lg:p-6"
           >
             <div className="flex items-center justify-between">
               <div className="min-w-0 pr-1">
@@ -410,6 +410,11 @@ export default function PurchasesPage() {
                 <p className="text-base sm:text-2xl font-bold font-mono text-slate-100 truncate">
                   {stat.value}
                 </p>
+                {stat.subLabel && (
+                  <p className="text-[10px] sm:text-xs font-mono text-amber-400 mt-0.5 truncate" title={stat.subLabel}>
+                    {stat.subLabel}
+                  </p>
+                )}
               </div>
               <div className="p-1.5 sm:p-2.5 rounded-lg bg-slate-800 text-slate-400 group-hover:text-slate-200 border border-slate-700/60 transition-colors shrink-0">
                 <stat.icon className={`w-4 h-4 sm:w-5 sm:h-5 ${stat.iconColor}`} />
@@ -697,15 +702,16 @@ export default function PurchasesPage() {
                             isCancelled ? 'bg-rose-500/10 hover:bg-rose-500/20' : 'hover:bg-slate-700/50'
                           }`}
                         >
-                          <div 
-                            onClick={() => navigate(`/purchases/${purchase._id}`, { state: { from: location.pathname + location.search } })} 
-                            className={`font-medium cursor-pointer hover:underline ${isCancelled ? 'text-rose-400' : 'text-blue-400 hover:text-blue-300'}`}
+                          <Link
+                            to={`/purchases/${purchase._id}`}
+                            state={{ from: location.pathname + location.search }}
+                            className={`font-mono font-medium hover:underline ${isCancelled ? 'text-rose-400' : 'text-blue-400 hover:text-blue-300'}`}
                           >
                             <div className="flex items-center gap-2">
                               <ShoppingBag className={`w-4 h-4 ${isCancelled ? 'text-rose-400' : 'text-blue-400'}`} />
                               {purchase.purchaseNumber}
                             </div>
-                          </div>
+                          </Link>
 
                           <div className={isCancelled ? 'text-rose-400' : 'text-slate-300'}>
                             <div className="flex items-center gap-2">
@@ -739,8 +745,13 @@ export default function PurchasesPage() {
                             </div>
                           </div>
 
-                          <div className={`font-medium ${isCancelled ? 'text-rose-400 font-bold' : 'text-emerald-400'}`}>
-                            {formatCurrency(purchase.totals?.grandTotal || 0)}
+                          <div className={`font-medium font-mono ${isCancelled ? 'text-rose-400 font-bold' : 'text-emerald-400'}`}>
+                            <div>{formatCurrency(purchase.totals?.grandTotal || 0)}</div>
+                            {(Number(purchase.debitNoteTotal) || 0) > 0 && (
+                              <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-500/15 text-amber-400 border border-amber-500/25">
+                                DN: -{formatCurrency(purchase.debitNoteTotal)}
+                              </span>
+                            )}
                           </div>
 
                           <div>
@@ -773,10 +784,11 @@ export default function PurchasesPage() {
                                 {(isAdmin || hasPermission('purchases', 'edit')) && (
                                   <button
                                     type="button"
-                                    onClick={() => handleComplete(purchase._id)}
+                                    onClick={() => setPendingAction({ type: 'complete', purchase })}
                                     disabled={actionLoading[purchase._id]}
                                     className="p-1.5 text-emerald-400 hover:bg-emerald-500/10 rounded-lg transition-colors"
                                     title="Complete & receive stock"
+                                    aria-label="Complete purchase"
                                   >
                                     <CheckCircle className="w-4 h-4" />
                                   </button>
@@ -784,10 +796,11 @@ export default function PurchasesPage() {
                                 {(isAdmin || hasPermission('purchases', 'edit')) && (
                                   <button
                                     type="button"
-                                    onClick={() => handleDelete(purchase._id)}
+                                    onClick={() => setPendingAction({ type: 'delete', purchase })}
                                     disabled={actionLoading[purchase._id]}
                                     className="p-1.5 text-rose-400 hover:bg-rose-500/10 rounded-lg transition-colors"
                                     title="Delete draft"
+                                    aria-label="Delete draft purchase"
                                   >
                                     <Trash2 className="w-4 h-4" />
                                   </button>
@@ -798,10 +811,11 @@ export default function PurchasesPage() {
                             {purchase.status === 'COMPLETED' && (isAdmin || hasPermission('purchases', 'cancel')) && (
                               <button
                                 type="button"
-                                onClick={() => handleCancel(purchase._id)}
-                                disabled={actionLoading[purchase._id]}
-                                className="p-1.5 text-rose-400 hover:bg-rose-500/10 rounded-lg transition-colors"
-                                title="Cancel purchase & reverse stock"
+                                onClick={() => setPendingAction({ type: 'cancel', purchase })}
+                                disabled={actionLoading[purchase._id] || (Number(purchase.activeDebitNoteCount) || 0) > 0}
+                                className="p-1.5 text-rose-400 hover:bg-rose-500/10 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                                title={(Number(purchase.activeDebitNoteCount) || 0) > 0 ? 'Cancel active Debit Notes first' : 'Cancel purchase & reverse stock'}
+                                aria-label="Cancel purchase"
                               >
                                 <XCircle className="w-4 h-4" />
                               </button>
@@ -832,20 +846,21 @@ export default function PurchasesPage() {
                       isCancelled ? 'bg-rose-500/10 border-rose-500/20' : ''
                     }`}>
                       {/* Header */}
-                      <div 
-                        onClick={() => navigate(`/purchases/${purchase._id}`, { state: { from: location.pathname + location.search } })} 
-                        className="flex justify-between items-start gap-3 cursor-pointer rounded-lg -m-1 p-1 hover:bg-slate-700/30 transition-colors"
+                      <Link
+                        to={`/purchases/${purchase._id}`}
+                        state={{ from: location.pathname + location.search }}
+                        className="flex justify-between items-start gap-3 rounded-lg -m-1 p-1 hover:bg-slate-700/30 transition-colors"
                       >
                         <div className="flex gap-3 flex-1">
                           <div className={`p-2.5 rounded-xl shrink-0 h-fit ${isCancelled ? 'bg-rose-500/20' : 'bg-blue-500/20'}`}>
                             <ShoppingBag className={`w-5 h-5 ${isCancelled ? 'text-rose-400' : 'text-blue-400'}`} />
                           </div>
                           <div className="min-w-0">
-                            <h3 className={`font-semibold text-base mb-1 ${isCancelled ? 'text-rose-400' : 'text-slate-100'}`}>
+                            <h3 className={`font-mono font-semibold text-base mb-1 ${isCancelled ? 'text-rose-400' : 'text-slate-100'}`}>
                               {purchase.purchaseNumber}
                             </h3>
                             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
-                              <span className="flex items-center gap-1">
+                              <span className="flex items-center gap-1 font-mono">
                                 <Calendar className="w-3.5 h-3.5" />
                                 {formatDate(purchase.purchaseDate)}
                               </span>
@@ -861,7 +876,7 @@ export default function PurchasesPage() {
                           <StatusIcon className="w-3 h-3 mr-1" />
                           {purchase.status}
                         </span>
-                      </div>
+                      </Link>
 
                       {/* Supplier & Amount */}
                       <div className="flex justify-between items-center py-2 border-y border-slate-700/50 text-sm">
@@ -871,8 +886,15 @@ export default function PurchasesPage() {
                             {purchase.supplierId?.name || 'Unknown Supplier'}
                           </span>
                         </div>
-                        <div className="text-right shrink-0 font-bold text-emerald-400 text-base">
-                          {formatCurrency(purchase.totals?.grandTotal || 0)}
+                        <div className="text-right shrink-0">
+                          <div className="font-bold font-mono text-emerald-400 text-base">
+                            {formatCurrency(purchase.totals?.grandTotal || 0)}
+                          </div>
+                          {(Number(purchase.debitNoteTotal) || 0) > 0 && (
+                            <div className="text-[11px] font-mono font-semibold text-amber-400">
+                              DN: -{formatCurrency(purchase.debitNoteTotal)}
+                            </div>
+                          )}
                         </div>
                       </div>
 
@@ -896,7 +918,7 @@ export default function PurchasesPage() {
                           {purchase.status === 'DRAFT' && (isAdmin || hasPermission('purchases', 'edit')) && (
                             <button
                               type="button"
-                              onClick={() => handleComplete(purchase._id)}
+                              onClick={() => setPendingAction({ type: 'complete', purchase })}
                               disabled={actionLoading[purchase._id]}
                               className="btn btn-primary py-1.5 px-3 text-xs flex items-center gap-1"
                             >
@@ -932,7 +954,7 @@ export default function PurchasesPage() {
         )}
       </AnimatePresence>
 
-      {/* Export Modal */}
+      {/* Export Modal (inherits active page date filters) */}
       <ExportModal
         isOpen={showExportModal}
         onClose={() => setShowExportModal(false)}
@@ -940,6 +962,40 @@ export default function PurchasesPage() {
         entityType="purchases"
         isExporting={isExporting}
         showDateRange={true}
+        defaultPreset={startDate || endDate ? undefined : 'all'}
+        initialDateRange={
+          startDate || endDate ? { startDate, endDate, preset: 'custom' } : undefined
+        }
+      />
+
+      {/* Confirmation Modal replacing native window.confirm() */}
+      <ConfirmActionModal
+        isOpen={Boolean(pendingAction)}
+        onClose={() => setPendingAction(null)}
+        onConfirm={executeConfirmedAction}
+        title={
+          pendingAction?.type === 'complete'
+            ? 'Complete Purchase & Receive Stock'
+            : pendingAction?.type === 'cancel'
+            ? 'Cancel Completed Purchase'
+            : 'Delete Draft Purchase'
+        }
+        message={
+          pendingAction?.type === 'complete'
+            ? `Completing ${pendingAction?.purchase?.purchaseNumber || ''} will permanently receive stock into inventory. Continue?`
+            : pendingAction?.type === 'cancel'
+            ? `Cancelling ${pendingAction?.purchase?.purchaseNumber || ''} will reverse the inventory received from it. Continue?`
+            : `Are you sure you want to delete draft ${pendingAction?.purchase?.purchaseNumber || ''}?`
+        }
+        confirmText={
+          pendingAction?.type === 'complete'
+            ? 'Complete & Receive'
+            : pendingAction?.type === 'cancel'
+            ? 'Cancel Purchase'
+            : 'Delete Draft'
+        }
+        variant={pendingAction?.type === 'complete' ? 'primary' : 'danger'}
+        isBusy={Boolean(pendingAction?.purchase?._id && actionLoading[pendingAction.purchase._id])}
       />
     </motion.div>
   );

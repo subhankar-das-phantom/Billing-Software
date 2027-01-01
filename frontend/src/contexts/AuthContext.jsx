@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { DEMO_ADMIN, DEMO_SUBSCRIPTION } from '../demo/demoData';
+import { clearDemoSessionId, rotateDemoSessionId } from '../demo/demoState';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   Loader2, 
@@ -181,6 +182,7 @@ export const AuthProvider = ({ children }) => {
     localStorage.removeItem('lastLoginTime');
     localStorage.removeItem('bharat_mobile_card_density');
     localStorage.removeItem('isDemoMode');
+    clearDemoSessionId();
     localStorage.removeItem('cached_subscription');
     sessionStorage.removeItem('redirectAfterLogin');
     clearBannerSessionKeys();
@@ -439,6 +441,10 @@ export const AuthProvider = ({ children }) => {
     if (moduleName === 'ledger') {
       return !!user.permissions.inventory?.[action];
     }
+    // Legacy fallback for debitNotes (view/create/cancel ONLY — NEVER reconcile!)
+    if (moduleName === 'debitNotes' && action !== 'reconcile') {
+      return !!user.permissions.purchases?.[action];
+    }
     return false;
   }, [userRole, user]);
 
@@ -446,6 +452,7 @@ export const AuthProvider = ({ children }) => {
     clearClientCaches();
     clearBannerSessionKeys();
     localStorage.removeItem('user');
+    rotateDemoSessionId();
     localStorage.setItem('isDemoMode', 'true');
     // Note: No 'token' in localStorage — demo mode is identified by isDemoMode flag.
     // The mock adapter intercepts all requests before they reach the network.

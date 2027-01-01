@@ -24,6 +24,20 @@ const formatCurrency = (val) => {
   return `₹${num.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 };
 
+const formatInr = (val) => {
+  const num = Number(val) || 0;
+  return num.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+};
+
+function getCanonicalInvoiceBreakdown(totals = {}) {
+  const totalDiscount = Number(totals?.totalDiscount) || 0;
+  const totalTaxable = Number(totals?.totalTaxable) || 0;
+  const baseAmount = Number(totals?.baseAmount) > 0
+    ? Number(totals.baseAmount)
+    : Math.round((totalTaxable + totalDiscount) * 100) / 100;
+  return { baseAmount, totalDiscount, totalTaxable };
+}
+
 /** Defensive item extraction helpers for thermal roll layouts */
 function getInvoiceItemName(item) {
   return (
@@ -101,6 +115,7 @@ function SheetInvoiceCopy({
   enableBatchTracking = false
 }) {
   const { netTotal, roundSign } = getCanonicalInvoiceRounding(invoice.totals);
+  const { baseAmount, totalDiscount, totalTaxable } = getCanonicalInvoiceBreakdown(invoice.totals);
   const isIGST = Boolean(invoice.isIGST || (Number(invoice.totals?.totalIGST) || 0) > 0);
   const totalIGST = Number(invoice.totals?.totalIGST ?? invoice.totals?.totalGST) || 0;
 
@@ -277,11 +292,13 @@ function SheetInvoiceCopy({
         </table>
       </div>
 
-      {/* ─── Dynamic Notes / Remarks ─────────────────────────────────────── */}
-      <PrintNotesBlock notes={invoice.notes} label="Notes" format={format} />
+      {/* ─── Dynamic Notes / Remarks (Full A4 standalone strip; compact A5 nests inside summary left col) ─ */}
+      {!isDoubleCopy && (
+        <PrintNotesBlock notes={invoice.notes} label="Notes" format={format} />
+      )}
 
       {/* ─── Summary, Current Dues, Amount in Words & Signatory ──────────── */}
-      <div className="mt-auto" style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}>
+      <div className="mt-auto shrink-0" style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}>
         <div className={`grid grid-cols-2 gap-2 ${isDoubleCopy ? 'mb-1' : 'mb-2'}`}>
           <div className={isDoubleCopy ? 'text-[10px]' : 'text-[11px]'}>
             <p className="font-bold">
@@ -293,36 +310,45 @@ function SheetInvoiceCopy({
                 {invoice.totals?.amountInWords || 'Rupees Zero Only'}
               </p>
             </div>
+            {isDoubleCopy && (
+              <PrintNotesBlock notes={invoice.notes} label="Notes" format={format} compact />
+            )}
           </div>
           <div className={isDoubleCopy ? 'text-[10px]' : 'text-[11px]'}>
             <table className="w-full">
               <tbody>
+                {totalDiscount > 0 && (
+                  <>
+                    <tr>
+                      <td className="py-0">Subtotal:</td>
+                      <td className="text-right">₹{formatInr(baseAmount)}</td>
+                    </tr>
+                    <tr className="text-red-600">
+                      <td className="py-0 text-red-600">Discount:</td>
+                      <td className="text-right text-red-600">
+                        -₹{formatInr(totalDiscount)}
+                      </td>
+                    </tr>
+                  </>
+                )}
                 <tr>
                   <td className="py-0">Taxable:</td>
-                  <td className="text-right font-semibold">₹{(Number(invoice.totals?.totalTaxable) || 0).toFixed(2)}</td>
+                  <td className="text-right font-semibold">₹{formatInr(totalTaxable)}</td>
                 </tr>
-                {invoice.totals?.totalDiscount > 0 && (
-                  <tr>
-                    <td className="py-0">Discount:</td>
-                    <td className="text-right" style={{ color: '#dc2626' }}>
-                      -₹{(Number(invoice.totals?.totalDiscount) || 0).toFixed(2)}
-                    </td>
-                  </tr>
-                )}
                 {isIGST ? (
                   <tr>
                     <td className="py-0">IGST:</td>
-                    <td className="text-right">₹{totalIGST.toFixed(2)}</td>
+                    <td className="text-right">₹{formatInr(totalIGST)}</td>
                   </tr>
                 ) : (
                   <>
                     <tr>
                       <td className="py-0">CGST:</td>
-                      <td className="text-right">₹{(Number(invoice.totals?.totalCGST) || 0).toFixed(2)}</td>
+                      <td className="text-right">₹{formatInr(invoice.totals?.totalCGST)}</td>
                     </tr>
                     <tr>
                       <td className="py-0">SGST:</td>
-                      <td className="text-right">₹{(Number(invoice.totals?.totalSGST) || 0).toFixed(2)}</td>
+                      <td className="text-right">₹{formatInr(invoice.totals?.totalSGST)}</td>
                     </tr>
                   </>
                 )}
@@ -361,6 +387,7 @@ function SheetInvoiceCopy({
  */
 function Thermal80Invoice({ invoice, admin, customerOutstanding }) {
   const { netTotal, roundSign } = getCanonicalInvoiceRounding(invoice.totals);
+  const { baseAmount, totalDiscount, totalTaxable } = getCanonicalInvoiceBreakdown(invoice.totals);
   const isIGST = Boolean(invoice.isIGST || (Number(invoice.totals?.totalIGST) || 0) > 0);
   const totalIGST = Number(invoice.totals?.totalIGST ?? invoice.totals?.totalGST) || 0;
 
@@ -452,30 +479,36 @@ function Thermal80Invoice({ invoice, admin, customerOutstanding }) {
 
       {/* Totals Summary */}
       <div className="py-1 border-b border-dashed border-black space-y-0.5 text-[8.5px]" style={{ color: '#000000' }}>
+        {totalDiscount > 0 && (
+          <>
+            <div className="flex justify-between">
+              <span>Subtotal:</span>
+              <span>₹{formatInr(baseAmount)}</span>
+            </div>
+            <div className="flex justify-between text-red-600">
+              <span className="text-red-600">Discount:</span>
+              <span className="text-red-600">-₹{formatInr(totalDiscount)}</span>
+            </div>
+          </>
+        )}
         <div className="flex justify-between">
           <span>Taxable Amount:</span>
-          <span>₹{(Number(invoice.totals?.totalTaxable) || 0).toFixed(2)}</span>
+          <span>₹{formatInr(totalTaxable)}</span>
         </div>
-        {invoice.totals?.totalDiscount > 0 && (
-          <div className="flex justify-between" style={{ color: '#dc2626' }}>
-            <span>Discount:</span>
-            <span>-₹{(Number(invoice.totals?.totalDiscount) || 0).toFixed(2)}</span>
-          </div>
-        )}
         {isIGST ? (
           <div className="flex justify-between">
             <span>IGST:</span>
-            <span>₹{totalIGST.toFixed(2)}</span>
+            <span>₹{formatInr(totalIGST)}</span>
           </div>
         ) : (
           <>
             <div className="flex justify-between">
               <span>CGST:</span>
-              <span>₹{(Number(invoice.totals?.totalCGST) || 0).toFixed(2)}</span>
+              <span>₹{formatInr(invoice.totals?.totalCGST)}</span>
             </div>
             <div className="flex justify-between">
               <span>SGST:</span>
-              <span>₹{(Number(invoice.totals?.totalSGST) || 0).toFixed(2)}</span>
+              <span>₹{formatInr(invoice.totals?.totalSGST)}</span>
             </div>
           </>
         )}
@@ -509,6 +542,7 @@ function Thermal80Invoice({ invoice, admin, customerOutstanding }) {
  */
 function Thermal58Invoice({ invoice, admin }) {
   const { netTotal, roundSign } = getCanonicalInvoiceRounding(invoice.totals);
+  const { baseAmount, totalDiscount, totalTaxable } = getCanonicalInvoiceBreakdown(invoice.totals);
   const isIGST = Boolean(invoice.isIGST || (Number(invoice.totals?.totalIGST) || 0) > 0);
   const taxTotal = isIGST
     ? (Number(invoice.totals?.totalIGST ?? invoice.totals?.totalGST) || 0)
@@ -574,13 +608,25 @@ function Thermal58Invoice({ invoice, admin }) {
 
       {/* Totals */}
       <div className="py-0.5 border-b border-dashed border-black space-y-0.2 text-[8px]" style={{ color: '#000000' }}>
+        {totalDiscount > 0 && (
+          <>
+            <div className="flex justify-between">
+              <span>Subtotal:</span>
+              <span>₹{formatInr(baseAmount)}</span>
+            </div>
+            <div className="flex justify-between text-red-600">
+              <span className="text-red-600">Discount:</span>
+              <span className="text-red-600">-₹{formatInr(totalDiscount)}</span>
+            </div>
+          </>
+        )}
         <div className="flex justify-between">
           <span>Taxable:</span>
-          <span>₹{(Number(invoice.totals?.totalTaxable) || 0).toFixed(2)}</span>
+          <span>₹{formatInr(totalTaxable)}</span>
         </div>
         <div className="flex justify-between">
           <span>{isIGST ? 'IGST:' : 'Taxes:'}</span>
-          <span>₹{taxTotal.toFixed(2)}</span>
+          <span>₹{formatInr(taxTotal)}</span>
         </div>
         <div className="flex justify-between">
           <span>Round Off:</span>

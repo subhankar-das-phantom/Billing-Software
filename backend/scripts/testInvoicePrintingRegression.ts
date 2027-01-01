@@ -595,6 +595,38 @@ async function runRegressionSuite() {
     longWordsDecodedText.includes('+Rs. 0.35') && longWordsDecodedText.includes('-Rs. 1,250.50') && longWordsDecodedText.includes('IGST'),
     'IGST invoice renders IGST label, positive Round Off (+Rs. 0.35), and formatted discount (-Rs. 1,250.50)'
   );
+  assert(
+    longWordsDecodedText.indexOf('Subtotal') >= 0
+      && longWordsDecodedText.indexOf('Total Discount') > longWordsDecodedText.indexOf('Subtotal')
+      && longWordsDecodedText.indexOf('Taxable Amount') > longWordsDecodedText.indexOf('Total Discount'),
+    'PDF totals render in strict accounting order: Subtotal -> Total Discount -> Taxable Amount'
+  );
+
+  // Verify internal PDF renders invoice.notes without overflowing 1 page while public DTO excludes notes
+  const notesDoc = new PDFDocument({ size: 'A4', layout: 'portrait', margin: 30, bufferPages: true, compress: false });
+  const notesBufPromise = renderPdfDoc(notesDoc);
+  const internalInvoiceWithNotes = {
+    ...publicSourceInvoice,
+    notes: 'Deliver before 4 PM at rear pharma counter. Cold-chain pack checked.'
+  };
+  drawSingleInvoicePDF(notesDoc, internalInvoiceWithNotes as any, internalInvoiceWithNotes.distributor);
+  const notesPageCount = notesDoc.bufferedPageRange().count;
+  notesDoc.end();
+  const notesBuf = await notesBufPromise;
+  const notesDecodedText = extractPdfStreamText(notesBuf);
+  assert(
+    notesPageCount === 1 && notesDecodedText.includes('Deliver before 4 PM at rear pharma counter'),
+    `Internal invoice PDF renders invoice.notes cleanly on 1 page (got ${notesPageCount})`
+  );
+  const publicDtoFromNoted = serializePublicInvoice(internalInvoiceWithNotes, internalInvoiceWithNotes.distributor, 'privacy-token');
+  assert(
+    (publicDtoFromNoted as any).notes === undefined,
+    'Public invoice DTO keeps internal invoice.notes strictly private'
+  );
+  assert(
+    publicDtoFromNoted.invoiceColumns.indexOf('disc') === publicDtoFromNoted.invoiceColumns.indexOf('rate') + 1,
+    'Canonical invoiceColumns places disc immediately after rate'
+  );
 
   // Confirm bottom footer and last page never emit trailing blank overflow page for multi-page item tables
   const multiPageDoc = new PDFDocument({ size: 'A4', layout: 'portrait', margin: 30, bufferPages: true });

@@ -70,24 +70,27 @@ export default function PrintDialog({
     <>
       {/* ─── Screen Modal Window (Hidden on @media print) ────────────────────── */}
       <div
-        className="no-print fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-sm overflow-hidden"
+        className="no-print fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-black/80 overflow-hidden"
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
         onClick={onClose}
       >
         <motion.div
-          initial={{ opacity: 0, scale: 0.96, y: 12 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.96, y: 12 }}
-          transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: 12 }}
+          transition={{ duration: 0.15, ease: [0.16, 1, 0.3, 1] }}
           onClick={(e) => e.stopPropagation()}
-          className="relative w-full max-w-4xl max-h-[94vh] bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl flex flex-col overflow-hidden my-auto"
+          className="relative w-full max-w-4xl max-h-[94vh] bg-slate-900 border border-slate-800 rounded-t-2xl sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden my-auto will-change-[transform,opacity]"
         >
           {/* Header */}
           <div className="px-4 sm:px-6 py-3.5 bg-slate-950/95 border-b border-slate-800/80 flex items-center justify-between shrink-0">
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
               <button
                 type="button"
                 onClick={onClose}
-                className="p-1.5 -ml-1 sm:hidden rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition-colors"
+                className="p-2 -ml-1 sm:hidden min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-slate-300 hover:text-slate-100 hover:bg-slate-800 transition-colors shrink-0"
                 title="Back"
                 aria-label="Back"
               >
@@ -128,13 +131,14 @@ export default function PrintDialog({
               showCopyToggle={documentType === 'invoice'}
             />
 
-            {/* Zoom Controls */}
-            <div className="hidden sm:flex items-center gap-1.5 self-end sm:self-auto bg-slate-800/60 p-1 rounded-xl border border-slate-700/60">
+            {/* Zoom Controls (available on mobile & desktop) */}
+            <div className="flex items-center gap-1.5 self-end sm:self-auto bg-slate-800/60 p-1 rounded-xl border border-slate-700/60">
               <button
                 type="button"
-                onClick={() => setZoomLevel((z) => Math.max(0.6, z - 0.15))}
-                className="p-1 rounded text-slate-400 hover:text-slate-200 hover:bg-slate-700/60 transition-colors"
+                onClick={() => setZoomLevel((z) => Math.max(0.5, z - 0.15))}
+                className="p-1.5 min-h-[36px] min-w-[36px] sm:min-h-0 sm:min-w-0 sm:p-1 flex items-center justify-center rounded text-slate-400 hover:text-slate-200 hover:bg-slate-700/60 transition-colors"
                 title="Zoom Out"
+                aria-label="Zoom Out"
               >
                 <ZoomOut className="w-3.5 h-3.5" />
               </button>
@@ -144,8 +148,9 @@ export default function PrintDialog({
               <button
                 type="button"
                 onClick={() => setZoomLevel((z) => Math.min(1.4, z + 0.15))}
-                className="p-1 rounded text-slate-400 hover:text-slate-200 hover:bg-slate-700/60 transition-colors"
+                className="p-1.5 min-h-[36px] min-w-[36px] sm:min-h-0 sm:min-w-0 sm:p-1 flex items-center justify-center rounded text-slate-400 hover:text-slate-200 hover:bg-slate-700/60 transition-colors"
                 title="Zoom In"
+                aria-label="Zoom In"
               >
                 <ZoomIn className="w-3.5 h-3.5" />
               </button>
@@ -176,11 +181,11 @@ export default function PrintDialog({
               )}
             </div>
 
-            <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+            <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto sm:justify-end">
               <button
                 type="button"
                 onClick={onClose}
-                className="btn btn-secondary px-4 py-2 text-xs font-medium"
+                className="btn btn-secondary px-4 min-h-[44px] sm:min-h-0 sm:py-2 text-xs font-medium"
               >
                 Cancel
               </button>
@@ -188,7 +193,7 @@ export default function PrintDialog({
                 type="button"
                 onClick={handlePrint}
                 disabled={isPrinting}
-                className="btn btn-primary px-5 py-2 text-xs font-semibold flex items-center gap-2 shadow-lg shadow-blue-500/20"
+                className="btn btn-primary px-5 min-h-[44px] sm:min-h-0 sm:py-2 text-xs font-semibold flex items-center justify-center gap-2 shadow-lg shadow-blue-500/20"
               >
                 <Printer className="w-4 h-4" />
                 <span>{isPrinting ? 'Preparing...' : 'Print Document'}</span>

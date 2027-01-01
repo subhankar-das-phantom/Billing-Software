@@ -1,4 +1,4 @@
-import { Request, Response } from 'express';
+import { NextFunction, Request, Response } from 'express';
 import { purchaseReportService } from '../services/purchaseReportService';
 
 const getTenantId = require('../utils/getTenantId');
@@ -8,7 +8,7 @@ interface AuthRequest extends Request {
   admin?: any;
 }
 
-export const getPurchaseSummary = async (req: AuthRequest, res: Response): Promise<void> => {
+export const getPurchaseSummary = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
   try {
     const tenantId = getTenantId(req);
     const { dateFrom, dateTo } = req.query;
@@ -20,11 +20,11 @@ export const getPurchaseSummary = async (req: AuthRequest, res: Response): Promi
 
     res.status(200).json({ success: true, data });
   } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message || 'Error fetching purchase summary' });
+    next(error);
   }
 };
 
-export const getSupplierWisePurchases = async (req: AuthRequest, res: Response): Promise<void> => {
+export const getSupplierWisePurchases = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
   try {
     const tenantId = getTenantId(req);
     const { dateFrom, dateTo } = req.query;
@@ -36,11 +36,11 @@ export const getSupplierWisePurchases = async (req: AuthRequest, res: Response):
 
     res.status(200).json({ success: true, data });
   } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message || 'Error fetching supplier purchases' });
+    next(error);
   }
 };
 
-export const getProductWisePurchases = async (req: AuthRequest, res: Response): Promise<void> => {
+export const getProductWisePurchases = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
   try {
     const tenantId = getTenantId(req);
     const { dateFrom, dateTo } = req.query;
@@ -52,11 +52,11 @@ export const getProductWisePurchases = async (req: AuthRequest, res: Response): 
 
     res.status(200).json({ success: true, data });
   } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message || 'Error fetching product purchases' });
+    next(error);
   }
 };
 
-export const getPurchaseStatusSummary = async (req: AuthRequest, res: Response): Promise<void> => {
+export const getPurchaseStatusSummary = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
   try {
     const tenantId = getTenantId(req);
     const { dateFrom, dateTo } = req.query;
@@ -68,11 +68,11 @@ export const getPurchaseStatusSummary = async (req: AuthRequest, res: Response):
 
     res.status(200).json({ success: true, data });
   } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message || 'Error fetching purchase status summary' });
+    next(error);
   }
 };
 
-export const getInventoryFlowSummary = async (req: AuthRequest, res: Response): Promise<void> => {
+export const getInventoryFlowSummary = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
   try {
     const tenantId = getTenantId(req);
     const { dateFrom, dateTo } = req.query;
@@ -84,6 +84,6 @@ export const getInventoryFlowSummary = async (req: AuthRequest, res: Response): 
 
     res.status(200).json({ success: true, data });
   } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message || 'Error fetching inventory flow' });
+    next(error);
   }
 };
