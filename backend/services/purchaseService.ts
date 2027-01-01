@@ -1,39 +1,19 @@
 import mongoose, { ClientSession } from 'mongoose';
 import Purchase, { IPurchase } from '../models/Purchase';
 import Supplier from '../models/Supplier';
+import Product from '../models/Product';
+import DebitNote from '../models/DebitNote';
+import { allocateNextDocumentNumber } from '../models/DocumentSequence';
 import { computePurchaseItemsAndTotals } from './purchaseInventoryService';
+import {
+  decimal128ToPaiseBigInt,
+  fromAggregatePaiseBigInt,
+  getISTBoundaries,
+  parseISTDateBoundary,
+  toPaiseBigInt
+} from '../utils/paiseMath';
 
 const { escapeRegex } = require('../utils/searchUtils');
-
-const parseISTDateBoundary = (dateInput: string, endOfDay: boolean = false): Date | null => {
-  if (!dateInput) return null;
-  const raw = String(dateInput).trim();
-  const ymdMatch = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (ymdMatch) {
-    const [, year, month, day] = ymdMatch;
-    const timePart = endOfDay ? '23:59:59.999' : '00:00:00.000';
-    const parsed = new Date(`${year}-${month}-${day}T${timePart}+05:30`);
-    return Number.isNaN(parsed.getTime()) ? null : parsed;
-  }
-  const parsed = new Date(raw);
-  return Number.isNaN(parsed.getTime()) ? null : parsed;
-};
-
-const getISTBoundaries = () => {
-  const IST_OFFSET_MS = (5 * 60 + 30) * 60 * 1000;
-  const DAY_MS = 24 * 60 * 60 * 1000;
-  const shifted = new Date(Date.now() + IST_OFFSET_MS);
-  const y = shifted.getUTCFullYear();
-  const m = shifted.getUTCMonth();
-  const d = shifted.getUTCDate();
-  const todayStartMs = Date.UTC(y, m, d) - IST_OFFSET_MS;
-  return {
-    todayStart: new Date(todayStartMs),
-    tomorrowStart: new Date(todayStartMs + DAY_MS),
-    monthStart: new Date(Date.UTC(y, m, 1) - IST_OFFSET_MS),
-    nextMonthStart: new Date(Date.UTC(y, m + 1, 1) - IST_OFFSET_MS)
-  };
-};
 
 export const purchaseService = {
   async createDraftPurchase(
@@ -41,28 +21,22 @@ export const purchaseService = {
     purchaseData: any,
     session: ClientSession
   ): Promise<IPurchase> {
-    const lastPurchase = await Purchase.findOne({ tenantId })
-      .sort({ createdAt: -1 })
-      .select('purchaseNumber')
-      .session(session);
-
-    let purchaseNumber: string;
-    const currentYear = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric' }).format(new Date());
-    if (lastPurchase) {
-      const lastNum = parseInt(String(lastPurchase.purchaseNumber || '').split('-').pop() || '0', 10);
-      const nextNum = Number.isFinite(lastNum) ? lastNum + 1 : 1;
-      purchaseNumber = `PUR-${currentYear}-${String(nextNum).padStart(4, '0')}`;
-    } else {
-      purchaseNumber = `PUR-${currentYear}-0001`;
-    }
+    const purchaseDate = purchaseData.purchaseDate ? new Date(purchaseData.purchaseDate) : new Date();
+    const allocated = await allocateNextDocumentNumber({
+      tenantId,
+      documentType: 'PURCHASE',
+      date: Number.isNaN(purchaseDate.getTime()) ? new Date() : purchaseDate,
+      prefix: 'PUR',
+      session
+    });
 
     const computed = computePurchaseItemsAndTotals(purchaseData.items || []);
 
     const purchase = new Purchase({
       tenantId,
-      purchaseNumber,
+      purchaseNumber: allocated.documentNumber,
       supplierId: purchaseData.supplierId,
-      purchaseDate: purchaseData.purchaseDate || new Date(),
+      purchaseDate: Number.isNaN(purchaseDate.getTime()) ? new Date() : purchaseDate,
       supplierInvoiceNumber: purchaseData.supplierInvoiceNumber ? String(purchaseData.supplierInvoiceNumber).trim() : undefined,
       notes: purchaseData.notes ? String(purchaseData.notes).trim() : undefined,
       items: computed.items,
@@ -131,50 +105,129 @@ export const purchaseService = {
 
     const [purchases, total] = await Promise.all([
       Purchase.find(query)
-        .populate('supplierId', 'name gstin address phone')
-        .sort({ purchaseDate: -1, createdAt: -1, _id: -1 })
+        .populate({ path: 'supplierId', match: { tenantId }, select: 'name gstin address phone' })
+        .sort({ purchaseDate: -1, _id: -1 })
         .skip(skip)
         .limit(limit)
         .lean(),
       Purchase.countDocuments(query)
     ]);
 
+    // Single batched aggregation for ISSUED Debit Note totals per purchase on this page (Zero N+1)
+    let enrichedPurchases: any[] = purchases;
+    if (purchases.length > 0) {
+      const tenantObjectId = new mongoose.Types.ObjectId(tenantId);
+      const purchaseIds = purchases.map((p: any) => p._id);
+      const activeDebitNotes = await DebitNote.find({
+        tenantId: tenantObjectId,
+        purchaseId: { $in: purchaseIds },
+        status: 'ISSUED'
+      })
+        .select('purchaseId totals.netTotal')
+        .lean();
+
+      const dnMap = new Map<string, { count: number; totalPaise: bigint }>();
+      for (const dn of activeDebitNotes) {
+        const key = String(dn.purchaseId);
+        const cur = dnMap.get(key) || { count: 0, totalPaise: 0n };
+        cur.count += 1;
+        cur.totalPaise += toPaiseBigInt(dn.totals?.netTotal || 0);
+        dnMap.set(key, cur);
+      }
+
+      enrichedPurchases = purchases.map((p: any) => {
+        const dnInfo = dnMap.get(String(p._id));
+        const grandPaise = toPaiseBigInt(p.totals?.grandTotal || 0);
+        const dnPaise = dnInfo?.totalPaise || 0n;
+        return {
+          ...p,
+          debitNoteCount: dnInfo?.count || 0,
+          debitNoteTotal: fromAggregatePaiseBigInt(dnPaise),
+          netPurchaseTotal: fromAggregatePaiseBigInt(grandPaise > dnPaise ? grandPaise - dnPaise : 0n)
+        };
+      });
+    }
+
     return {
-      purchases: purchases as unknown as IPurchase[],
+      purchases: enrichedPurchases as unknown as IPurchase[],
       total,
       pages: Math.ceil(total / limit)
     };
   },
 
-  async getPurchaseStats(tenantId: string): Promise<{ totalPurchases: number; todayPurchases: number; thisMonthPurchases: number; totalSpend: number }> {
+  async getPurchaseStats(tenantId: string): Promise<{
+    totalPurchases: number;
+    todayPurchases: number;
+    thisMonthPurchases: number;
+    totalSpend: number;
+    totalDebitNotes: number;
+    debitNoteCount: number;
+    netSpend: number;
+  }> {
     const { todayStart, tomorrowStart, monthStart, nextMonthStart } = getISTBoundaries();
-    const completedQuery = { tenantId, status: 'COMPLETED' };
+    const tenantObjectId = new mongoose.Types.ObjectId(tenantId);
 
-    const [totalPurchases, todayPurchases, thisMonthPurchases, spendResult] = await Promise.all([
-      Purchase.countDocuments(completedQuery),
-      Purchase.countDocuments({ ...completedQuery, purchaseDate: { $gte: todayStart, $lt: tomorrowStart } }),
-      Purchase.countDocuments({ ...completedQuery, purchaseDate: { $gte: monthStart, $lt: nextMonthStart } }),
+    // Exact Decimal128 DB aggregations (O(1) Node heap even at 200k+ purchases)
+    const [[purchaseFacet], [dnAgg]] = await Promise.all([
       Purchase.aggregate([
-        { $match: { tenantId: new mongoose.Types.ObjectId(tenantId), status: 'COMPLETED' } },
-        { $group: { _id: null, totalSpend: { $sum: { $ifNull: ['$totals.grandTotal', 0] } } } }
+        { $match: { tenantId: tenantObjectId, status: 'COMPLETED' } },
+        {
+          $facet: {
+            totals: [
+              {
+                $group: {
+                  _id: null,
+                  count: { $sum: 1 },
+                  totalSpend: { $sum: { $toDecimal: { $ifNull: ['$totals.grandTotal', 0] } } }
+                }
+              }
+            ],
+            today: [
+              { $match: { purchaseDate: { $gte: todayStart, $lt: tomorrowStart } } },
+              { $count: 'count' }
+            ],
+            thisMonth: [
+              { $match: { purchaseDate: { $gte: monthStart, $lt: nextMonthStart } } },
+              { $count: 'count' }
+            ]
+          }
+        }
+      ]),
+      DebitNote.aggregate([
+        { $match: { tenantId: tenantObjectId, status: 'ISSUED' } },
+        {
+          $group: {
+            _id: null,
+            count: { $sum: 1 },
+            totalDebitNotes: { $sum: { $toDecimal: { $ifNull: ['$totals.netTotal', 0] } } }
+          }
+        }
       ])
     ]);
 
-    const totalSpend = spendResult[0]?.totalSpend || 0;
+    const totalPurchases = Number(purchaseFacet?.totals?.[0]?.count) || 0;
+    const todayPurchases = Number(purchaseFacet?.today?.[0]?.count) || 0;
+    const thisMonthPurchases = Number(purchaseFacet?.thisMonth?.[0]?.count) || 0;
+    const totalSpendPaise = decimal128ToPaiseBigInt(purchaseFacet?.totals?.[0]?.totalSpend);
+    const debitNoteCount = Number(dnAgg?.count) || 0;
+    const totalDebitNotesPaise = decimal128ToPaiseBigInt(dnAgg?.totalDebitNotes);
 
     return {
       totalPurchases,
       todayPurchases,
       thisMonthPurchases,
-      totalSpend
+      totalSpend: fromAggregatePaiseBigInt(totalSpendPaise),
+      totalDebitNotes: fromAggregatePaiseBigInt(totalDebitNotesPaise),
+      debitNoteCount,
+      netSpend: fromAggregatePaiseBigInt(totalSpendPaise - totalDebitNotesPaise)
     };
   },
 
   async getPurchaseById(tenantId: string, purchaseId: string): Promise<IPurchase | null> {
     if (!mongoose.Types.ObjectId.isValid(purchaseId)) return null;
     return Purchase.findOne({ _id: purchaseId, tenantId })
-      .populate('supplierId', 'name gstin address phone email state')
-      .populate('items.productId', 'productName hsnCode pack')
+      .populate({ path: 'supplierId', match: { tenantId }, select: 'name gstin address phone email state' })
+      .populate({ path: 'items.productId', match: { tenantId }, select: 'productName hsnCode pack' })
       .lean() as unknown as IPurchase | null;
   },
 
@@ -192,11 +245,31 @@ export const purchaseService = {
       throw new Error('Only DRAFT purchases can be updated');
     }
 
-    if (updateData.supplierId !== undefined) purchase.supplierId = updateData.supplierId;
+    // Cross-Tenant IDOR Guard
+    if (updateData.supplierId !== undefined) {
+      if (!mongoose.Types.ObjectId.isValid(String(updateData.supplierId))) {
+        throw new Error('Supplier not found or invalid');
+      }
+      const supplierExists = await Supplier.exists({ _id: updateData.supplierId, tenantId }).session(session);
+      if (!supplierExists) {
+        throw new Error('Supplier not found or does not belong to this tenant');
+      }
+      purchase.supplierId = updateData.supplierId;
+    }
     if (updateData.supplierInvoiceNumber !== undefined) purchase.supplierInvoiceNumber = String(updateData.supplierInvoiceNumber || '').trim();
     if (updateData.purchaseDate !== undefined) purchase.purchaseDate = updateData.purchaseDate;
     if (updateData.notes !== undefined) purchase.notes = String(updateData.notes || '').trim();
     if (Array.isArray(updateData.items) && updateData.items.length > 0) {
+      const uniqueProductIds = [...new Set<string>(updateData.items.map((it: any) => String(it.productId || '')))];
+      for (const pid of uniqueProductIds) {
+        if (!mongoose.Types.ObjectId.isValid(pid)) {
+          throw new Error(`Product ${pid} is invalid`);
+        }
+      }
+      const ownedCount = await Product.countDocuments({ _id: { $in: uniqueProductIds }, tenantId }).session(session);
+      if (ownedCount !== uniqueProductIds.length) {
+        throw new Error('One or more products are invalid or do not belong to this tenant');
+      }
       const computed = computePurchaseItemsAndTotals(updateData.items);
       purchase.items = computed.items as any;
       purchase.totals = computed.totals;

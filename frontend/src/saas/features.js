@@ -90,7 +90,7 @@ export function getFeatureForRoute(routePath) {
 
   if (path === '/' || path === '/dashboard') return Feature.DASHBOARD;
   if (path.startsWith('/suppliers')) return Feature.SUPPLIERS;
-  if (path.startsWith('/purchases')) return Feature.PURCHASES;
+  if (path.startsWith('/purchases') || path.startsWith('/debit-notes')) return Feature.PURCHASES;
   if (path.startsWith('/inventory/ledger')) return Feature.INVENTORY_LEDGER;
   if (path.startsWith('/collections')) return Feature.COLLECTIONS;
   if (path.startsWith('/credits') || path.startsWith('/credit-notes')) return Feature.CREDIT_NOTES;
@@ -121,10 +121,12 @@ export const ROUTE_FEATURE_MAP = {
   '/invoices/create':             Feature.INVOICE_CREATE,
   '/invoices':                    Feature.INVOICE_HISTORY,
   '/credits':                     Feature.CREDIT_NOTES,
+  '/credit-notes':                Feature.CREDIT_NOTES,
   '/collections':                 Feature.COLLECTIONS,
   '/suppliers':                   Feature.SUPPLIERS,
   '/purchases':                   Feature.PURCHASES,
   '/purchases/new':               Feature.PURCHASES,
+  '/debit-notes':                 Feature.PURCHASES,
   '/inventory/ledger':            Feature.INVENTORY_LEDGER,
   '/notes':                       Feature.NOTES,
   '/manual-entries':              Feature.MANUAL_ENTRIES,

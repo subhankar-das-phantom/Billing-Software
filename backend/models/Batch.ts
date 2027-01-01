@@ -88,9 +88,18 @@ const batchSchema = new Schema<IBatch>(
   }
 );
 
-// Tenant-safe indexes
-batchSchema.index({ tenantId: 1, productId: 1, remainingQty: 1, expiryDate: 1 });
-batchSchema.index({ tenantId: 1, productId: 1 });
+// Tenant-safe ESR compound indexes
+batchSchema.index(
+  { tenantId: 1, productId: 1, isActive: 1, expiryDate: 1, createdAt: 1, _id: 1 },
+  {
+    name: 'idx_batch_fefo_active_partial',
+    partialFilterExpression: { isActive: true, remainingQty: { $gt: 0 } }
+  }
+);
+batchSchema.index(
+  { tenantId: 1, productId: 1, isActive: 1, batchNo: 1, expiryDate: 1, createdAt: 1, _id: 1 },
+  { name: 'idx_batch_restore_identity' }
+);
 batchSchema.index({ tenantId: 1, batchNo: 1 });
 
 const Batch: Model<IBatch> = mongoose.model<IBatch>('Batch', batchSchema);

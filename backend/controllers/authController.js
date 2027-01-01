@@ -539,16 +539,18 @@ exports.heartbeat = async (req, res, next) => {
 // @desc    Update user preferences (Admin or Employee)
 // @route   PUT /api/auth/preferences
 // @access  Private
-// Valid invoice column keys — authoritative whitelist
-const VALID_INVOICE_COLUMNS = new Set([
+// Valid invoice column keys — authoritative canonical order & whitelist
+const CANONICAL_INVOICE_COLUMNS = [
   'qty', 'free', 'productName', 'hsn', 'batchNo', 'expiry',
-  'mrp', 'rate', 'net', 'disc', 'gst', 'amount'
-]);
+  'mrp', 'rate', 'disc', 'net', 'gst', 'amount'
+];
+const VALID_INVOICE_COLUMNS = new Set(CANONICAL_INVOICE_COLUMNS);
 
 // Authoritative document print format capability matrix
 const DOCUMENT_PRINT_CAPABILITY_MATRIX = {
   invoice: new Set(['A4', 'A5', 'THERMAL_80', 'THERMAL_58']),
   creditNote: new Set(['A4', 'A5', 'THERMAL_80', 'THERMAL_58']),
+  debitNote: new Set(['A4', 'A5', 'THERMAL_80', 'THERMAL_58']),
   paymentReceipt: new Set(['A4', 'A5', 'THERMAL_80', 'THERMAL_58']),
   customerLedger: new Set(['A4', 'A5']),
   supplierLedger: new Set(['A4', 'A5']),
@@ -657,9 +659,18 @@ exports.updatePreferences = async (req, res, next) => {
         });
       }
 
-      // Deduplicate while preserving order
-      const deduplicated = [...new Set(invoiceColumns)];
-      user.set('preferences.invoiceColumns', deduplicated);
+      // Validate: at least one column must remain visible
+      if (invoiceColumns.length === 0) {
+        return res.status(400).json({
+          success: false,
+          message: 'At least one invoice column must remain visible'
+        });
+      }
+
+      // Deduplicate and enforce canonical column order so re-toggling never appends columns after Amount
+      const selectedSet = new Set(invoiceColumns);
+      const canonicalized = CANONICAL_INVOICE_COLUMNS.filter(col => selectedSet.has(col));
+      user.set('preferences.invoiceColumns', canonicalized);
     }
 
     if (allowPublicInvoicePrint !== undefined) {
@@ -709,6 +720,7 @@ exports.updatePreferences = async (req, res, next) => {
       const mergedFormats = {
         invoice: 'A4',
         creditNote: 'A4',
+        debitNote: 'A4',
         paymentReceipt: 'A4',
         customerLedger: 'A4',
         supplierLedger: 'A4',

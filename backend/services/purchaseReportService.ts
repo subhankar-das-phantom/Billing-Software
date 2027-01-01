@@ -1,6 +1,12 @@
 import mongoose, { PipelineStage } from 'mongoose';
 import Purchase from '../models/Purchase';
+import DebitNote from '../models/DebitNote';
 import StockMovement from '../models/StockMovement';
+import {
+  decimal128ToPaiseBigInt,
+  fromAggregatePaiseBigInt,
+  parseISTDateBoundary
+} from '../utils/paiseMath';
 
 export interface ReportDateFilter {
   dateFrom?: string;
@@ -9,20 +15,6 @@ export interface ReportDateFilter {
 
 const toObjectId = (id: string | mongoose.Types.ObjectId): mongoose.Types.ObjectId => {
   return typeof id === 'string' ? new mongoose.Types.ObjectId(id) : id;
-};
-
-const parseISTDateBoundary = (dateInput: string, endOfDay: boolean = false): Date | null => {
-  if (!dateInput) return null;
-  const raw = String(dateInput).trim();
-  const ymdMatch = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (ymdMatch) {
-    const [, year, month, day] = ymdMatch;
-    const timePart = endOfDay ? '23:59:59.999' : '00:00:00.000';
-    const parsed = new Date(`${year}-${month}-${day}T${timePart}+05:30`);
-    return Number.isNaN(parsed.getTime()) ? null : parsed;
-  }
-  const parsed = new Date(raw);
-  return Number.isNaN(parsed.getTime()) ? null : parsed;
 };
 
 const buildPurchaseDateFilter = (tenantId: string | mongoose.Types.ObjectId, filters: ReportDateFilter): any => {
@@ -39,6 +31,25 @@ const buildPurchaseDateFilter = (tenantId: string | mongoose.Types.ObjectId, fil
     }
     if (Object.keys(matchStage.purchaseDate).length === 0) {
       delete matchStage.purchaseDate;
+    }
+  }
+  return matchStage;
+};
+
+const buildDebitNoteDateFilter = (tenantId: string | mongoose.Types.ObjectId, filters: ReportDateFilter): any => {
+  const matchStage: any = { tenantId: toObjectId(tenantId), status: 'ISSUED' };
+  if (filters.dateFrom || filters.dateTo) {
+    matchStage.debitNoteDate = {};
+    if (filters.dateFrom) {
+      const start = parseISTDateBoundary(filters.dateFrom, false);
+      if (start) matchStage.debitNoteDate.$gte = start;
+    }
+    if (filters.dateTo) {
+      const end = parseISTDateBoundary(filters.dateTo, true);
+      if (end) matchStage.debitNoteDate.$lte = end;
+    }
+    if (Object.keys(matchStage.debitNoteDate).length === 0) {
+      delete matchStage.debitNoteDate;
     }
   }
   return matchStage;
@@ -66,6 +77,7 @@ const buildMovementDateFilter = (tenantId: string | mongoose.Types.ObjectId, fil
 export const purchaseReportService = {
   async getPurchaseSummary(tenantId: string | mongoose.Types.ObjectId, filters: ReportDateFilter) {
     const matchStage = buildPurchaseDateFilter(tenantId, filters);
+    const dnMatchStage = buildDebitNoteDateFilter(tenantId, filters);
 
     const pipeline: PipelineStage[] = [
       { $match: matchStage },
@@ -73,38 +85,74 @@ export const purchaseReportService = {
         $group: {
           _id: '$status',
           count: { $sum: 1 },
-          totalValue: { $sum: { $ifNull: ['$totals.grandTotal', 0] } }
+          totalValue: { $sum: { $toDecimal: { $ifNull: ['$totals.grandTotal', 0] } } }
         }
       }
     ];
 
-    const results = await Purchase.aggregate(pipeline);
+    const dnPipeline: PipelineStage[] = [
+      { $match: dnMatchStage },
+      {
+        $group: {
+          _id: null,
+          count: { $sum: 1 },
+          totalValue: { $sum: { $toDecimal: { $ifNull: ['$totals.netTotal', 0] } } }
+        }
+      }
+    ];
 
-    const summary = {
-      completed: { count: 0, value: 0 },
-      cancelled: { count: 0, value: 0 },
-      draft: { count: 0, value: 0 },
-      totalPurchases: { count: 0, value: 0 }
-    };
+    const [results, dnResults] = await Promise.all([
+      Purchase.aggregate(pipeline),
+      DebitNote.aggregate(dnPipeline)
+    ]);
+
+    let completedPaise = 0n;
+    let cancelledPaise = 0n;
+    let draftPaise = 0n;
+    let totalPurchasePaise = 0n;
+    let completedCount = 0;
+    let cancelledCount = 0;
+    let draftCount = 0;
 
     results.forEach(r => {
       const status = r._id as string;
       const count = r.count || 0;
-      const value = Math.round(((r.totalValue || 0) + 1e-10) * 100) / 100;
+      const valuePaise = decimal128ToPaiseBigInt(r.totalValue);
 
       if (status === 'COMPLETED') {
-        summary.completed = { count, value };
+        completedCount = count;
+        completedPaise = valuePaise;
       } else if (status === 'CANCELLED') {
-        summary.cancelled = { count, value };
+        cancelledCount = count;
+        cancelledPaise = valuePaise;
       } else if (status === 'DRAFT') {
-        summary.draft = { count, value };
+        draftCount = count;
+        draftPaise = valuePaise;
       }
-      summary.totalPurchases.count += count;
-      summary.totalPurchases.value += value;
+      totalPurchasePaise += valuePaise;
     });
-    summary.totalPurchases.value = Math.round((summary.totalPurchases.value + 1e-10) * 100) / 100;
 
-    return summary;
+    const dnCount = Number(dnResults?.[0]?.count) || 0;
+    const debitNotesPaise = decimal128ToPaiseBigInt(dnResults?.[0]?.totalValue);
+
+    return {
+      completed: { count: completedCount, value: fromAggregatePaiseBigInt(completedPaise) },
+      cancelled: { count: cancelledCount, value: fromAggregatePaiseBigInt(cancelledPaise) },
+      draft: { count: draftCount, value: fromAggregatePaiseBigInt(draftPaise) },
+      totalPurchases: {
+        count: completedCount + cancelledCount + draftCount,
+        value: fromAggregatePaiseBigInt(totalPurchasePaise)
+      },
+      debitNotes: {
+        count: dnCount,
+        value: fromAggregatePaiseBigInt(debitNotesPaise)
+      },
+      netCompletedValue: fromAggregatePaiseBigInt(completedPaise - debitNotesPaise),
+      dateBasis: {
+        purchases: 'purchaseDate',
+        debitNotes: 'debitNoteDate'
+      }
+    };
   },
 
   async getPurchaseStatusSummary(tenantId: string | mongoose.Types.ObjectId, filters: ReportDateFilter) {
@@ -138,7 +186,9 @@ export const purchaseReportService = {
   },
 
   async getSupplierWisePurchases(tenantId: string | mongoose.Types.ObjectId, filters: ReportDateFilter) {
+    const tenantObjectId = toObjectId(tenantId);
     const matchStage = buildPurchaseDateFilter(tenantId, filters);
+    const dnMatchStage = buildDebitNoteDateFilter(tenantId, filters);
 
     const pipeline: PipelineStage[] = [
       { $match: matchStage },
@@ -149,15 +199,18 @@ export const purchaseReportService = {
             status: '$status'
           },
           count: { $sum: 1 },
-          totalValue: { $sum: { $ifNull: ['$totals.grandTotal', 0] } },
+          totalValueDec: { $sum: { $toDecimal: { $ifNull: ['$totals.grandTotal', 0] } } },
           lastPurchaseDate: { $max: '$purchaseDate' }
         }
       },
       {
         $lookup: {
           from: 'suppliers',
-          localField: '_id.supplierId',
-          foreignField: '_id',
+          let: { sid: '$_id.supplierId' },
+          pipeline: [
+            { $match: { $expr: { $and: [{ $eq: ['$_id', '$$sid'] }, { $eq: ['$tenantId', tenantObjectId] }] } } },
+            { $project: { name: 1, phone: 1, gstin: 1 } }
+          ],
           as: 'supplier'
         }
       },
@@ -170,7 +223,7 @@ export const purchaseReportService = {
           supplierGstin: { $ifNull: ['$supplier.gstin', ''] },
           status: '$_id.status',
           count: 1,
-          totalValue: { $round: ['$totalValue', 2] },
+          totalValueDec: 1,
           lastPurchaseDate: 1,
           _id: 0
         }
@@ -178,10 +231,103 @@ export const purchaseReportService = {
       { $sort: { supplierName: 1, status: 1 } }
     ];
 
-    return await Purchase.aggregate(pipeline);
+    const dnAggPipeline: PipelineStage[] = [
+      { $match: dnMatchStage },
+      {
+        $group: {
+          _id: '$supplierId',
+          count: { $sum: 1 },
+          totalValueDec: { $sum: { $toDecimal: { $ifNull: ['$totals.netTotal', 0] } } },
+          supplierName: { $first: '$supplier.name' },
+          supplierPhone: { $first: '$supplier.phone' },
+          supplierGstin: { $first: '$supplier.gstin' },
+          lastReturnDate: { $max: '$debitNoteDate' }
+        }
+      }
+    ];
+
+    const [rows, dnAggRows] = await Promise.all([
+      Purchase.aggregate(pipeline),
+      DebitNote.aggregate(dnAggPipeline)
+    ]);
+
+    const dnBySupplier = new Map<
+      string,
+      { count: number; totalPaise: bigint; supplierName: string; supplierPhone: string; supplierGstin: string; lastReturnDate: Date | null }
+    >();
+    for (const r of dnAggRows as any[]) {
+      dnBySupplier.set(String(r._id), {
+        count: Number(r.count) || 0,
+        totalPaise: decimal128ToPaiseBigInt(r.totalValueDec),
+        supplierName: r.supplierName || 'Unknown Supplier',
+        supplierPhone: r.supplierPhone || '',
+        supplierGstin: r.supplierGstin || '',
+        lastReturnDate: r.lastReturnDate || null
+      });
+    }
+
+    const matchedCompletedSuppliers = new Set<string>();
+    const mergedRows = rows.map((row: any) => {
+      const totalPaise = decimal128ToPaiseBigInt(row.totalValueDec);
+      const totalValue = fromAggregatePaiseBigInt(totalPaise);
+      if (row.status !== 'COMPLETED') {
+        return {
+          supplierId: row.supplierId,
+          supplierName: row.supplierName,
+          supplierPhone: row.supplierPhone,
+          supplierGstin: row.supplierGstin,
+          status: row.status,
+          count: row.count,
+          totalValue,
+          lastPurchaseDate: row.lastPurchaseDate,
+          returnedCount: 0,
+          returnedValue: 0,
+          netValue: totalValue
+        };
+      }
+      const sid = String(row.supplierId);
+      matchedCompletedSuppliers.add(sid);
+      const dnInfo = dnBySupplier.get(sid);
+      const returnedPaise = dnInfo?.totalPaise || 0n;
+      return {
+        supplierId: row.supplierId,
+        supplierName: row.supplierName,
+        supplierPhone: row.supplierPhone,
+        supplierGstin: row.supplierGstin,
+        status: row.status,
+        count: row.count,
+        totalValue,
+        lastPurchaseDate: row.lastPurchaseDate,
+        returnedCount: dnInfo?.count || 0,
+        returnedValue: fromAggregatePaiseBigInt(returnedPaise),
+        netValue: fromAggregatePaiseBigInt(totalPaise - returnedPaise)
+      };
+    });
+
+    // Full outer join: include suppliers with Debit Notes in this period even when they have 0 completed purchases in-period
+    for (const [sid, dnInfo] of dnBySupplier.entries()) {
+      if (matchedCompletedSuppliers.has(sid)) continue;
+      mergedRows.push({
+        supplierId: mongoose.Types.ObjectId.isValid(sid) ? new mongoose.Types.ObjectId(sid) : sid,
+        supplierName: dnInfo.supplierName,
+        supplierPhone: dnInfo.supplierPhone,
+        supplierGstin: dnInfo.supplierGstin,
+        status: 'COMPLETED',
+        count: 0,
+        totalValue: 0,
+        lastPurchaseDate: dnInfo.lastReturnDate,
+        returnedCount: dnInfo.count,
+        returnedValue: fromAggregatePaiseBigInt(dnInfo.totalPaise),
+        netValue: fromAggregatePaiseBigInt(-dnInfo.totalPaise)
+      });
+    }
+
+    mergedRows.sort((a, b) => String(a.supplierName).localeCompare(String(b.supplierName)) || String(a.status).localeCompare(String(b.status)));
+    return mergedRows;
   },
 
   async getProductWisePurchases(tenantId: string | mongoose.Types.ObjectId, filters: ReportDateFilter) {
+    const tenantObjectId = toObjectId(tenantId);
     const matchStage = buildPurchaseDateFilter(tenantId, filters);
 
     const pipeline: PipelineStage[] = [
@@ -202,8 +348,11 @@ export const purchaseReportService = {
       {
         $lookup: {
           from: 'products',
-          localField: '_id.productId',
-          foreignField: '_id',
+          let: { pid: '$_id.productId' },
+          pipeline: [
+            { $match: { $expr: { $and: [{ $eq: ['$_id', '$$pid'] }, { $eq: ['$tenantId', tenantObjectId] }] } } },
+            { $project: { productName: 1, sku: 1, hsnCode: 1 } }
+          ],
           as: 'product'
         }
       },
@@ -254,8 +403,8 @@ export const purchaseReportService = {
       totalOutflowQty: 0
     };
 
-    const inTypes = ['PURCHASE', 'OPENING_STOCK', 'MANUAL_ADJUSTMENT_IN', 'SALE_RETURN', 'SALE_REVERSAL'];
-    const outTypes = ['SALE', 'MANUAL_ADJUSTMENT_OUT', 'PURCHASE_RETURN'];
+    const inTypes = ['PURCHASE', 'OPENING_STOCK', 'MANUAL_ADJUSTMENT_IN', 'SALE_RETURN', 'SALE_REVERSAL', 'PURCHASE_RETURN_REVERSAL'];
+    const outTypes = ['SALE', 'MANUAL_ADJUSTMENT_OUT', 'PURCHASE_RETURN', 'PURCHASE_CANCELLATION', 'PURCHASE_EDIT_REVERSAL'];
 
     results.forEach(r => {
       const item = { type: r._id, count: r.count, quantity: r.quantity };

@@ -1,194 +1,70 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { useParams, useNavigate, Link, useLocation } from 'react-router-dom';
+import { useMemo, useState } from 'react';
+import { useParams, useNavigate, Link, useLocation, useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { 
-  ArrowLeft, 
-  Phone, 
-  Mail, 
-  MapPin, 
-  FileText, 
-  Plus, 
-  TrendingUp, 
-  Calendar, 
-  Package, 
-  DollarSign, 
-  CheckCircle, 
-  Printer, 
-  XCircle, 
-  Wallet, 
-  CreditCard, 
-  Clock, 
-  AlertTriangle, 
-  BookOpen, 
-  Edit3, 
-  Truck, 
-  Eye, 
-  ArrowUpRight, 
-  ArrowDownLeft, 
+import {
+  ArrowLeft,
+  Phone,
+  FileText,
+  Plus,
+  TrendingUp,
+  Calendar,
+  Package,
+  IndianRupee,
+  CheckCircle,
+  Printer,
+  XCircle,
+  Wallet,
+  CreditCard,
+  Clock,
+  BookOpen,
+  Edit3,
+  Truck,
+  Eye,
+  ArrowUpRight,
+  ArrowDownLeft,
   RefreshCw,
   ShoppingBag,
-  Filter
+  Filter,
+  RotateCcw
 } from 'lucide-react';
 import { supplierService } from '../../services/suppliers/supplierService';
 import purchaseService from '../../services/purchaseService';
-import { formatCurrency, formatDate, formatDateForInput, formatPhone } from '../../utils/formatters';
+import debitNoteService from '../../services/debitNoteService';
+import { formatCurrency, formatDate, formatPhone } from '../../utils/formatters';
+import { getISTTodayYMD } from '../../utils/paiseMath';
 import SupplierFormModal from '../../components/Suppliers/SupplierFormModal';
 import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../contexts/ToastContext';
 import { invalidateCachePattern, useMotionConfig, useFirstVisit, useMediaQuery, useSWR } from '../../hooks';
 import { VirtualizedList } from '../../components/Common/VirtualizedList';
+import ScrollAffordanceContainer from '../../components/Common/ScrollAffordanceContainer';
 import SupplierDetailsPageSkeleton from './SupplierDetailsPageSkeleton';
 import PrintDialog from '../../features/documentPrinting/components/PrintDialog';
 import LedgerDocument from '../../features/documentPrinting/renderers/LedgerDocument';
 import { resolveDocumentPrintFormat, DOCUMENT_TYPES } from '../../features/documentPrinting/formats/documentPrintFormats';
 
-/* ─────────────────────────────────────────────────────────────
-   Shared content for the printable A4 supplier ledger (matches CustomerDetailsPage pattern)
-───────────────────────────────────────────────────────────── */
-function PrintSupplierLedgerContent({ admin, supplier, ledgerData, filters, formatDate }) {
-  const ledger = ledgerData?.ledger || [];
-  const summary = ledgerData?.summary || {};
-
-  return (
-    <div className="invoice-copy" style={{ padding: '8mm', fontFamily: 'Arial, sans-serif', fontSize: '11px', color: '#000' }}>
-      {/* Firm Header */}
-      <div style={{ borderBottom: '2px solid #000', paddingBottom: '8px', marginBottom: '8px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-          <div>
-            <h1 style={{ fontSize: '18px', fontWeight: 'bold', margin: 0 }}>
-              {admin?.firmName || 'BHARAT ENTERPRISES'}
-            </h1>
-            <p style={{ fontSize: '10px', margin: '2px 0' }}>{admin?.firmAddress || ''}</p>
-          </div>
-          <div style={{ textAlign: 'right', fontSize: '10px' }}>
-            {admin?.firmPhone && <p style={{ margin: '1px 0' }}>Phone: {admin.firmPhone}</p>}
-            {admin?.firmGSTIN && <p style={{ margin: '1px 0' }}>GSTIN: {admin.firmGSTIN}</p>}
-          </div>
-        </div>
-        <div style={{ textAlign: 'center', margin: '8px 0 4px' }}>
-          <span style={{ fontSize: '14px', fontWeight: 'bold', border: '1px solid #000', padding: '2px 16px' }}>
-            SUPPLIER LEDGER
-          </span>
-        </div>
-        <p style={{ textAlign: 'center', fontSize: '11px', fontStyle: 'italic', margin: '6px 0 0' }}>
-          From the Books of <strong>{admin?.firmName || 'BHARAT ENTERPRISES'}</strong>
-        </p>
-      </div>
-
-      {/* Supplier Info */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px', fontSize: '10px' }}>
-        <div>
-          <p style={{ margin: '2px 0' }}><strong>Supplier:</strong> M/s {supplier?.name}</p>
-          {supplier?.contactPerson && <p style={{ margin: '2px 0' }}><strong>Attn:</strong> {supplier.contactPerson}</p>}
-          {supplier?.address && <p style={{ margin: '2px 0' }}><strong>Address:</strong> {supplier.address}</p>}
-          {supplier?.phone && <p style={{ margin: '2px 0' }}><strong>Phone:</strong> {supplier.phone}</p>}
-        </div>
-        <div style={{ textAlign: 'right' }}>
-          {supplier?.gstin && <p style={{ margin: '2px 0' }}><strong>GSTIN:</strong> {supplier.gstin}</p>}
-          {supplier?.state && <p style={{ margin: '2px 0' }}><strong>State:</strong> {supplier.state}</p>}
-          <p style={{ margin: '2px 0' }}><strong>Period:</strong> {filters?.startDate ? formatDate(filters.startDate) : 'Beginning'} to {filters?.endDate ? formatDate(filters.endDate) : 'Today'}</p>
-          <p style={{ margin: '2px 0' }}><strong>Date:</strong> {formatDate(new Date())}</p>
-        </div>
-      </div>
-
-      {/* Ledger Table */}
-      <table className="print-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '9px', border: '1px solid #000' }}>
-        <thead>
-          <tr style={{ borderBottom: '1px solid #000', background: '#f0f0f0' }}>
-            <th style={{ border: '1px solid #000', padding: '4px', textAlign: 'left', width: '10%' }}>Date</th>
-            <th style={{ border: '1px solid #000', padding: '4px', textAlign: 'left', width: '12%' }}>Type</th>
-            <th style={{ border: '1px solid #000', padding: '4px', textAlign: 'left', width: '14%' }}>Voucher / PO #</th>
-            <th style={{ border: '1px solid #000', padding: '4px', textAlign: 'left', width: '12%' }}>Bill / Ref #</th>
-            <th style={{ border: '1px solid #000', padding: '4px', textAlign: 'left', width: '22%' }}>Particulars / Description</th>
-            <th style={{ border: '1px solid #000', padding: '4px', textAlign: 'right', width: '10%' }}>Debit (₹)</th>
-            <th style={{ border: '1px solid #000', padding: '4px', textAlign: 'right', width: '10%' }}>Credit (₹)</th>
-            <th style={{ border: '1px solid #000', padding: '4px', textAlign: 'right', width: '10%' }}>Balance (₹)</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr style={{ borderBottom: '0.5px solid #ccc', background: '#fafafa' }}>
-            <td style={{ border: '1px solid #000', padding: '3px' }}>-</td>
-            <td style={{ border: '1px solid #000', padding: '3px', fontWeight: 'bold' }}>Opening Balance</td>
-            <td style={{ border: '1px solid #000', padding: '3px' }}>-</td>
-            <td style={{ border: '1px solid #000', padding: '3px' }}>-</td>
-            <td style={{ border: '1px solid #000', padding: '3px', fontStyle: 'italic' }}>Balance brought forward</td>
-            <td style={{ border: '1px solid #000', padding: '3px', textAlign: 'right' }}>-</td>
-            <td style={{ border: '1px solid #000', padding: '3px', textAlign: 'right' }}>-</td>
-            <td style={{ border: '1px solid #000', padding: '3px', textAlign: 'right', fontWeight: 'bold' }}>
-              {Math.abs(summary.openingBalance || 0).toFixed(2)} {(summary.openingBalance || 0) >= 0 ? '(Cr)' : '(Dr)'}
-            </td>
-          </tr>
-          {ledger.map((entry, idx) => (
-            <tr key={idx} style={{ borderBottom: '0.5px solid #ccc' }}>
-              <td style={{ border: '1px solid #000', padding: '3px' }}>{formatDate(entry.date)}</td>
-              <td style={{ border: '1px solid #000', padding: '3px', fontWeight: entry.credit > 0 ? 'bold' : 'normal' }}>{entry.type}</td>
-              <td style={{ border: '1px solid #000', padding: '3px' }}>{entry.ref}</td>
-              <td style={{ border: '1px solid #000', padding: '3px' }}>{entry.supplierInvoiceNumber && entry.supplierInvoiceNumber !== '-' ? entry.supplierInvoiceNumber : ''}</td>
-              <td style={{ border: '1px solid #000', padding: '3px', wordBreak: 'break-word', whiteSpace: 'normal' }}>{entry.description || '-'}</td>
-              <td style={{ border: '1px solid #000', padding: '3px', textAlign: 'right' }}>
-                {entry.debit > 0 ? entry.debit.toFixed(2) : ''}
-              </td>
-              <td style={{ border: '1px solid #000', padding: '3px', textAlign: 'right' }}>
-                {entry.credit > 0 ? entry.credit.toFixed(2) : ''}
-              </td>
-              <td style={{ border: '1px solid #000', padding: '3px', textAlign: 'right', fontWeight: 'bold' }}>
-                {Math.abs(entry.balance || 0).toFixed(2)} {(entry.balance || 0) >= 0 ? '(Cr)' : '(Dr)'}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-
-      {/* Standalone Final Summary Block (outside <table> to prevent pagination repetition) */}
-      <div className="print-final-summary" style={{ pageBreakInside: 'avoid', breakInside: 'avoid', marginTop: '-1px' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '9px', border: '1px solid #000' }}>
-          <tbody>
-            <tr style={{ fontWeight: 'bold', background: '#fafafa', borderBottom: '1px solid #000' }}>
-              <td style={{ border: '1px solid #000', padding: '4px', textAlign: 'right', width: '70%' }}>TOTAL TRANSACTIONS</td>
-              <td style={{ border: '1px solid #000', padding: '4px', textAlign: 'right', width: '10%', opacity: 0.8 }}>
-                {(summary.totalDebit || 0).toFixed(2)}
-              </td>
-              <td style={{ border: '1px solid #000', padding: '4px', textAlign: 'right', width: '10%', opacity: 0.8 }}>
-                {(summary.totalCredit || 0).toFixed(2)}
-              </td>
-              <td style={{ border: '1px solid #000', padding: '4px', textAlign: 'right', width: '10%', opacity: 0.8 }}>-</td>
-            </tr>
-            <tr style={{ fontWeight: 'bold', background: '#f0f0f0', fontSize: '10px' }}>
-              <td colSpan="3" style={{ border: '1px solid #000', padding: '6px', textAlign: 'right', width: '90%' }}>CLOSING BALANCE:</td>
-              <td style={{ border: '1px solid #000', padding: '6px', textAlign: 'right', width: '10%' }}>
-                {Math.abs(summary.closingBalance || 0).toFixed(2)}{' '}
-                {(summary.closingBalance || 0) >= 0 ? '(Cr)' : '(Dr)'}
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      {/* Footer */}
-      <div style={{ marginTop: '16px', display: 'flex', justifyContent: 'space-between', fontSize: '9px', pageBreakInside: 'avoid', breakInside: 'avoid' }}>
-        <div>
-          <p>E &amp; O E</p>
-          <p style={{ marginTop: '4px', fontStyle: 'italic' }}>This is a computer-generated ledger statement.</p>
-        </div>
-        <div style={{ textAlign: 'center' }}>
-          <div style={{ height: '30px' }}></div>
-          <p style={{ borderTop: '1px solid #000', paddingTop: '4px' }}>Authorized Signatory</p>
-        </div>
-      </div>
-    </div>
-  );
-}
+const getISTInitialFY = () => {
+  const todayYMD = getISTTodayYMD();
+  const [y, m] = todayYMD.split('-').map(Number);
+  const fyStartYear = m >= 4 ? y : y - 1;
+  return {
+    startDate: `${fyStartYear}-04-01`,
+    endDate: `${fyStartYear + 1}-03-31`,
+    sortOrder: 'asc'
+  };
+};
 
 /* ─────────────────────────────────────────────────────────────
-   Mobile-only collapsible wrapper for the ledger print preview (matches CustomerDetailsPage)
+   Mobile-only collapsible wrapper using unified LedgerDocument renderer
 ───────────────────────────────────────────────────────────── */
-function MobilePrintPreview({ admin, supplier, ledgerData, filters, formatDate }) {
+function MobilePrintPreview({ admin, supplier, ledgerData, filters, format }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="lg:hidden no-print mt-4 px-1">
       <button
+        type="button"
         onClick={() => setOpen(o => !o)}
-        className="w-full flex items-center justify-between gap-2 px-4 py-3 rounded-xl bg-slate-800/80 border border-slate-700/50 text-slate-200 text-sm font-medium active:scale-95 transition-transform no-print"
+        className="w-full flex items-center justify-between gap-2 px-4 py-3 min-h-[44px] rounded-xl bg-slate-800/80 border border-slate-700/50 text-slate-200 text-sm font-medium active:scale-95 transition-transform no-print"
       >
         <span className="flex items-center gap-2">
           <Printer className="w-4 h-4 text-blue-400" />
@@ -199,16 +75,15 @@ function MobilePrintPreview({ admin, supplier, ledgerData, filters, formatDate }
 
       {open && (
         <div className="mt-3 rounded-xl border border-slate-700/50 overflow-x-auto bg-white shadow-lg" style={{ WebkitOverflowScrolling: 'touch' }}>
-          <div
-            className="invoice-print"
-            style={{ width: '210mm', fontSize: '11px', color: '#000', padding: '2mm' }}
-          >
-            <PrintSupplierLedgerContent
+          <div style={{ width: '210mm', fontSize: '11px', color: '#000', padding: '2mm' }}>
+            <LedgerDocument
+              party={supplier}
+              partyType="supplier"
+              ledgerEntries={ledgerData.ledger || []}
+              summary={ledgerData.summary || {}}
+              dateRange={filters}
+              format={format}
               admin={admin}
-              supplier={supplier}
-              ledgerData={ledgerData}
-              filters={filters}
-              formatDate={formatDate}
             />
           </div>
         </div>
@@ -217,37 +92,34 @@ function MobilePrintPreview({ admin, supplier, ledgerData, filters, formatDate }
   );
 }
 
+const VALID_TABS = new Set(['purchases', 'debit-notes', 'ledger', 'profile']);
+
 export default function SupplierDetailsPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
   const backPath = location.state?.from || '/suppliers';
-  const { isAdmin, admin, hasPermission } = useAuth();
+  const { user, isAdmin, admin, hasPermission } = useAuth();
   const { showToast } = useToast();
-  const ledgerPrintRef = useRef();
   const isDesktop = useMediaQuery('(min-width: 768px)');
   const motionConfig = useMotionConfig();
   const isFirstVisit = useFirstVisit('supplier-details');
 
-  const [activeTab, setActiveTab] = useState('purchases');
+  const urlTab = searchParams.get('tab');
+  const activeTab = VALID_TABS.has(urlTab) ? urlTab : 'purchases';
+  const setActiveTab = (tabId) => {
+    const next = new URLSearchParams(searchParams);
+    if (tabId === 'purchases') next.delete('tab');
+    else next.set('tab', tabId);
+    setSearchParams(next, { replace: true });
+  };
+
   const [purchaseStatusFilter, setPurchaseStatusFilter] = useState('all');
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [reactivating, setReactivating] = useState(false);
 
-  // Financial Year Filter Helpers
-  const getInitialFY = () => {
-    const today = new Date();
-    const year = today.getMonth() >= 3 ? today.getFullYear() : today.getFullYear() - 1;
-    return {
-      startDate: `${year}-04-01`,
-      endDate: `${year + 1}-03-31`,
-      sortOrder: 'asc'
-    };
-  };
-
-  const [ledgerFilters, setLedgerFilters] = useState(getInitialFY());
-  const [ledgerData, setLedgerData] = useState({ ledger: [], summary: null });
-  const [ledgerLoading, setLedgerLoading] = useState(false);
+  const [ledgerFilters, setLedgerFilters] = useState(getISTInitialFY);
 
   // SWR: Supplier Details & Summary
   const { data: supplierData, isLoading: supplierLoading, mutate: mutateSupplier } = useSWR(
@@ -257,54 +129,67 @@ export default function SupplierDetailsPage() {
   );
 
   // SWR: Supplier Purchases List
-  const { data: purchasesData, isLoading: purchasesLoading, mutate: mutatePurchases } = useSWR(
+  const { data: purchasesData } = useSWR(
     `supplier-purchases-${id}`,
     () => purchaseService.getPurchases({ supplierId: id, limit: 100 }),
     { ttl: 5 * 60 * 1000 }
   );
 
+  // SWR: Supplier Debit Notes List
+  const { data: debitNotesData } = useSWR(
+    `supplier-debit-notes-${id}`,
+    () => debitNoteService.getDebitNotesBySupplier(id, { limit: 100 }),
+    { ttl: 5 * 60 * 1000 }
+  );
+
+  // SWR: Supplier Ledger (race-safe & auto-invalidates on purchase / debit-note mutations)
+  const {
+    data: ledgerRes,
+    isLoading: ledgerInitialLoading,
+    isValidating: ledgerValidating,
+    mutate: mutateLedger
+  } = useSWR(
+    activeTab === 'ledger' && id
+      ? `supplier-ledger-${id}-${ledgerFilters.startDate}-${ledgerFilters.endDate}-${ledgerFilters.sortOrder}`
+      : null,
+    () => supplierService.getSupplierLedger(id, ledgerFilters),
+    { ttl: 30 * 1000 }
+  );
+
+  const ledgerData = useMemo(
+    () => ({
+      ledger: ledgerRes?.ledger || [],
+      summary: ledgerRes?.summary || null
+    }),
+    [ledgerRes]
+  );
+  const ledgerLoading = ledgerInitialLoading && ledgerData.ledger.length === 0;
+  const ledgerRefreshing = ledgerValidating;
+  const loadLedger = () => mutateLedger();
+
   const supplier = supplierData?.supplier || null;
   const summary = supplierData?.summary || {
     purchaseCount: 0,
     totalPurchases: 0,
+    debitNoteCount: 0,
+    totalDebitNotes: 0,
+    netPurchases: 0,
     openingBalance: 0,
-    balance: 0
+    balance: 0,
+    balanceBasis: 'COMMERCIAL_ADJUSTED'
   };
 
   const allPurchases = purchasesData?.purchases || [];
+  const supplierDebitNotes = debitNotesData?.debitNotes || [];
 
   const filteredPurchases = useMemo(() => {
     if (purchaseStatusFilter === 'all') return allPurchases;
     return allPurchases.filter(p => p.status === purchaseStatusFilter);
   }, [allPurchases, purchaseStatusFilter]);
 
-  // Fetch Ledger
-  const loadLedger = async () => {
-    if (!id) return;
-    setLedgerLoading(true);
-    try {
-      const data = await supplierService.getSupplierLedger(id, ledgerFilters);
-      setLedgerData({
-        ledger: data.ledger || [],
-        summary: data.summary || null
-      });
-    } catch (err) {
-      console.error('Failed to load supplier ledger:', err);
-      showToast('Failed to load supplier ledger', 'error');
-    } finally {
-      setLedgerLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    if (activeTab === 'ledger' && id) {
-      loadLedger();
-    }
-  }, [activeTab, id, ledgerFilters.startDate, ledgerFilters.endDate, ledgerFilters.sortOrder]);
-
   const [showPrintDialog, setShowPrintDialog] = useState(false);
   const configuredFormat = resolveDocumentPrintFormat(
-    admin?.preferences,
+    user?.preferences || admin?.preferences,
     DOCUMENT_TYPES.SUPPLIER_LEDGER
   );
 
@@ -330,16 +215,16 @@ export default function SupplierDetailsPage() {
     }
   };
 
-  // Quick Preset Handlers
+  // Quick Preset Handlers (IST anchored)
   const handleSetCurrentFY = () => {
-    setLedgerFilters(getInitialFY());
+    setLedgerFilters(getISTInitialFY());
   };
 
   const handleSetThisMonth = () => {
-    const today = new Date();
-    const year = today.getFullYear();
-    const month = String(today.getMonth() + 1).padStart(2, '0');
-    const lastDay = new Date(year, today.getMonth() + 1, 0).getDate();
+    const todayYMD = getISTTodayYMD();
+    const [year, monthNum] = todayYMD.split('-').map(Number);
+    const month = String(monthNum).padStart(2, '0');
+    const lastDay = new Date(Date.UTC(year, monthNum, 0)).getUTCDate();
     setLedgerFilters(prev => ({
       ...prev,
       startDate: `${year}-${month}-01`,
@@ -348,21 +233,23 @@ export default function SupplierDetailsPage() {
   };
 
   const handleSetLast30Days = () => {
-    const today = new Date();
-    const prior30 = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+    const todayYMD = getISTTodayYMD();
+    const [y, m, d] = todayYMD.split('-').map(Number);
+    const prior = new Date(Date.UTC(y, m - 1, d - 30));
+    const priorYMD = `${prior.getUTCFullYear()}-${String(prior.getUTCMonth() + 1).padStart(2, '0')}-${String(prior.getUTCDate()).padStart(2, '0')}`;
     setLedgerFilters(prev => ({
       ...prev,
-      startDate: formatDateForInput(prior30),
-      endDate: formatDateForInput(today)
+      startDate: priorYMD,
+      endDate: todayYMD
     }));
   };
 
   const handleSetAllTime = () => {
-    const today = new Date();
+    const todayYMD = getISTTodayYMD();
     setLedgerFilters(prev => ({
       ...prev,
       startDate: '2020-01-01',
-      endDate: formatDateForInput(today)
+      endDate: todayYMD
     }));
   };
 
@@ -397,12 +284,13 @@ export default function SupplierDetailsPage() {
   const paymentConfig = {
     Cash: { class: 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30', icon: Wallet },
     Credit: { class: 'bg-amber-500/20 text-amber-400 border-amber-500/30', icon: CreditCard },
-    UPI: { class: 'bg-blue-500/20 text-blue-400 border-blue-500/30', icon: DollarSign },
-    Bank: { class: 'bg-purple-500/20 text-purple-400 border-purple-500/30', icon: DollarSign }
+    UPI: { class: 'bg-blue-500/20 text-blue-400 border-blue-500/30', icon: IndianRupee },
+    Bank: { class: 'bg-purple-500/20 text-purple-400 border-purple-500/30', icon: IndianRupee }
   };
 
   const tabs = [
     { id: 'purchases', label: 'Purchases', icon: FileText, count: allPurchases.length },
+    { id: 'debit-notes', label: 'Debit Notes', icon: RotateCcw, count: supplierDebitNotes.length },
     { id: 'ledger', label: 'Ledger', icon: BookOpen, count: null },
     { id: 'profile', label: 'Profile & Info', icon: Truck, count: null }
   ];
@@ -425,7 +313,8 @@ export default function SupplierDetailsPage() {
     );
   }
 
-  const currentYear = new Date().getMonth() >= 3 ? new Date().getFullYear() : new Date().getFullYear() - 1;
+  const [istY, istM] = getISTTodayYMD().split('-').map(Number);
+  const currentYear = istM >= 4 ? istY : istY - 1;
 
   return (
     <>
@@ -440,9 +329,11 @@ export default function SupplierDetailsPage() {
           <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
             <div className="flex items-center gap-4">
               <button
+                type="button"
                 onClick={() => navigate(backPath)}
-                className="p-2.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 transition-colors"
+                className="p-2.5 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 transition-colors"
                 title="Back to Suppliers"
+                aria-label="Back to Suppliers"
               >
                 <ArrowLeft className="w-5 h-5" />
               </button>
@@ -518,80 +409,102 @@ export default function SupplierDetailsPage() {
 
         {/* 4 Summary Stats Cards */}
         <motion.div variants={itemVariants} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="glass-card p-5 group hover:-translate-y-1 transition-all">
+          <div className="glass-card p-5">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-xs text-slate-400 uppercase tracking-wider mb-1 font-semibold">Total Purchases</p>
-                <p className="text-2xl font-bold text-slate-100">{summary.purchaseCount}</p>
+                <p className="text-xs text-slate-400 uppercase tracking-wider mb-1 font-semibold">Completed Purchases</p>
+                <p className="text-2xl font-bold font-mono text-slate-100">{summary.purchaseCount}</p>
+                {(summary.debitNoteCount || 0) > 0 && (
+                  <p className="text-xs text-amber-400 font-medium mt-1">
+                    {summary.debitNoteCount} Issued Debit Note{summary.debitNoteCount === 1 ? '' : 's'}
+                  </p>
+                )}
               </div>
-              <div className="p-3 bg-blue-500/20 text-blue-400 rounded-xl group-hover:scale-110 transition-transform">
+              <div className="p-3 bg-blue-500/20 text-blue-400 rounded-xl shrink-0">
                 <Package className="w-6 h-6" />
               </div>
             </div>
           </div>
 
-          <div className="glass-card p-5 group hover:-translate-y-1 transition-all">
+          <div className="glass-card p-5">
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-xs text-slate-400 uppercase tracking-wider mb-1 font-semibold">Total Purchased (₹)</p>
-                <p className="text-2xl font-bold text-emerald-400">{formatCurrency(summary.totalPurchases)}</p>
+                <p className="text-2xl font-bold font-mono text-emerald-400">{formatCurrency(summary.totalPurchases)}</p>
+                {(summary.totalDebitNotes || 0) > 0 && (
+                  <p className="text-xs font-mono text-amber-400 mt-1">
+                    Returns: -{formatCurrency(summary.totalDebitNotes)}
+                  </p>
+                )}
               </div>
-              <div className="p-3 bg-emerald-500/20 text-emerald-400 rounded-xl group-hover:scale-110 transition-transform">
-                <DollarSign className="w-6 h-6" />
+              <div className="p-3 bg-emerald-500/20 text-emerald-400 rounded-xl shrink-0">
+                <IndianRupee className="w-6 h-6" />
               </div>
             </div>
           </div>
 
-          <div className="glass-card p-5 group hover:-translate-y-1 transition-all">
+          <div className="glass-card p-5">
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-xs text-slate-400 uppercase tracking-wider mb-1 font-semibold">Opening Balance</p>
-                <p className="text-2xl font-bold text-amber-400">{formatCurrency(summary.openingBalance)}</p>
+                <p className="text-2xl font-bold font-mono text-amber-400">{formatCurrency(summary.openingBalance)}</p>
               </div>
-              <div className="p-3 bg-amber-500/20 text-amber-400 rounded-xl group-hover:scale-110 transition-transform">
+              <div className="p-3 bg-amber-500/20 text-amber-400 rounded-xl shrink-0">
                 <CreditCard className="w-6 h-6" />
               </div>
             </div>
           </div>
 
-          <div className="glass-card p-5 group hover:-translate-y-1 transition-all">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-xs text-slate-400 uppercase tracking-wider mb-1 font-semibold">Net Balance Payable</p>
-                <p className={`text-2xl font-bold ${summary.balance > 0 ? 'text-teal-400' : 'text-slate-200'}`}>
-                  {formatCurrency(summary.balance)}
+          <div
+            className="glass-card p-5"
+            title="Commercial adjusted payable (Opening Balance + Completed Purchases - Issued Debit Notes). Statutory GST ITC depends on Supplier Credit Note."
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-xs text-slate-400 uppercase tracking-wider mb-1 font-semibold">Net Payable (Commercial)</p>
+                <p className={`text-2xl font-bold font-mono ${summary.balance > 0 ? 'text-teal-400' : 'text-slate-200'}`}>
+                  {formatCurrency(Math.abs(summary.balance || 0))}
+                  <span className="text-xs font-sans font-semibold ml-1.5 text-slate-400">
+                    {(summary.balance || 0) >= 0 ? '(Cr — Payable)' : '(Dr — Advance)'}
+                  </span>
+                </p>
+                <p className="text-[11px] text-slate-400 mt-1 leading-snug">
+                  Commercial adjusted · GST ITC per supplier Credit Note
                 </p>
               </div>
-              <div className="p-3 bg-teal-500/20 text-teal-400 rounded-xl group-hover:scale-110 transition-transform">
+              <div className="p-3 bg-teal-500/20 text-teal-400 rounded-xl shrink-0">
                 <TrendingUp className="w-6 h-6" />
               </div>
             </div>
           </div>
         </motion.div>
 
-        {/* Tab Navigation */}
-        <motion.div variants={itemVariants} className="flex border-b border-slate-700/50 gap-2 overflow-x-auto pb-1">
-          {tabs.map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
-              className={`flex items-center gap-2 px-5 py-3 text-sm font-semibold rounded-t-xl transition-all border-b-2 whitespace-nowrap ${
-                activeTab === tab.id
-                  ? 'border-blue-500 text-blue-400 bg-blue-500/10'
-                  : 'border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-800/40'
-              }`}
-            >
-              <tab.icon className="w-4 h-4" />
-              {tab.label}
-              {tab.count !== null && (
-                <span className={`text-xs px-2 py-0.5 rounded-full ${
-                  activeTab === tab.id ? 'bg-blue-500/20 text-blue-300' : 'bg-slate-800 text-slate-400'
-                }`}>
-                  {tab.count}
-                </span>
-              )}
-            </button>
-          ))}
+        {/* Tab Navigation with Scroll Affordance */}
+        <motion.div variants={itemVariants}>
+          <ScrollAffordanceContainer innerClassName="flex border-b border-slate-700/50 gap-2 pb-1">
+            {tabs.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`flex items-center gap-2 px-5 py-3 min-h-[44px] text-sm font-semibold rounded-t-xl transition-all border-b-2 whitespace-nowrap shrink-0 ${
+                  activeTab === tab.id
+                    ? 'border-blue-500 text-blue-400 bg-blue-500/10'
+                    : 'border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-800/40'
+                }`}
+              >
+                <tab.icon className="w-4 h-4" />
+                {tab.label}
+                {tab.count !== null && (
+                  <span className={`text-xs px-2 py-0.5 rounded-full ${
+                    activeTab === tab.id ? 'bg-blue-500/20 text-blue-300' : 'bg-slate-800 text-slate-400'
+                  }`}>
+                    {tab.count}
+                  </span>
+                )}
+              </button>
+            ))}
+          </ScrollAffordanceContainer>
         </motion.div>
 
         {/* Tab Content */}
@@ -670,23 +583,24 @@ export default function SupplierDetailsPage() {
                             <div className={`grid grid-cols-[130px_110px_130px_90px_130px_120px_110px_100px] items-center px-4 py-3 text-sm transition-colors ${
                               isCancelled ? 'bg-rose-500/10 text-rose-400' : ''
                             }`}>
-                              <div 
-                                onClick={() => navigate(`/purchases/${p._id}`, { state: { from: `${location.pathname}${location.search}` } })} 
-                                className="font-medium text-blue-400 hover:text-blue-300 cursor-pointer flex items-center gap-1.5"
+                              <Link
+                                to={`/purchases/${p._id}`}
+                                state={{ from: `${location.pathname}${location.search}` }}
+                                className="font-mono font-medium text-blue-400 hover:text-blue-300 hover:underline flex items-center gap-1.5"
                               >
-                                <ShoppingBag className="w-4 h-4 text-slate-400" />
+                                <ShoppingBag className="w-4 h-4 text-slate-400 shrink-0" />
                                 {p.purchaseNumber}
-                              </div>
-                              <div className="text-slate-400 text-xs">
+                              </Link>
+                              <div className="text-slate-400 font-mono text-xs">
                                 {formatDate(p.purchaseDate)}
                               </div>
                               <div className="text-slate-300 font-mono text-xs">
                                 {p.supplierInvoiceNumber || '-'}
                               </div>
-                              <div className="text-slate-400 text-xs">
+                              <div className="text-slate-400 font-mono text-xs">
                                 {p.items?.length || 0} items
                               </div>
-                              <div className="font-bold text-emerald-400">
+                              <div className="font-mono font-bold text-emerald-400">
                                 {formatCurrency(p.totals?.grandTotal)}
                               </div>
                               <div>
@@ -727,17 +641,18 @@ export default function SupplierDetailsPage() {
                     const StatusIcon = statusConfig[p.status]?.icon || ShoppingBag;
 
                     return (
-                      <div
+                      <Link
                         key={p._id}
-                        onClick={() => navigate(`/purchases/${p._id}`, { state: { from: `${location.pathname}${location.search}` } })}
-                        className={`glass-card p-4 space-y-3 cursor-pointer hover:border-slate-600 transition-colors ${
+                        to={`/purchases/${p._id}`}
+                        state={{ from: `${location.pathname}${location.search}` }}
+                        className={`block glass-card p-4 space-y-3 hover:border-slate-600 transition-colors ${
                           isCancelled ? 'bg-rose-500/10 border-rose-500/20' : ''
                         }`}
                       >
                         <div className="flex justify-between items-start">
                           <div>
-                            <p className="font-bold text-slate-100 text-base">{p.purchaseNumber}</p>
-                            <p className="text-xs text-slate-400">{formatDate(p.purchaseDate)}</p>
+                            <p className="font-mono font-bold text-slate-100 text-base">{p.purchaseNumber}</p>
+                            <p className="text-xs font-mono text-slate-400">{formatDate(p.purchaseDate)}</p>
                           </div>
                           <span className={`badge ${statusConfig[p.status]?.class || 'badge-info'} text-xs`}>
                             <StatusIcon className="w-3 h-3 mr-1" />
@@ -746,18 +661,145 @@ export default function SupplierDetailsPage() {
                         </div>
 
                         <div className="flex justify-between items-center py-2 border-y border-slate-700/50 text-sm">
-                          <span className="text-slate-400">Ref: {p.supplierInvoiceNumber || '-'}</span>
-                          <span className="font-bold text-emerald-400 text-base">{formatCurrency(p.totals?.grandTotal)}</span>
+                          <span className="text-slate-400">Ref: <span className="font-mono">{p.supplierInvoiceNumber || '-'}</span></span>
+                          <span className="font-mono font-bold text-emerald-400 text-base">{formatCurrency(p.totals?.grandTotal)}</span>
                         </div>
 
                         <div className="flex justify-between items-center text-xs text-slate-400">
                           <span>{p.items?.length || 0} items</span>
                           <span>Mode: {p.paymentType || 'Credit'}</span>
                         </div>
-                      </div>
+                      </Link>
                     );
                   })}
                 </div>
+              )}
+            </motion.div>
+          )}
+
+          {/* TAB 1B: DEBIT NOTES */}
+          {activeTab === 'debit-notes' && (
+            <motion.div
+              key="debit-notes-tab"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
+              className="space-y-4"
+            >
+              {supplierDebitNotes.length === 0 ? (
+                <div className="glass-card p-12 text-center text-slate-400">
+                  <RotateCcw className="w-12 h-12 text-slate-600 mx-auto mb-3" />
+                  <p className="text-lg text-slate-200">No purchase return debit notes issued for this supplier</p>
+                  <p className="text-xs text-slate-400 mt-1">Open any completed purchase to issue a purchase return debit note.</p>
+                </div>
+              ) : isDesktop ? (
+                <div className="glass-card w-full overflow-x-auto overflow-y-hidden" data-horizontal-table-scroll="true">
+                  <div className="min-w-[820px]">
+                    <div className="grid grid-cols-[150px_105px_130px_100px_minmax(180px,1.2fr)_120px_85px] items-center px-4 py-3 text-xs font-semibold uppercase tracking-wider text-slate-400 border-b border-slate-700/50 bg-slate-800/50">
+                      <div>Debit Note #</div>
+                      <div>Date</div>
+                      <div>Orig Purchase</div>
+                      <div>Status</div>
+                      <div>Supplier / GST Recon</div>
+                      <div className="text-right">Net Debit</div>
+                      <div className="text-right">Action</div>
+                    </div>
+                    <VirtualizedList
+                      items={supplierDebitNotes}
+                      estimateSize={() => 58}
+                      getKey={(dn) => dn._id}
+                      itemClassName="border-b border-slate-800/80"
+                      renderItem={(dn) => {
+                        const isCancelled = dn.status === 'CANCELLED';
+                        return (
+                          <div className={`grid grid-cols-[150px_105px_130px_100px_minmax(180px,1.2fr)_120px_85px] items-center px-4 py-3 text-sm hover:bg-slate-800/40 transition-colors ${isCancelled ? 'bg-rose-500/5' : ''}`}>
+                            <div className="font-mono font-semibold truncate pr-2">
+                              <Link
+                                to={`/debit-notes/${dn._id}`}
+                                state={{ from: `${location.pathname}${location.search}` }}
+                                className={isCancelled ? 'text-rose-400 line-through hover:underline' : 'text-amber-400 hover:text-amber-300 hover:underline'}
+                              >
+                                {dn.debitNoteNumber}
+                              </Link>
+                            </div>
+                            <div className="text-slate-400 text-xs font-mono">
+                              {formatDate(dn.debitNoteDate)}
+                            </div>
+                            <div className="font-mono text-xs text-blue-400 truncate pr-2">
+                              {dn.purchaseNumber || dn.purchaseId?.purchaseNumber || '-'}
+                            </div>
+                            <div>
+                              <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
+                                isCancelled
+                                  ? 'bg-rose-500/15 text-rose-400 border-rose-500/25'
+                                  : 'bg-emerald-500/15 text-emerald-400 border-emerald-500/25'
+                              }`}>
+                                {dn.status}
+                              </span>
+                            </div>
+                            <div className="text-xs text-slate-400 truncate pr-2">
+                              <span>{(dn.supplierAcceptanceStatus || 'PENDING').replace(/_/g, ' ')}</span>
+                              <span className="mx-1.5 text-slate-600">•</span>
+                              <span>{(dn.gstReconciliationStatus || 'PENDING_SUPPLIER_CN').replace(/_/g, ' ')}</span>
+                            </div>
+                            <div className={`text-right font-mono font-bold ${isCancelled ? 'text-slate-500 line-through' : 'text-amber-400'}`}>
+                              {formatCurrency(dn.totals?.netTotal || 0)}
+                            </div>
+                            <div className="text-right">
+                              <Link
+                                to={`/debit-notes/${dn._id}`}
+                                state={{ from: `${location.pathname}${location.search}` }}
+                                className="btn btn-secondary py-1 px-2.5 text-xs inline-flex items-center gap-1"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                                View
+                              </Link>
+                            </div>
+                          </div>
+                        );
+                      }}
+                    />
+                  </div>
+                </div>
+              ) : (
+                <VirtualizedList
+                  items={supplierDebitNotes}
+                  estimateSize={() => 126}
+                  getKey={(dn) => dn._id}
+                  itemClassName="pb-3"
+                  renderItem={(dn) => {
+                    const isCancelled = dn.status === 'CANCELLED';
+                    return (
+                      <Link
+                        to={`/debit-notes/${dn._id}`}
+                        state={{ from: `${location.pathname}${location.search}` }}
+                        className={`block glass-card p-3.5 space-y-2.5 ${isCancelled ? 'bg-rose-500/10 border-rose-500/20' : ''}`}
+                      >
+                        <div className="flex justify-between items-start gap-2">
+                          <div>
+                            <p className={`font-mono font-bold text-sm ${isCancelled ? 'text-rose-400 line-through' : 'text-amber-300'}`}>
+                              {dn.debitNoteNumber}
+                            </p>
+                            <p className="text-xs text-slate-400 font-mono">{formatDate(dn.debitNoteDate)}</p>
+                          </div>
+                          <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
+                            isCancelled
+                              ? 'bg-rose-500/15 text-rose-400 border-rose-500/25'
+                              : 'bg-emerald-500/15 text-emerald-400 border-emerald-500/25'
+                          }`}>
+                            {dn.status}
+                          </span>
+                        </div>
+                        <div className="flex justify-between items-center py-2 border-y border-slate-700/50 text-xs">
+                          <span className="text-slate-400">PO: <span className="font-mono text-slate-200">{dn.purchaseNumber || '-'}</span></span>
+                          <span className={`font-mono font-bold text-sm ${isCancelled ? 'text-slate-500 line-through' : 'text-amber-400'}`}>
+                            {formatCurrency(dn.totals?.netTotal || 0)}
+                          </span>
+                        </div>
+                      </Link>
+                    );
+                  }}
+                />
               )}
             </motion.div>
           )}
@@ -793,11 +835,11 @@ export default function SupplierDetailsPage() {
                     </motion.button>
                     <button
                       onClick={loadLedger}
-                      disabled={ledgerLoading}
+                      disabled={ledgerRefreshing}
                       className="p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors"
                       title="Refresh Ledger"
                     >
-                      <RefreshCw className={`w-4 h-4 ${ledgerLoading ? 'animate-spin text-blue-400' : ''}`} />
+                      <RefreshCw className={`w-4 h-4 ${ledgerRefreshing ? 'animate-spin text-blue-400' : ''}`} />
                     </button>
                   </div>
                 </div>
@@ -869,9 +911,9 @@ export default function SupplierDetailsPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                   <div className="glass-card p-4 border border-amber-500/20 bg-amber-500/5">
                     <p className="text-xs text-slate-400 uppercase tracking-wider mb-1 font-semibold">Opening Balance</p>
-                    <p className="text-xl font-bold text-amber-400">
+                    <p className="text-xl font-bold font-mono text-amber-400">
                       {formatCurrency(Math.abs(ledgerData.summary.openingBalance || 0))}
-                      <span className="text-xs ml-1 font-normal opacity-80">
+                      <span className="text-xs ml-1 font-sans font-normal opacity-80">
                         {(ledgerData.summary.openingBalance || 0) >= 0 ? '(Cr)' : '(Dr)'}
                       </span>
                     </p>
@@ -879,19 +921,19 @@ export default function SupplierDetailsPage() {
 
                   <div className="glass-card p-4 border border-emerald-500/20 bg-emerald-500/5">
                     <p className="text-xs text-slate-400 uppercase tracking-wider mb-1 font-semibold">Total Purchases (Credit)</p>
-                    <p className="text-xl font-bold text-emerald-400">{formatCurrency(ledgerData.summary.totalCredit || 0)}</p>
+                    <p className="text-xl font-bold font-mono text-emerald-400">{formatCurrency(ledgerData.summary.totalCredit || 0)}</p>
                   </div>
 
                   <div className="glass-card p-4 border border-blue-500/20 bg-blue-500/5">
-                    <p className="text-xs text-slate-400 uppercase tracking-wider mb-1 font-semibold">Total Payments / Debit</p>
-                    <p className="text-xl font-bold text-blue-400">{formatCurrency(ledgerData.summary.totalDebit || 0)}</p>
+                    <p className="text-xs text-slate-400 uppercase tracking-wider mb-1 font-semibold">Debit Notes / Debit</p>
+                    <p className="text-xl font-bold font-mono text-amber-400">{formatCurrency(ledgerData.summary.totalDebit || 0)}</p>
                   </div>
 
                   <div className="glass-card p-4 border border-teal-500/20 bg-teal-500/5">
-                    <p className="text-xs text-slate-400 uppercase tracking-wider mb-1 font-semibold">Closing Balance Payable</p>
-                    <p className={`text-xl font-bold ${(ledgerData.summary.closingBalance || 0) > 0 ? 'text-teal-400' : 'text-slate-200'}`}>
+                    <p className="text-xs text-slate-400 uppercase tracking-wider mb-1 font-semibold">Closing Balance (Commercial)</p>
+                    <p className={`text-xl font-bold font-mono ${(ledgerData.summary.closingBalance || 0) > 0 ? 'text-teal-400' : 'text-slate-200'}`}>
                       {formatCurrency(Math.abs(ledgerData.summary.closingBalance || 0))}
-                      <span className="text-xs ml-1 font-normal opacity-80">
+                      <span className="text-xs ml-1 font-sans font-normal opacity-80">
                         {(ledgerData.summary.closingBalance || 0) >= 0 ? '(Cr)' : '(Dr)'}
                       </span>
                     </p>
@@ -923,7 +965,7 @@ export default function SupplierDetailsPage() {
                           <th className="p-3.5">Voucher / PO #</th>
                           <th className="p-3.5">Bill / Ref #</th>
                           <th className="p-3.5">Particulars / Details</th>
-                          <th className="p-3.5 text-right">Debit (Paid)</th>
+                          <th className="p-3.5 text-right">Debit (Returns)</th>
                           <th className="p-3.5 text-right">Credit (Purchased)</th>
                           <th className="p-3.5 text-right">Balance (₹)</th>
                         </tr>
@@ -937,7 +979,7 @@ export default function SupplierDetailsPage() {
                           <td className="p-3.5 text-slate-400 italic">Balance brought forward</td>
                           <td className="p-3.5 text-right text-slate-500">—</td>
                           <td className="p-3.5 text-right text-slate-500">—</td>
-                          <td className="p-3.5 text-right font-bold text-slate-100">
+                          <td className="p-3.5 text-right font-bold font-mono text-slate-100">
                             {formatCurrency(Math.abs(ledgerData.summary?.openingBalance || 0))}
                             <span className="text-xs ml-1 text-slate-400">
                               {(ledgerData.summary?.openingBalance || 0) >= 0 ? '(Cr)' : '(Dr)'}
@@ -945,10 +987,13 @@ export default function SupplierDetailsPage() {
                           </td>
                         </tr>
                         {ledgerData.ledger.map((entry, idx) => {
-                          const isPurchase = entry.type === 'Purchase';
+                          const isDebitNote = entry.linkType === 'debitNote' || entry.type === 'Debit Note';
+                          const targetRoute = entry.linkId
+                            ? (isDebitNote ? `/debit-notes/${entry.linkId}` : `/purchases/${entry.linkId}`)
+                            : null;
                           return (
                             <tr key={idx} className="hover:bg-slate-800/40 transition-colors">
-                              <td className="p-3.5 text-slate-300 whitespace-nowrap">
+                              <td className="p-3.5 text-slate-300 whitespace-nowrap font-mono text-xs">
                                 <div className="flex items-center gap-1.5">
                                   <Calendar className="w-3.5 h-3.5 text-slate-500" />
                                   {formatDate(entry.date)}
@@ -956,15 +1001,21 @@ export default function SupplierDetailsPage() {
                               </td>
                               <td className="p-3.5">
                                 <span className={`inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-full border ${
-                                  isPurchase ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30' : 'bg-blue-500/20 text-blue-400 border-blue-500/30'
+                                  isDebitNote
+                                    ? 'bg-amber-500/20 text-amber-400 border-amber-500/30'
+                                    : 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30'
                                 }`}>
-                                  <ArrowUpRight className="w-3 h-3" />
+                                  {isDebitNote ? <ArrowDownLeft className="w-3 h-3" /> : <ArrowUpRight className="w-3 h-3" />}
                                   {entry.type}
                                 </span>
                               </td>
-                              <td className="p-3.5 font-medium">
-                                {entry.linkId ? (
-                                  <Link to={`/purchases/${entry.linkId}`} className="text-blue-400 hover:text-blue-300 hover:underline">
+                              <td className="p-3.5 font-medium font-mono">
+                                {targetRoute ? (
+                                  <Link
+                                    to={targetRoute}
+                                    state={{ from: `${location.pathname}${location.search}` }}
+                                    className={isDebitNote ? 'text-amber-400 hover:text-amber-300 hover:underline' : 'text-blue-400 hover:text-blue-300 hover:underline'}
+                                  >
                                     {entry.ref}
                                   </Link>
                                 ) : (
@@ -977,21 +1028,21 @@ export default function SupplierDetailsPage() {
                               <td className="p-3.5 text-slate-400 text-xs max-w-[260px] truncate" title={entry.description}>
                                 {entry.description || '-'}
                               </td>
-                              <td className="p-3.5 text-right font-medium">
+                              <td className="p-3.5 text-right font-medium font-mono">
                                 {entry.debit > 0 ? (
-                                  <span className="text-blue-400">{formatCurrency(entry.debit)}</span>
+                                  <span className="text-amber-400 font-semibold">{formatCurrency(entry.debit)}</span>
                                 ) : (
                                   <span className="text-slate-600">—</span>
                                 )}
                               </td>
-                              <td className="p-3.5 text-right font-medium">
+                              <td className="p-3.5 text-right font-medium font-mono">
                                 {entry.credit > 0 ? (
                                   <span className="text-emerald-400 font-semibold">{formatCurrency(entry.credit)}</span>
                                 ) : (
                                   <span className="text-slate-600">—</span>
                                 )}
                               </td>
-                              <td className="p-3.5 text-right font-bold text-slate-100">
+                              <td className="p-3.5 text-right font-bold font-mono text-slate-100">
                                 {formatCurrency(Math.abs(entry.balance || 0))}
                                 <span className="text-xs ml-1 text-slate-400">
                                   {(entry.balance || 0) >= 0 ? '(Cr)' : '(Dr)'}
@@ -1003,10 +1054,10 @@ export default function SupplierDetailsPage() {
                       </tbody>
                       <tfoot>
                         <tr className="border-t-2 border-slate-600 bg-slate-800/90 font-bold text-sm">
-                          <td colSpan="5" className="p-4 text-right text-slate-300 uppercase">Closing Balance Payable:</td>
-                          <td className="p-4 text-right text-blue-400 opacity-80">{formatCurrency(ledgerData.summary?.totalDebit || 0)}</td>
-                          <td className="p-4 text-right text-emerald-400 opacity-80">{formatCurrency(ledgerData.summary?.totalCredit || 0)}</td>
-                          <td className="p-4 text-right text-teal-300 text-base">
+                          <td colSpan="5" className="p-4 text-right text-slate-300 uppercase">Closing Balance (Commercial Adjusted):</td>
+                          <td className="p-4 text-right font-mono text-amber-400 opacity-85">{formatCurrency(ledgerData.summary?.totalDebit || 0)}</td>
+                          <td className="p-4 text-right font-mono text-emerald-400 opacity-85">{formatCurrency(ledgerData.summary?.totalCredit || 0)}</td>
+                          <td className="p-4 text-right font-mono text-teal-300 text-base">
                             {formatCurrency(Math.abs(ledgerData.summary?.closingBalance || 0))}
                             <span className="text-xs ml-1 font-normal">
                               {(ledgerData.summary?.closingBalance || 0) >= 0 ? '(Cr)' : '(Dr)'}
@@ -1026,55 +1077,69 @@ export default function SupplierDetailsPage() {
                       </div>
                       <div className="flex justify-between items-center text-sm font-bold text-slate-100">
                         <span>Starting Balance:</span>
-                        <span>{formatCurrency(Math.abs(ledgerData.summary?.openingBalance || 0))} {(ledgerData.summary?.openingBalance || 0) >= 0 ? '(Cr)' : '(Dr)'}</span>
+                        <span className="font-mono">{formatCurrency(Math.abs(ledgerData.summary?.openingBalance || 0))} {(ledgerData.summary?.openingBalance || 0) >= 0 ? '(Cr)' : '(Dr)'}</span>
                       </div>
                     </div>
 
-                    {ledgerData.ledger.map((entry, idx) => (
-                      <div key={idx} className="glass-card p-4 space-y-3">
-                        <div className="flex justify-between items-start">
-                          <div>
-                            {entry.linkId ? (
-                              <Link to={`/purchases/${entry.linkId}`} className="font-bold text-blue-400 text-base hover:underline">
-                                {entry.ref}
-                              </Link>
-                            ) : (
-                              <p className="font-bold text-slate-100 text-base">{entry.ref}</p>
-                            )}
-                            <p className="text-xs text-slate-400 mt-0.5">{formatDate(entry.date)}</p>
+                    {ledgerData.ledger.map((entry, idx) => {
+                      const isDebitNote = entry.linkType === 'debitNote' || entry.type === 'Debit Note';
+                      const targetRoute = entry.linkId
+                        ? (isDebitNote ? `/debit-notes/${entry.linkId}` : `/purchases/${entry.linkId}`)
+                        : null;
+                      return (
+                        <div key={idx} className="glass-card p-4 space-y-3">
+                          <div className="flex justify-between items-start">
+                            <div>
+                              {targetRoute ? (
+                                <Link
+                                  to={targetRoute}
+                                  state={{ from: `${location.pathname}${location.search}` }}
+                                  className={`font-bold font-mono text-base hover:underline ${isDebitNote ? 'text-amber-400' : 'text-blue-400'}`}
+                                >
+                                  {entry.ref}
+                                </Link>
+                              ) : (
+                                <p className="font-bold font-mono text-slate-100 text-base">{entry.ref}</p>
+                              )}
+                              <p className="text-xs text-slate-400 mt-0.5 font-mono">{formatDate(entry.date)}</p>
+                            </div>
+                            <span className={`text-xs inline-flex items-center gap-1 px-2.5 py-1 rounded-full border font-semibold ${
+                              isDebitNote
+                                ? 'bg-amber-500/20 text-amber-400 border-amber-500/30'
+                                : 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30'
+                            }`}>
+                              {isDebitNote ? <ArrowDownLeft className="w-3 h-3" /> : <ArrowUpRight className="w-3 h-3" />}
+                              {entry.type}
+                            </span>
                           </div>
-                          <span className="badge badge-success text-xs inline-flex items-center gap-1">
-                            <ArrowUpRight className="w-3 h-3" />
-                            {entry.type}
-                          </span>
-                        </div>
 
-                        <div className="text-xs text-slate-400 flex justify-between items-center py-2 border-y border-slate-700/50">
-                          <span>Bill: <span className="font-mono text-slate-300">{entry.supplierInvoiceNumber || '-'}</span></span>
-                          <span className="max-w-[180px] truncate text-right">{entry.description || '-'}</span>
-                        </div>
+                          <div className="text-xs text-slate-400 flex justify-between items-center py-2 border-y border-slate-700/50">
+                            <span>Bill: <span className="font-mono text-slate-300">{entry.supplierInvoiceNumber || '-'}</span></span>
+                            <span className="max-w-[180px] truncate text-right">{entry.description || '-'}</span>
+                          </div>
 
-                        <div className="grid grid-cols-3 gap-2 text-center pt-1 text-xs">
-                          <div>
-                            <span className="text-slate-500 block">Debit</span>
-                            <span className="font-medium text-slate-300">{entry.debit > 0 ? formatCurrency(entry.debit) : '—'}</span>
-                          </div>
-                          <div>
-                            <span className="text-slate-500 block">Credit</span>
-                            <span className="font-bold text-emerald-400">{entry.credit > 0 ? formatCurrency(entry.credit) : '—'}</span>
-                          </div>
-                          <div>
-                            <span className="text-slate-500 block">Balance</span>
-                            <span className="font-bold text-slate-100">{formatCurrency(Math.abs(entry.balance || 0))} {(entry.balance || 0) >= 0 ? '(Cr)' : '(Dr)'}</span>
+                          <div className="grid grid-cols-3 gap-2 text-center pt-1 text-xs">
+                            <div>
+                              <span className="text-slate-500 block">Debit</span>
+                              <span className="font-mono font-semibold text-amber-400">{entry.debit > 0 ? formatCurrency(entry.debit) : '—'}</span>
+                            </div>
+                            <div>
+                              <span className="text-slate-500 block">Credit</span>
+                              <span className="font-mono font-bold text-emerald-400">{entry.credit > 0 ? formatCurrency(entry.credit) : '—'}</span>
+                            </div>
+                            <div>
+                              <span className="text-slate-500 block">Balance</span>
+                              <span className="font-mono font-bold text-slate-100">{formatCurrency(Math.abs(entry.balance || 0))} {(entry.balance || 0) >= 0 ? '(Cr)' : '(Dr)'}</span>
+                            </div>
                           </div>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
 
                     <div className="glass-card p-4 bg-slate-800/90 border border-slate-600">
                       <div className="flex justify-between items-center text-sm font-bold">
-                        <span className="text-slate-300">Closing Balance:</span>
-                        <span className="text-teal-300 text-base">{formatCurrency(Math.abs(ledgerData.summary?.closingBalance || 0))} {(ledgerData.summary?.closingBalance || 0) >= 0 ? '(Cr)' : '(Dr)'}</span>
+                        <span className="text-slate-300">Closing Balance (Commercial):</span>
+                        <span className="text-teal-300 font-mono text-base">{formatCurrency(Math.abs(ledgerData.summary?.closingBalance || 0))} {(ledgerData.summary?.closingBalance || 0) >= 0 ? '(Cr)' : '(Dr)'}</span>
                       </div>
                     </div>
                   </div>
@@ -1137,7 +1202,7 @@ export default function SupplierDetailsPage() {
                   </div>
                   <div className="flex justify-between py-1.5 border-b border-slate-800">
                     <span className="text-slate-400">Opening Balance</span>
-                    <span className="text-amber-400 font-bold">{formatCurrency(supplier.openingBalance)}</span>
+                    <span className="text-amber-400 font-mono font-bold">{formatCurrency(supplier.openingBalance)}</span>
                   </div>
                   <div className="flex justify-between py-1.5 border-b border-slate-800">
                     <span className="text-slate-400">Account Created</span>
@@ -1174,24 +1239,26 @@ export default function SupplierDetailsPage() {
         />
       </motion.div>
 
-      {/* Printable Ledger Preview (visible on screen + used for print, matching CustomerDetailsPage) */}
+      {/* Printable Ledger Preview (unified LedgerDocument renderer — zero print/screen drift) */}
       {supplier && activeTab === 'ledger' && (
         <div className="print-preview-container">
           {/* Desktop: full A4 preview — hidden below lg */}
           <div className="hidden lg:flex justify-center no-print-hide mt-8">
             <motion.div
-              ref={ledgerPrintRef}
-              initial={{ opacity: 0, y: 20 }}
+              initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
-              className="invoice-print bg-white border-2 border-slate-300 shadow-lg"
+              transition={{ duration: 0.15 }}
+              className="bg-white border-2 border-slate-300 shadow-lg"
               style={{ width: '210mm', maxWidth: '100%', fontSize: '11px', color: '#000000', margin: '0 auto', padding: '2mm' }}
             >
-              <PrintSupplierLedgerContent
+              <LedgerDocument
+                party={supplier}
+                partyType="supplier"
+                ledgerEntries={ledgerData.ledger || []}
+                summary={ledgerData.summary || {}}
+                dateRange={ledgerFilters}
+                format={configuredFormat}
                 admin={admin}
-                supplier={supplier}
-                ledgerData={ledgerData}
-                filters={ledgerFilters}
-                formatDate={formatDate}
               />
             </motion.div>
           </div>
@@ -1203,7 +1270,7 @@ export default function SupplierDetailsPage() {
               supplier={supplier}
               ledgerData={ledgerData}
               filters={ledgerFilters}
-              formatDate={formatDate}
+              format={configuredFormat}
             />
           </div>
         </div>
@@ -1221,6 +1288,7 @@ export default function SupplierDetailsPage() {
             partyType="supplier"
             ledgerEntries={ledgerData.ledger || []}
             summary={ledgerData.summary || {}}
+            dateRange={ledgerFilters}
             format={activeFormat}
             admin={admin}
           />
