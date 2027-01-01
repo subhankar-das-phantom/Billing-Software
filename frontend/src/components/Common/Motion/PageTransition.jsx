@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ArrowRight, Loader2 } from 'lucide-react';
 import { useMotionConfig, useFirstVisit } from '../../../hooks';
@@ -143,49 +143,46 @@ const PageTransition = ({
   );
 };
 
-// Route-aware page transition wrapper
-export const RouteTransition = ({ 
-  children, 
+// Route-aware page transition wrapper (non-blocking — zero mode="wait" exit stall)
+export const RouteTransition = ({
+  children,
   location,
-  variant = 'fadeUp',
-  transition = 'default'
 }) => {
-  // NOTE: We can't use useFirstVisit() here. That hook uses useRef internally
-  // which evaluates once per mount. Since RouteTransition persists across
-  // navigations (it lives inside DashboardLayout), the ref would cache the
-  // value from the FIRST route and return that stale value for ALL subsequent
-  // navigations — causing every page change to play full exit+enter animations.
-  //
-  // Instead, we track visited routes in a Set that updates per-pathname.
   const visitedRoutes = useRef(new Set());
   const pathname = location.pathname;
 
-  let isFirstVisit = false;
-  if (!visitedRoutes.current.has(pathname)) {
-    const storageKey = `visited_route-${pathname}`;
+  // Read-only check during render (pure under React 19 StrictMode)
+  let alreadyVisited = visitedRoutes.current.has(pathname);
+  if (!alreadyVisited && typeof window !== 'undefined') {
     try {
-      if (!sessionStorage.getItem(storageKey)) {
-        isFirstVisit = true;
-        sessionStorage.setItem(storageKey, '1');
-      }
+      alreadyVisited = Boolean(sessionStorage.getItem(`visited_route-${pathname}`));
     } catch {
-      // sessionStorage unavailable (e.g. private browsing quota exceeded)
-      isFirstVisit = true;
+      alreadyVisited = false;
     }
-    visitedRoutes.current.add(pathname);
   }
 
+  useEffect(() => {
+    visitedRoutes.current.add(pathname);
+    try {
+      sessionStorage.setItem(`visited_route-${pathname}`, '1');
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [pathname]);
+
+  // NOTE: Animate opacity ONLY (never transform or will-change: transform on a layout wrapper),
+  // because any persistent transform/will-change creates a CSS containing block that traps
+  // position: fixed modals inside <main> instead of centering them in the viewport.
   return (
-    <AnimatePresence mode="wait" initial={false}>
-      <PageTransition
-        key={pathname}
-        variant={variant}
-        transition={transition}
-        isFirstVisit={isFirstVisit}
-      >
-        {children}
-      </PageTransition>
-    </AnimatePresence>
+    <motion.div
+      key={pathname}
+      initial={alreadyVisited ? false : { opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
+      className="relative h-full"
+    >
+      {children}
+    </motion.div>
   );
 };
 

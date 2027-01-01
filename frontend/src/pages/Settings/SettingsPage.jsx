@@ -29,7 +29,8 @@ import {
   Maximize2,
   Minimize2,
   Printer,
-  AlertTriangle
+  AlertTriangle,
+  RotateCcw
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useTheme } from '../../contexts/ThemeContext';
@@ -56,6 +57,12 @@ const DOCUMENT_CONFIG_LIST = [
     label: 'Credit Notes',
     desc: 'Sales returns & credit adjustments',
     icon: FileText
+  },
+  {
+    id: DOCUMENT_TYPES.DEBIT_NOTE,
+    label: 'Debit Notes',
+    desc: 'Purchase return commercial vouchers',
+    icon: RotateCcw
   },
   {
     id: DOCUMENT_TYPES.PAYMENT_RECEIPT,
@@ -134,6 +141,7 @@ export default function SettingsPage() {
     documentPrintFormats: {
       invoice: 'A4',
       creditNote: 'A4',
+      debitNote: 'A4',
       paymentReceipt: 'A4',
       customerLedger: 'A4',
       supplierLedger: 'A4',
@@ -182,6 +190,7 @@ export default function SettingsPage() {
         documentPrintFormats: {
           invoice: currentPrefs.documentPrintFormats?.invoice || 'A4',
           creditNote: currentPrefs.documentPrintFormats?.creditNote || 'A4',
+          debitNote: currentPrefs.documentPrintFormats?.debitNote || 'A4',
           paymentReceipt: currentPrefs.documentPrintFormats?.paymentReceipt || 'A4',
           customerLedger: currentPrefs.documentPrintFormats?.customerLedger || 'A4',
           supplierLedger: currentPrefs.documentPrintFormats?.supplierLedger || 'A4',
@@ -372,7 +381,9 @@ export default function SettingsPage() {
         documentPrintFormats: { [docType]: format }
       });
       if (result.success) {
-        showSuccess(`Default print format for ${DOCUMENT_CONFIG_LIST.find(d => d.id === docType)?.label || docType} set to ${format}`);
+        const docLabel = DOCUMENT_CONFIG_LIST.find(d => d.id === docType)?.label || docType;
+        const fmtLabel = FORMAT_METADATA[format]?.label || format;
+        showSuccess(`Default print format for ${docLabel} set to ${fmtLabel}`);
       } else {
         throw new Error(result.message || 'Failed to update document print format');
       }
@@ -965,7 +976,7 @@ export default function SettingsPage() {
                             type="button"
                             disabled={!isUserAdmin || preferencesLoading}
                             onClick={() => handleSelectDocumentPrintFormat(doc.id, fmtKey)}
-                            className={`text-xs px-2.5 py-1 rounded-lg font-medium transition-all ${
+                            className={`text-xs px-3 py-2 min-h-[40px] rounded-lg font-medium transition-all ${
                               isSelected
                                 ? 'bg-sky-500/20 text-sky-300 border border-sky-500/50 shadow-xs'
                                 : 'bg-slate-800/50 text-slate-400 hover:text-slate-200 hover:bg-slate-800 border border-transparent'

@@ -18,7 +18,8 @@ import {
   AlertCircle,
   Building,
   Hash,
-  DollarSign,
+  IndianRupee,
+  StickyNote,
   Receipt,
   Clock,
   XCircle,
@@ -47,7 +48,7 @@ import ShareResourceMenu from '../../components/Common/Sharing/ShareResourceMenu
 import PrintDialog from '../../features/documentPrinting/components/PrintDialog';
 import InvoiceDocument from '../../features/documentPrinting/renderers/InvoiceDocument';
 import { resolveDocumentPrintFormat, DOCUMENT_TYPES, INVOICE_COPY_MODES } from '../../features/documentPrinting/formats/documentPrintFormats';
-import { ALL_INVOICE_COLUMNS, DEFAULT_INVOICE_COLUMNS, resolveActiveColumns, getBatchGroups } from '../../features/documentPrinting/renderers/invoiceColumns';
+import { ALL_INVOICE_COLUMNS, DEFAULT_INVOICE_COLUMNS, REQUIRED_INVOICE_COLUMNS, resolveActiveColumns, getBatchGroups } from '../../features/documentPrinting/renderers/invoiceColumns';
 
 const roundCurrency = (value) => Math.round(((Number(value) || 0) + Number.EPSILON) * 100) / 100;
 
@@ -83,6 +84,7 @@ export default function InvoiceViewPage() {
   const backPath = location.state?.from || '/invoices';
   const [updating, setUpdating] = useState(false);
   const [updatingTaxType, setUpdatingTaxType] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
   const taxTypeInFlightRef = useRef(false);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [showPrintDialog, setShowPrintDialog] = useState(false);
@@ -168,9 +170,19 @@ export default function InvoiceViewPage() {
   }, []);
 
   const toggleColumn = (key) => {
-    const newColumns = visibleColumns.includes(key)
-      ? visibleColumns.filter(k => k !== key)
-      : [...visibleColumns, key];
+    if (REQUIRED_INVOICE_COLUMNS.has(key) && visibleColumns.includes(key)) {
+      error('Product Name and Amount columns are required on invoices');
+      return;
+    }
+
+    const nextSet = new Set(visibleColumns);
+    if (nextSet.has(key)) {
+      nextSet.delete(key);
+    } else {
+      nextSet.add(key);
+    }
+    // Always preserve canonical column order so re-enabling Disc% never appends it after Amount
+    const newColumns = DEFAULT_INVOICE_COLUMNS.filter(k => nextSet.has(k));
 
     // Optimistic update — UI updates immediately
     updateUserPreferences({ invoiceColumns: newColumns });
@@ -208,10 +220,14 @@ export default function InvoiceViewPage() {
 
   const invoice = invoiceData?.invoice;
   const creditNotes = useMemo(() => creditNotesData?.creditNotes || [], [creditNotesData]);
+  const activeCreditNotes = useMemo(
+    () => creditNotes.filter((cn) => cn.status !== 'CANCELLED'),
+    [creditNotes]
+  );
 
   const totalCreditNoteAmount = useMemo(() => roundCurrency(
-    creditNotes.reduce((sum, cn) => sum + (cn.totals?.netTotal || 0), 0)
-  ), [creditNotes]);
+    activeCreditNotes.reduce((sum, cn) => sum + (cn.totals?.netTotal || 0), 0)
+  ), [activeCreditNotes]);
 
   const netDue = useMemo(() => Math.max(
     0,
@@ -336,8 +352,25 @@ export default function InvoiceViewPage() {
     }
   };
 
-  const handleDownload = () => {
-    setShowPrintDialog(true);
+  const handleDownload = async () => {
+    if (!invoice || downloadingPdf) return;
+    setDownloadingPdf(true);
+    try {
+      const blob = await invoiceService.getInvoicePDFBlob(id);
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      const safeName = (invoice.customer?.customerName || 'Customer').replace(/[^a-zA-Z0-9_-]/g, '_');
+      link.href = url;
+      link.download = `Invoice_${invoice.invoiceNumber || 'INV'}_${safeName}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => window.URL.revokeObjectURL(url), 1500);
+    } catch {
+      error('Failed to download PDF. You can also save via Print dialog.');
+    } finally {
+      setDownloadingPdf(false);
+    }
   };
 
   const handleSelectCopyMode = (mode) => {
@@ -363,8 +396,8 @@ export default function InvoiceViewPage() {
       error('You do not have permission to edit invoice tax type');
       return;
     }
-    if (creditNotes.length > 0) {
-      error('Cannot switch tax type after a credit note has been issued against this invoice');
+    if (activeCreditNotes.length > 0) {
+      error('Cannot switch tax type after an active credit note has been issued against this invoice');
       return;
     }
 
@@ -468,7 +501,7 @@ export default function InvoiceViewPage() {
 
   const StatusIcon = statusConfig[invoice.status]?.icon || FileText;
   const isIGST = Boolean(invoice.isIGST || (Number(invoice.totals?.totalIGST) || 0) > 0);
-  const hasCreditNotes = creditNotes.length > 0;
+  const hasCreditNotes = activeCreditNotes.length > 0;
   const isTaxToggleDisabled =
     updating || updatingTaxType || invoice.status === 'Cancelled' || !canEditInvoice || hasCreditNotes;
   const taxToggleTitle =
@@ -627,7 +660,7 @@ export default function InvoiceViewPage() {
                 >
                   <SlidersHorizontal className="w-3.5 h-3.5 pointer-events-none text-slate-400" />
                   <span className="pointer-events-none">Columns</span>
-                  <span className={`pointer-events-none px-1.5 py-0.2 rounded-full text-[10px] font-semibold border ${
+                  <span className={`pointer-events-none px-1.5 py-0.5 rounded-full text-[10px] font-semibold border ${
                     (previewFormat === 'THERMAL_80' || previewFormat === 'THERMAL_58')
                       ? 'bg-amber-500/15 text-amber-400 border-amber-500/30'
                       : 'bg-blue-500/15 text-blue-400 border-blue-500/30'
@@ -670,16 +703,19 @@ export default function InvoiceViewPage() {
                       <div className="grid grid-cols-2 gap-1.5 max-h-56 overflow-y-auto pr-1">
                         {ALL_COLUMNS.map(col => {
                           const isActive = visibleColumns.includes(col.key);
+                          const isLockedRequired = REQUIRED_INVOICE_COLUMNS.has(col.key) && isActive;
                           return (
                             <button
                               key={col.key}
                               type="button"
                               onClick={() => toggleColumn(col.key)}
+                              disabled={isLockedRequired}
+                              title={isLockedRequired ? `${col.label} is a required invoice column` : `Toggle ${col.label}`}
                               className={`px-2 py-1.5 rounded-lg text-xs flex items-center justify-between border transition-all text-left ${
                                 isActive
                                   ? 'bg-blue-500/15 text-blue-300 border-blue-500/40 font-medium'
                                   : 'bg-slate-800/60 text-slate-400 border-slate-700/50 hover:bg-slate-800 hover:text-slate-200'
-                              }`}
+                              } ${isLockedRequired ? 'opacity-75 cursor-not-allowed' : ''}`}
                             >
                               <span className="truncate">{col.label}</span>
                               {isActive ? (
@@ -756,12 +792,16 @@ export default function InvoiceViewPage() {
               <button
                 type="button"
                 onClick={handleDownload}
-                disabled={updatingTaxType}
+                disabled={updatingTaxType || downloadingPdf}
                 className="btn btn-secondary flex items-center gap-1.5 py-1.5 px-2.5 text-xs font-medium hover:text-slate-100 border-slate-700/70 disabled:opacity-60"
                 title="Download PDF"
               >
-                <Download className="w-3.5 h-3.5 text-slate-400" />
-                <span className="hidden sm:inline">Download</span>
+                {downloadingPdf ? (
+                  <Loader2 className="w-3.5 h-3.5 text-slate-400 animate-spin" />
+                ) : (
+                  <Download className="w-3.5 h-3.5 text-slate-400" />
+                )}
+                <span className="hidden sm:inline">{downloadingPdf ? 'Downloading...' : 'Download'}</span>
               </button>
 
               <ShareResourceMenu
@@ -845,55 +885,92 @@ export default function InvoiceViewPage() {
         {/* Credit Notes Section */}
         {creditNotes.length > 0 && (
           <motion.div variants={cardVariants} className="glass-card overflow-hidden no-print">
-            <div className="p-5 border-b border-slate-700/50 flex items-center gap-3">
-              <div className="p-2 bg-amber-500/20 rounded-lg">
-                <RotateCcw className="w-5 h-5 text-amber-400" />
+            <div className="p-5 border-b border-slate-700/50 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="p-2 bg-amber-500/20 rounded-lg">
+                  <RotateCcw className="w-5 h-5 text-amber-400" />
+                </div>
+                <div>
+                  <h2 className="text-slate-100 font-semibold">Credit Notes / Sales Returns</h2>
+                  <p className="text-xs text-slate-400">
+                    {activeCreditNotes.length} active
+                    {creditNotes.length > activeCreditNotes.length
+                      ? ` · ${creditNotes.length - activeCreditNotes.length} cancelled`
+                      : ''}
+                    {' '}associated with this invoice
+                  </p>
+                </div>
               </div>
-              <div>
-                <h2 className="text-slate-100 font-semibold">Credit Notes / Returns</h2>
-                <p className="text-xs text-slate-400">{creditNotes.length} return(s) associated with this invoice</p>
-              </div>
+              {invoice.status !== 'Cancelled' && hasPermission('creditNotes', 'create') && (
+                <Link
+                  to={`/invoices/${id}/return`}
+                  state={{ from: location.pathname + location.search }}
+                  className="btn btn-secondary text-xs py-1.5 px-3 inline-flex items-center gap-1.5 border-amber-500/30 text-amber-300 hover:bg-amber-500/10"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  Issue Return
+                </Link>
+              )}
             </div>
             <div className="divide-y divide-slate-700/50">
-              {creditNotes.map((cn, idx) => (
-                <Link
-                  key={cn._id}
-                  to={`/credit-notes/${cn._id}`}
-                  className="block p-4 hover:bg-slate-700/30 transition-colors group"
-                >
-                  <motion.div
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: idx * 0.05 }}
-                    className="flex flex-col sm:flex-row justify-between gap-3"
+              {creditNotes.map((cn, idx) => {
+                const isCnCancelled = cn.status === 'CANCELLED';
+                return (
+                  <Link
+                    key={cn._id}
+                    to={`/credit-notes/${cn._id}`}
+                    state={{ from: location.pathname + location.search }}
+                    className={`block p-4 hover:bg-slate-700/30 transition-colors group ${isCnCancelled ? 'opacity-70 bg-rose-500/5' : ''}`}
                   >
-                    <div className="flex items-start gap-3">
-                      <div className="p-1.5 bg-amber-500/10 rounded-lg mt-0.5">
-                        <Receipt className="w-4 h-4 text-amber-400" />
+                    <motion.div
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ delay: idx * 0.05 }}
+                      className="flex flex-col sm:flex-row justify-between gap-3"
+                    >
+                      <div className="flex items-start gap-3">
+                        <div className={`p-1.5 rounded-lg mt-0.5 ${isCnCancelled ? 'bg-rose-500/15' : 'bg-amber-500/10'}`}>
+                          <Receipt className={`w-4 h-4 ${isCnCancelled ? 'text-rose-400' : 'text-amber-400'}`} />
+                        </div>
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className={`font-semibold font-mono transition-colors ${isCnCancelled ? 'text-slate-400 line-through' : 'text-amber-400 group-hover:text-amber-300'}`}>
+                              {cn.creditNoteNumber}
+                            </p>
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                              isCnCancelled
+                                ? 'bg-rose-500/15 text-rose-400 border-rose-500/30'
+                                : 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
+                            }`}>
+                              {isCnCancelled ? 'CANCELLED' : 'ISSUED'}
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-400 mt-0.5">
+                            {formatDate(cn.creditNoteDate || cn.createdAt)}
+                            {cn.reason && <span> · {cn.reason}</span>}
+                          </p>
+                          <p className="text-sm text-slate-300 mt-1">
+                            {(cn.items || []).map(item => {
+                              const free = Number(item.freeQuantityReturned) || 0;
+                              const qtyLabel = free > 0 ? `${item.quantityReturned}+${free}F` : `${item.quantityReturned}`;
+                              return `${item.productName} ×${qtyLabel}`;
+                            }).join(', ')}
+                          </p>
+                        </div>
                       </div>
-                      <div>
-                        <p className="text-amber-400 font-semibold group-hover:text-amber-300 transition-colors">
-                          {cn.creditNoteNumber}
-                        </p>
-                        <p className="text-xs text-slate-400 mt-0.5">
-                          {formatDate(cn.createdAt)}
-                          {cn.reason && <span> · {cn.reason}</span>}
-                        </p>
-                        <p className="text-sm text-slate-300 mt-1">
-                          {cn.items.map(item => `${item.productName} ×${item.quantityReturned}`).join(', ')}
-                        </p>
+                      <div className="flex items-center gap-3 sm:text-right">
+                        <div className={`px-3 py-1.5 rounded-lg border ${isCnCancelled ? 'bg-slate-800/60 border-slate-700/60' : 'bg-emerald-500/10 border-emerald-500/20'}`}>
+                          <p className="text-xs text-slate-400">Credit Amount</p>
+                          <p className={`text-lg font-bold font-mono ${isCnCancelled ? 'text-slate-500 line-through' : 'text-emerald-400'}`}>
+                            {formatCurrency(cn.totals?.netTotal)}
+                          </p>
+                        </div>
+                        <ArrowLeft className="w-4 h-4 text-slate-500 rotate-180 group-hover:text-slate-100 transition-colors hidden sm:block" />
                       </div>
-                    </div>
-                    <div className="flex items-center gap-3 sm:text-right">
-                      <div className="px-3 py-1.5 bg-emerald-500/10 rounded-lg border border-emerald-500/20">
-                        <p className="text-xs text-slate-400">Credit Amount</p>
-                        <p className="text-lg font-bold text-emerald-400">{formatCurrency(cn.totals?.netTotal)}</p>
-                      </div>
-                      <ArrowLeft className="w-4 h-4 text-slate-500 rotate-180 group-hover:text-slate-100 transition-colors hidden sm:block" />
-                    </div>
-                  </motion.div>
-                </Link>
-              ))}
+                    </motion.div>
+                  </Link>
+                );
+              })}
             </div>
           </motion.div>
         )}
@@ -902,14 +979,14 @@ export default function InvoiceViewPage() {
           <motion.div variants={cardVariants} className="glass-card p-5 no-print">
             <div className="flex items-center gap-3 mb-4">
               <div className="p-2 bg-blue-500/20 rounded-lg">
-                <DollarSign className="w-5 h-5 text-blue-400" />
+                <IndianRupee className="w-5 h-5 text-blue-400" />
               </div>
               <h2 className="text-slate-100 font-semibold">Payment Summary</h2>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
               <div className="p-3 bg-slate-800/50 rounded-xl border border-slate-700/50">
                 <p className="text-xs text-slate-400 mb-1">Invoice Total</p>
-                <p className="text-lg font-bold text-slate-100">{formatCurrency(invoice.totals?.netTotal)}</p>
+                <p className="text-lg font-bold font-mono text-slate-100">{formatCurrency(invoice.totals?.netTotal)}</p>
                 {Number(invoice.totals?.roundOff) !== 0 && invoice.totals?.roundOff !== undefined && (
                   <p className="text-[11px] font-mono text-slate-400 mt-0.5">
                     Round Off: {Number(invoice.totals.roundOff) >= 0 ? `+₹${Number(invoice.totals.roundOff).toFixed(2)}` : `-₹${Math.abs(Number(invoice.totals.roundOff)).toFixed(2)}`}
@@ -918,12 +995,12 @@ export default function InvoiceViewPage() {
               </div>
               <div className="p-3 bg-slate-800/50 rounded-xl border border-slate-700/50">
                 <p className="text-xs text-slate-400 mb-1">Paid Amount</p>
-                <p className="text-lg font-bold text-emerald-400">{formatCurrency(invoice.paidAmount || 0)}</p>
+                <p className="text-lg font-bold font-mono text-emerald-400">{formatCurrency(invoice.paidAmount || 0)}</p>
               </div>
               {totalCreditNoteAmount > 0 && (
                 <div className="p-3 bg-slate-800/50 rounded-xl border border-amber-500/30">
                   <p className="text-xs text-slate-400 mb-1">Credit Notes</p>
-                  <p className="text-lg font-bold text-amber-400">-{formatCurrency(totalCreditNoteAmount)}</p>
+                  <p className="text-lg font-bold font-mono text-amber-400">-{formatCurrency(totalCreditNoteAmount)}</p>
                 </div>
               )}
               <div className={`p-3 rounded-xl border ${netDue > 0
@@ -931,8 +1008,30 @@ export default function InvoiceViewPage() {
                   : 'bg-emerald-500/10 border-emerald-500/30'
                 }`}>
                 <p className="text-xs text-slate-400 mb-1">Net Due</p>
-                <p className={`text-lg font-bold ${netDue > 0 ? 'text-red-400' : 'text-emerald-400'
+                <p className={`text-lg font-bold font-mono ${netDue > 0 ? 'text-red-400' : 'text-emerald-400'
                   }`}>{formatCurrency(netDue)}</p>
+              </div>
+            </div>
+          </motion.div>
+        )}
+
+        {/* Invoice Notes / Remarks Card */}
+        {typeof invoice.notes === 'string' && invoice.notes.trim().length > 0 && (
+          <motion.div
+            variants={cardVariants}
+            className="glass-card p-4 sm:p-5 border border-amber-500/25 bg-amber-500/5 no-print"
+          >
+            <div className="flex items-start gap-3">
+              <div className="p-2 rounded-xl bg-amber-500/15 border border-amber-500/25 text-amber-400 shrink-0">
+                <StickyNote className="w-4 h-4" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h2 className="text-xs font-bold uppercase tracking-wider text-amber-400 mb-1">
+                  Invoice Notes / Remarks
+                </h2>
+                <p className="text-sm text-slate-200 whitespace-pre-wrap break-words leading-relaxed">
+                  {invoice.notes.trim()}
+                </p>
               </div>
             </div>
           </motion.div>
@@ -1052,6 +1151,19 @@ export default function InvoiceViewPage() {
           </div>
         </div>
       </motion.div>
+      {/* Native Browser Print Fallback (File -> Print without PrintDialog) */}
+      <div className="hidden print:block">
+        <InvoiceDocument
+          invoice={invoice}
+          format={previewFormat}
+          copyMode={copyMode}
+          isSingleCopy={isSingleCopy}
+          admin={admin}
+          customerOutstanding={customerOutstanding}
+          columns={activeColumns}
+          enableBatchTracking={enableBatchTracking}
+        />
+      </div>
       <RecordPaymentModal
         isOpen={showPaymentModal}
         onClose={() => setShowPaymentModal(false)}
@@ -1060,7 +1172,7 @@ export default function InvoiceViewPage() {
         invoices={invoiceForPaymentList}
         manualEntries={[]}
         preSelectedInvoice={invoiceForPayment}
-        creditNotes={creditNotes}
+        creditNotes={activeCreditNotes}
       />
       <PrintDialog
         isOpen={showPrintDialog}

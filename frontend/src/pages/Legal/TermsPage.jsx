@@ -24,7 +24,7 @@ const sections = [
           <li><strong>Invoicing & Billing</strong> — Generation of tax invoices, proforma bills, credit notes, and delivery slips.</li>
           <li><strong>Payments & Collections</strong> — Customer receipt recording, payment allocations, credit adjustments, and outstanding ledger tracking.</li>
           <li><strong>Supplier Management</strong> — Supplier vendor master records, payment terms, and vendor contact profiles.</li>
-          <li><strong>Purchase Entry & Stock Inward</strong> — Recording inward supplier invoices, lots, rates, taxes, and supplier invoice details.</li>
+          <li><strong>Purchase Entry, Debit Notes & Stock Inward</strong> — Recording inward supplier invoices, commercial Purchase Return Debit Notes, lots, rates, taxes, and supplier reconciliation tracking.</li>
           <li><strong>Inventory Management & Modes</strong> — Warehouse stock tracking supporting both standard unit-based inventory tracking and batch-based inventory tracking depending on product configuration.</li>
           <li><strong>Batch Tracking & FIFO Allocation</strong> — Product lot numbering, expiry horizon tracking, automated First-In-First-Out (FIFO) allocation algorithms, and manual batch allocation controls.</li>
           <li><strong>Inventory Movement Ledger</strong> — Comprehensive stock movement transaction audit history tracking purchases, sales, returns, and manual adjustments.</li>
@@ -189,7 +189,8 @@ const sections = [
         </div>
         <ul>
           <li><strong>Purchase Completion</strong> — Submitting a purchase entry commits the transaction as <strong>Completed</strong>. This atomically updates product stock levels, establishes or supplements batch inventory lots, and records corresponding entries in the Inventory Ledger.</li>
-          <li><strong>Purchase Cancellation</strong> — Completed purchase records may be cancelled by authorized administrators or permitted personnel. Cancellation atomically reverses the inventory additions previously applied to current stock and batch allocations, preventing overstatement of physical inventory.</li>
+          <li><strong>Purchase Cancellation & Active Return Locks</strong> — Completed purchase records may be cancelled by authorized administrators or permitted personnel when no active Purchase Return Debit Notes exist. Cancellation atomically reverses the inventory additions previously applied to current stock and batch allocations, preventing overstatement of physical inventory.</li>
+          <li><strong>Commercial Purchase Return Debit Notes</strong> — Authorized users may issue purchase-linked commercial Debit Notes against completed purchases to deduct returned stock and adjust commercial supplier payables, with optional append-only tracking of supplier acceptance and statutory supplier GST Credit Note reconciliation.</li>
           <li><strong>Immutable Audit Records</strong> — To protect operational and financial integrity, completed and cancelled purchase transactions and their associated stock movements are permanently preserved in transaction logs and cannot be erased.</li>
           <li><strong>In-Browser Drafts</strong> — Temporary form inputs during active purchase composition may be held in local browser session storage for convenience; such unsaved data is not committed to system records until explicitly submitted.</li>
         </ul>
@@ -260,7 +261,8 @@ const sections = [
         <ul>
           <li><strong>Tax Calculation Tools</strong> — The Platform provides GST-related reporting and calculation tools based on the tax rates, HSN/SAC codes, and state configurations selected by the user.</li>
           <li><strong>No Compliance Guarantee</strong> — Bharat Enterprise does <strong>not</strong> guarantee statutory tax compliance, correctness of rates, or acceptance of filings by tax authorities.</li>
-          <li><strong>Your Responsibility</strong> — You are solely responsible for ensuring that all tax invoices, credit notes, e-way bill details, and tax filings strictly adhere to applicable GST legislation and regulations.</li>
+          <li><strong>Your Responsibility</strong> — You are solely responsible for ensuring that all tax invoices, sales return credit notes (CGST Section 34(1)), commercial purchase return debit notes, e-way bill details, and tax filings strictly adhere to applicable GST legislation and regulations.</li>
+          <li><strong>Commercial Purchase Return Debit Notes vs. Statutory GST</strong> — Buyer-issued Purchase Return Debit Notes generated on the Platform are commercial return vouchers and do <strong>not</strong> constitute statutory GST Debit Notes under CGST Section 34(3) nor automatically modify statutory GST returns. Statutory input tax credit adjustments depend on supplier-issued GST Credit Notes and review by your qualified tax advisor.</li>
           <li><strong>Regulatory Changes</strong> — Tax laws and statutory reporting requirements evolve. You are responsible for configuring rates, rules, and classifications in accordance with current laws.</li>
         </ul>
         <div className="pp-callout pp-callout-warning">
@@ -438,7 +440,7 @@ const sections = [
               <tr>
                 <td><strong>Business</strong></td>
                 <td>₹499/mo</td>
-                <td>Everything in Starter plus Payments, Collections, Credit Notes, Customer Outstanding Ledger, Supplier Management, Purchase Entry, Purchase Reports, and Inventory Movement Ledger.</td>
+                <td>Everything in Starter plus Payments, Collections, Credit Notes, Customer Outstanding Ledger, Supplier Management, Purchase Entry, Purchase Return Debit Notes, Purchase Reports, and Inventory Movement Ledger.</td>
               </tr>
               <tr>
                 <td><strong>Professional</strong></td>

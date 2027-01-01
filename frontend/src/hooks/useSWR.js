@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '../contexts/AuthContext';
+import { clearCache as clearApiCache } from '../services/api';
 
 /**
  * Stale-While-Revalidate (SWR) Hook
@@ -58,9 +59,29 @@ try {
   if (typeof BroadcastChannel !== 'undefined') {
     broadcastChannel = new BroadcastChannel(BROADCAST_CHANNEL);
     broadcastChannel.onmessage = (event) => {
-      const { type, pattern, key, invalidationId } = event.data;
+      const { type, pattern, patterns, key, invalidationId } = event.data;
       if (type === 'invalidate') {
-        if (pattern) {
+        if (Array.isArray(patterns) && patterns.length > 0) {
+          for (const cacheKey of memoryCache.keys()) {
+            if (patterns.some((p) => isPatternMatch(cacheKey, p))) {
+              memoryCache.delete(cacheKey);
+            }
+          }
+          const notified = new Set();
+          for (const [cacheKey, subs] of invalidationSubscribers.entries()) {
+            if (patterns.some((p) => isPatternMatch(cacheKey, p))) {
+              for (const cb of subs) {
+                if (!notified.has(cb)) {
+                  notified.add(cb);
+                  cb();
+                }
+              }
+            }
+          }
+          for (const p of patterns) {
+            notifyPatternSubscribers(p, invalidationId ? `${invalidationId}:${p}` : undefined);
+          }
+        } else if (pattern) {
           for (const cacheKey of memoryCache.keys()) {
             if (isPatternMatch(cacheKey, pattern)) {
               memoryCache.delete(cacheKey);
@@ -125,7 +146,11 @@ if (!storageListenerInitialized) {
         const signal = safeJSONParse(event.newValue);
         if (!signal) return;
         const matchValue = signal.value;
-        if (matchValue && (signal.type === 'pattern' || signal.type === 'key')) {
+        if (signal.type === 'patterns' && Array.isArray(matchValue)) {
+          for (const p of matchValue) {
+            notifyPatternSubscribers(p, signal.invalidationId ? `${signal.invalidationId}:${p}` : undefined);
+          }
+        } else if (matchValue && (signal.type === 'pattern' || signal.type === 'key')) {
           notifyPatternSubscribers(matchValue, signal.invalidationId);
         }
       } catch {}
@@ -223,19 +248,22 @@ const clearOldCache = () => {
   keysToRemove.forEach(key => localStorage.removeItem(key));
 };
 
+let signalSequence = 0;
+
 const broadcastInvalidation = (type, keyOrPattern) => {
-  const invalidationId = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  signalSequence = (signalSequence + 1) % 1_000_000;
+  const invalidationId = `${Date.now()}_${signalSequence}_${Math.random().toString(36).slice(2, 6)}`;
   if (broadcastChannel) {
-    broadcastChannel.postMessage({
-      type: 'invalidate',
-      [type === 'pattern' ? 'pattern' : 'key']: keyOrPattern,
-      invalidationId
-    });
+    const payload = { type: 'invalidate', invalidationId };
+    if (type === 'patterns') payload.patterns = keyOrPattern;
+    else if (type === 'pattern') payload.pattern = keyOrPattern;
+    else payload.key = keyOrPattern;
+    broadcastChannel.postMessage(payload);
   }
   try {
-    const signalKey = `${CACHE_PREFIX}_invalidate_${Date.now()}`;
+    const signalKey = `${CACHE_PREFIX}_invalidate_${Date.now()}_${signalSequence}`;
     localStorage.setItem(signalKey, JSON.stringify({ type, value: keyOrPattern, invalidationId }));
-    setTimeout(() => localStorage.removeItem(signalKey), 100);
+    setTimeout(() => localStorage.removeItem(signalKey), 150);
   } catch {}
 };
 
@@ -281,26 +309,68 @@ export const invalidateCache = (key) => {
 };
 
 export const invalidateCachePattern = (pattern) => {
+  invalidateCachePatterns([pattern]);
+};
+
+/**
+ * Batched multi-pattern cache invalidation:
+ * - Single linear scan of memoryCache & localStorage
+ * - Clears Axios api.js cache SYNCHRONOUSLY before notifying in-tab SWR subscribers
+ * - Single BroadcastChannel & unique-key storage signal (no same-ms overwrites)
+ * - Supports optional { revalidateInTab, excludeKeys } to prevent doomed/redundant fetches
+ */
+export const invalidateCachePatterns = (patterns, options = {}) => {
+  const uniquePatterns = [...new Set((Array.isArray(patterns) ? patterns : [patterns]).filter(Boolean))];
+  if (uniquePatterns.length === 0) return;
+
+  const { revalidateInTab = true, excludeKeys = [] } = options || {};
+  const excludedPatterns = Array.isArray(excludeKeys) ? excludeKeys.filter(Boolean) : [];
+
   for (const key of memoryCache.keys()) {
-    if (isPatternMatch(key, pattern)) memoryCache.delete(key);
-  }
-  const keysToRemove = [];
-  for (let i = 0; i < localStorage.length; i++) {
-    const key = localStorage.key(i);
-    if (key?.startsWith(CACHE_PREFIX) && isPatternMatch(key, pattern)) {
-      keysToRemove.push(key);
+    if (uniquePatterns.some((p) => isPatternMatch(key, p))) {
+      memoryCache.delete(key);
     }
   }
-  keysToRemove.forEach(key => localStorage.removeItem(key));
-  broadcastInvalidation('pattern', pattern);
-  
-  // Also clear the api.js cache if this is a cross-tab invalidation
-  // This ensures dropdowns using cachedRequest get fresh data
-  import('../services/api').then(api => {
-    if (api && api.clearCache) {
-      api.clearCache();
+
+  try {
+    const keysToRemove = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key?.startsWith(CACHE_PREFIX) && uniquePatterns.some((p) => isPatternMatch(key, p))) {
+        keysToRemove.push(key);
+      }
     }
-  }).catch(e => console.error('Failed to clear api.js cache:', e));
+    keysToRemove.forEach((key) => localStorage.removeItem(key));
+  } catch {}
+
+  // Clear Axios request cache synchronously BEFORE notifying in-tab subscribers so revalidations never read stale cache
+  try {
+    clearApiCache();
+  } catch (e) {
+    console.error('Failed to clear api.js cache:', e);
+  }
+
+  if (revalidateInTab) {
+    const notified = new Set();
+    for (const [cacheKey, subs] of invalidationSubscribers.entries()) {
+      if (
+        uniquePatterns.some((p) => isPatternMatch(cacheKey, p)) &&
+        !excludedPatterns.some((ex) => isPatternMatch(cacheKey, ex))
+      ) {
+        for (const cb of subs) {
+          if (!notified.has(cb)) {
+            notified.add(cb);
+            cb();
+          }
+        }
+      }
+    }
+  }
+
+  broadcastInvalidation(
+    uniquePatterns.length === 1 ? 'pattern' : 'patterns',
+    uniquePatterns.length === 1 ? uniquePatterns[0] : uniquePatterns
+  );
 };
 
 /**
@@ -389,8 +459,11 @@ export function useSWR(key, fetcher, options = {}) {
   const mutate = useCallback((newData, shouldRevalidate = true) => {
     if (!scopedKey) return;
     if (newData !== undefined) {
+      // Bump sequence so any earlier in-flight revalidation cannot overwrite this explicit local write
+      revalidateSeqRef.current += 1;
       setData(newData);
       setCachedData(scopedKey, newData, ttl);
+      setIsStale(false);
     }
     if (shouldRevalidate) {
       revalidate();
@@ -477,7 +550,14 @@ export function useSWR(key, fetcher, options = {}) {
           try {
             const signal = safeJSONParse(event.newValue);
             if (signal) {
-              if (signal.type === 'pattern' && scopedKey.includes(signal.value)) {
+              if (
+                signal.type === 'patterns' &&
+                Array.isArray(signal.value) &&
+                signal.value.some((p) => isPatternMatch(scopedKey, p))
+              ) {
+                memoryCache.delete(scopedKey);
+                revalidate();
+              } else if (signal.type === 'pattern' && scopedKey.includes(signal.value)) {
                 memoryCache.delete(scopedKey);
                 revalidate();
               } else if (signal.type === 'key' && signal.value === scopedKey) {

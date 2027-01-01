@@ -28,7 +28,7 @@ export function PrintFirmHeader({ firm, format = PRINT_FORMATS.A4, documentTitle
           {firm?.firmGSTIN && <span>GSTIN: {firm.firmGSTIN}</span>}
         </div>
         {firm?.firmDL && (
-          <p className="text-[8px] mt-0.2">DL: {firm.firmDL}</p>
+          <p className="text-[8px] mt-0.5">DL: {firm.firmDL}</p>
         )}
         {documentTitle && (
           <div className="mt-1 pt-1 border-t border-dashed border-black">
@@ -137,7 +137,7 @@ export function PrintPartyBlock({ party, title = 'Billed To', format = PRINT_FOR
 /**
  * Dynamic Notes & Remarks Block — Never truncated, wraps naturally
  */
-export function PrintNotesBlock({ notes, label = 'Notes / Remarks', format = PRINT_FORMATS.A4 }) {
+export function PrintNotesBlock({ notes, label = 'Notes / Remarks', format = PRINT_FORMATS.A4, compact = false }) {
   if (!notes || typeof notes !== 'string' || !notes.trim()) {
     return null;
   }
@@ -146,7 +146,13 @@ export function PrintNotesBlock({ notes, label = 'Notes / Remarks', format = PRI
 
   return (
     <div
-      className={`${isThermal ? 'text-[8px] my-1 py-1' : 'text-[9px] my-1.5 py-1'} border-t border-dashed border-gray-400`}
+      className={`shrink-0 ${
+        isThermal
+          ? 'text-[8px] my-1 py-1'
+          : compact
+            ? 'text-[8.5px] mt-1 pt-0.5 leading-tight'
+            : 'text-[9.5px] my-1.5 py-1'
+      } border-t border-dashed border-gray-400`}
       style={{ pageBreakInside: 'avoid', breakInside: 'avoid', color: '#000000' }}
     >
       <span className="font-bold text-gray-700">{label}: </span>

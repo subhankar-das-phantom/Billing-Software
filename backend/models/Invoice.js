@@ -192,6 +192,8 @@ const invoiceSchema = new mongoose.Schema({
   },
   notes: {
     type: String,
+    trim: true,
+    maxlength: 1000,
     default: ''
   },
   // Multi-store & Cash Register tracking
@@ -231,6 +233,16 @@ const invoiceSchema = new mongoose.Schema({
   dueDate: {
     type: Date
   },
+  // Parent concurrency boundary for Credit Notes, invoice edits, cancellation & tax-type toggles
+  activeCreditNoteCount: {
+    type: Number,
+    default: 0,
+    min: 0
+  },
+  concurrencyVersion: {
+    type: Number,
+    default: 0
+  },
   createdBy: {
     user: {
       type: mongoose.Schema.Types.ObjectId,
@@ -247,6 +259,7 @@ const invoiceSchema = new mongoose.Schema({
 });
 
 // Indexes
+invoiceSchema.index({ tenantId: 1, invoiceDate: -1, _id: -1 });
 invoiceSchema.index({ tenantId: 1, invoiceDate: -1 });
 invoiceSchema.index({ tenantId: 1, invoiceNumber: 1 }, { unique: true });
 invoiceSchema.index({ tenantId: 1, createdAt: -1 });
@@ -263,10 +276,10 @@ invoiceSchema.index(
   { unique: true, partialFilterExpression: { createRequestId: { $exists: true, $type: 'string' } } }
 );
 
-// Ledger optimization index (Partial index ignoring Cancelled invoices)
+// Ledger optimization index (Partial index covering non-cancelled invoices; MongoDB supports $in in partialFilterExpression)
 invoiceSchema.index(
   { tenantId: 1, 'customer._id': 1, invoiceDate: -1 },
-  { partialFilterExpression: { status: { $ne: 'Cancelled' } } }
+  { partialFilterExpression: { status: { $in: ['Created', 'Printed'] } } }
 );
 
 // Multi-store & Cash Register indexes

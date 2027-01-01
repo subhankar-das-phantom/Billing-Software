@@ -4,14 +4,15 @@ const PERMISSIONS_REGISTRY = {
   invoices: ['view', 'create', 'edit', 'cancel'],
   payments: ['view', 'create', 'edit', 'delete'],
   collections: ['view'],
-  creditNotes: ['view', 'create', 'edit'],
+  creditNotes: ['view', 'create', 'edit', 'cancel'],
   notes: ['view', 'create', 'edit', 'delete'],
   reports: ['view'],
   inventory: ['view', 'create', 'edit', 'delete'],
   batches: ['view', 'create', 'edit', 'delete'],
   ledger: ['view'],
   suppliers: ['view', 'create', 'edit', 'delete'],
-  purchases: ['view', 'create', 'edit', 'cancel']
+  purchases: ['view', 'create', 'edit', 'cancel'],
+  debitNotes: ['view', 'create', 'cancel', 'reconcile']
 };
 
 const buildPermissions = (modules, defaultAccess = false) => {
@@ -52,7 +53,8 @@ const ROLE_PRESETS = {
     batches: ['view'],
     ledger: ['view'],
     suppliers: ['view'],
-    purchases: ['view']
+    purchases: ['view'],
+    debitNotes: ['view']
   }, false),
   payment_collector: buildPermissions({
     payments: ['view', 'create'],
@@ -64,11 +66,13 @@ const ROLE_PRESETS = {
     customers: ['view', 'create'],
     products: ['view'],
     invoices: ['view', 'create', 'cancel'],
+    creditNotes: ['view', 'create'],
     payments: ['view', 'create'],
     collections: ['view'],
     notes: ['view', 'create'],
     suppliers: ['view'],
-    purchases: ['view']
+    purchases: ['view'],
+    debitNotes: ['view']
   }, false),
   inventory_manager: buildPermissions({
     products: ['view', 'create', 'edit'],
@@ -76,7 +80,8 @@ const ROLE_PRESETS = {
     batches: ['view', 'create', 'edit', 'delete'],
     ledger: ['view'],
     suppliers: ['view', 'create', 'edit'],
-    purchases: ['view', 'create', 'edit']
+    purchases: ['view', 'create', 'edit'],
+    debitNotes: ['view', 'create']
   }, false),
   custom: {} // Custom implies it's managed fully by the admin, not pre-filled
 };

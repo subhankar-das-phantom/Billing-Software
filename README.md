@@ -4,7 +4,26 @@
 [![CI](https://github.com/subhankar-das-phantom/Billing-Software/actions/workflows/ci.yml/badge.svg)](https://github.com/subhankar-das-phantom/Billing-Software/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-ISC-blue.svg)](LICENSE)
 
-A comprehensive, multi-tenant cloud business operations platform optimized for both high-speed desktop workflows and mobile accessibility. Evolved from an invoicing utility into an end-to-end enterprise solution featuring **inward purchasing, dual-mode inventory with automated FIFO & manual batch selection, an immutable stock movement ledger, format-aware multi-document printing, operational intelligence, granular RBAC, and tiered SaaS subscriptions**.
+A comprehensive, multi-tenant cloud business operations platform optimized for both high-speed desktop workflows and mobile accessibility. Evolved from an invoicing utility into an end-to-end enterprise solution featuring **inward purchasing, commercial Purchase Return Debit Notes, statutory CGST Sec. 34(1) Credit Notes, dual-mode inventory with automated FIFO & manual batch selection, an immutable voucher-grouped stock movement ledger, format-aware multi-document printing, operational intelligence, granular RBAC, and tiered SaaS subscriptions**.
+
+---
+
+## 🚀 Release v2.15.0 — Purchase Return Debit Notes v2.3, Credit Notes v2.3, Cellular Instant Navigation & Grouped Inventory Ledger
+
+Version 2.15.0 ships the full Purchase Return Debit Notes v2.3 financial & inventory subsystem, upgrades Credit Notes to v2.3 parity under CGST Act Section 34(1), eliminates slow-network route navigation stalls on cellular connections, refines invoice discount placement & private notes visibility, and introduces universal voucher traceability with grouped voucher views in the Inventory Ledger.
+
+### 💎 Key Highlights (v2.15.0)
+
+- **Purchase Return Debit Notes v2.3 (`DN-YYYY-YY-NNNN`)**  
+  Purchase-linked commercial return engine with bounded BigInt paise cumulative residual allocation, strict origin-batch deduction & authorized manual multi-batch substitution, 4-quadrant `BATCH ↔ FREE` migration-safe stock restoration, parent `Purchase` concurrency serialization, SHA-256 fingerprinted idempotency, dedicated `debitNotes` RBAC (`view`, `create`, `cancel`, `reconcile`), append-only supplier acceptance & statutory GST Credit Note reconciliation audit trail, `COMPLETED − ISSUED` supplier balance parity, streaming exports, and print templates.
+- **Credit Notes v2.3 Overhaul (CGST Section 34(1))**  
+  Rebuilt on the same transactional v2.3 architecture with anti-over-credit integer round-off capping, parent `Invoice` concurrency & edit/cancel locks, atomic `SALE_RETURN_REVERSAL` cancellation with resale stock guard, `creditNotes.cancel` RBAC, statutory GST Report slab deduction, streaming CSV/Excel/PDF exports & single-voucher PDF, new `/credit-notes` register, Customer Credit Notes tab, and Demo Mode parity.
+- **Invoice Layout, Private Notes & Print Precision**  
+  Canonical `Rate | Disc% | Net | GST% | Amount` column order with Indian `'en-IN'` 2-decimal grouping, strict accounting totals order, internal `invoice.notes` displayed on `InvoiceViewPage` and internal Print/PDF (strictly private / omitted from public shared links), and fixed translucent `CANCELLED` print watermarks.
+- **Cellular Instant Navigation & Network Latency**  
+  Eliminated 2-second zero-feedback route stalls on mobile cellular networks via synchronous `NavigationPendingContext` feedback across Sidebar, Header, Command Palette, `Alt+N`, and in-page links, contextual `RouteContentSkeleton`, safe chunk retry (`RouteErrorBoundary`), Express `compression`, CORS preflight caching, clean Vite vendor chunk splitting, and portaled `document.body` modals.
+- **Inventory Ledger Voucher Grouping & Receivables Parity**  
+  Added clickable voucher links for Credit Notes, Debit Notes, Invoices, Purchases, and reversals, backend-paginated `groupBy=voucher` accordion view with progressive child loading, streaming exports, URL filter sync, mobile-first flat cards, and fixed `ManualEntry.paymentType: 'Credit'` parity across Receivables and Sales Analytics.
 
 ---
 

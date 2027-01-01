@@ -39,6 +39,8 @@ export interface IPurchase extends Document {
   };
   notes?: string;
   status: 'DRAFT' | 'COMPLETED' | 'CANCELLED';
+  activeDebitNoteCount?: number;
+  concurrencyVersion?: number;
   createdBy: {
     user: mongoose.Types.ObjectId;
     userModel: 'Admin' | 'Employee';
@@ -209,6 +211,16 @@ const purchaseSchema = new Schema<IPurchase>({
     default: 'DRAFT',
     required: true
   },
+  activeDebitNoteCount: {
+    type: Number,
+    default: 0,
+    min: 0
+  },
+  concurrencyVersion: {
+    type: Number,
+    default: 0,
+    min: 0
+  },
   createdBy: {
     user: {
       type: Schema.Types.ObjectId,
@@ -248,11 +260,12 @@ const purchaseSchema = new Schema<IPurchase>({
   timestamps: true
 });
 
-// Indexes
+// ESR Compound Indexes
 purchaseSchema.index({ tenantId: 1, purchaseNumber: 1 }, { unique: true });
-purchaseSchema.index({ tenantId: 1, purchaseDate: -1 });
-purchaseSchema.index({ tenantId: 1, supplierId: 1 });
-purchaseSchema.index({ tenantId: 1, status: 1 });
+purchaseSchema.index({ tenantId: 1, createdAt: -1 });
+purchaseSchema.index({ tenantId: 1, purchaseDate: -1, _id: -1 });
+purchaseSchema.index({ tenantId: 1, status: 1, purchaseDate: -1, _id: -1 });
+purchaseSchema.index({ tenantId: 1, supplierId: 1, status: 1, purchaseDate: 1 });
 
 const Purchase = mongoose.model<IPurchase>('Purchase', purchaseSchema);
 

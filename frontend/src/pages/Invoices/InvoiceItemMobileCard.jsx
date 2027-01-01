@@ -111,19 +111,34 @@ export default function InvoiceItemMobileCard({
           </div>
         </div>
 
-        {/* Row 2: Base Rate & Net Rate */}
-        <div className="grid grid-cols-2 gap-4">
+        {/* Row 2: Base Rate & Discount % (matches desktop Base | Disc % | Net Rate order) */}
+        <div className="grid grid-cols-2 gap-3">
           <div>
             <label className="block text-xs font-medium text-slate-400 mb-1.5">Base Rate</label>
             <input
               type="number"
               value={item.baseRate}
               onChange={(e) => updateItemQuantity(index, 'baseRate', e.target.value)}
-              className="input w-full py-2 text-center text-sm"
+              className="input w-full min-h-[44px] py-2 text-center text-sm font-mono"
               min="0"
               step="0.01"
             />
           </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-400 mb-1.5">Discount %</label>
+            <input
+              type="number"
+              value={item.schemeDiscount}
+              onChange={(e) => updateItemQuantity(index, 'schemeDiscount', e.target.value)}
+              className="input w-full min-h-[44px] py-2 text-center text-sm font-mono"
+              min="0"
+              max="100"
+            />
+          </div>
+        </div>
+
+        {/* Row 3: Net Rate & Line Total (Base Amount) */}
+        <div className="grid grid-cols-2 gap-3">
           <div>
             <label className="block text-xs font-medium text-slate-400 mb-1.5">Net Rate</label>
             <input
@@ -140,22 +155,7 @@ export default function InvoiceItemMobileCard({
                 const val = parseFloat(e.target.value) || 0;
                 updateItemQuantity(index, 'netRate', val.toString());
               }}
-              className="input w-full py-2 text-center text-sm text-blue-400 font-medium"
-            />
-          </div>
-        </div>
-
-        {/* Row 3: Discount & Line Total (Base Amount) */}
-        <div className="grid grid-cols-2 gap-4">
-          <div>
-            <label className="block text-xs font-medium text-slate-400 mb-1.5">Discount %</label>
-            <input
-              type="number"
-              value={item.schemeDiscount}
-              onChange={(e) => updateItemQuantity(index, 'schemeDiscount', e.target.value)}
-              className="input w-full py-2 text-center text-sm"
-              min="0"
-              max="100"
+              className="input w-full min-h-[44px] py-2 text-center text-sm text-blue-400 font-medium font-mono"
             />
           </div>
           <div>
@@ -164,7 +164,7 @@ export default function InvoiceItemMobileCard({
               type="number"
               value={item.baseAmount}
               onChange={(e) => updateItemQuantity(index, 'baseAmount', e.target.value)}
-              className="input w-full py-2 text-center text-sm text-emerald-400 font-medium"
+              className="input w-full min-h-[44px] py-2 text-center text-sm text-emerald-400 font-medium font-mono"
               min="0"
               step="0.01"
             />

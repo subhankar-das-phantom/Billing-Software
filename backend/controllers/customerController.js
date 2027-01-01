@@ -99,7 +99,18 @@ exports.getCustomerLedger = async (req, res, next) => {
           $unionWith: {
             coll: 'creditnotes',
             pipeline: [
-              { $match: { tenantId, 'customer._id': objectId, createdAt: { $lt: start } } },
+              {
+                $match: {
+                  tenantId,
+                  'customer._id': objectId,
+                  status: { $ne: 'CANCELLED' },
+                  $or: [
+                    { creditNoteDate: { $lt: start } },
+                    { creditNoteDate: { $exists: false }, createdAt: { $lt: start } },
+                    { creditNoteDate: null, createdAt: { $lt: start } }
+                  ]
+                }
+              },
               { $project: { _id: 0, debit: { $literal: 0 }, credit: '$totals.netTotal' } }
             ]
           }
@@ -145,7 +156,21 @@ exports.getCustomerLedger = async (req, res, next) => {
     // --- 2. Fetch Ledger Entries Using Aggregate ($unionWith) ---
     const dateMatchInvoice = start ? { invoiceDate: { $gte: start, $lte: end } } : { invoiceDate: { $lte: end } };
     const dateMatchPayment = start ? { paymentDate: { $gte: start, $lte: end } } : { paymentDate: { $lte: end } };
-    const dateMatchCreditNote = start ? { createdAt: { $gte: start, $lte: end } } : { createdAt: { $lte: end } };
+    const dateMatchCreditNote = start
+      ? {
+          $or: [
+            { creditNoteDate: { $gte: start, $lte: end } },
+            { creditNoteDate: { $exists: false }, createdAt: { $gte: start, $lte: end } },
+            { creditNoteDate: null, createdAt: { $gte: start, $lte: end } }
+          ]
+        }
+      : {
+          $or: [
+            { creditNoteDate: { $lte: end } },
+            { creditNoteDate: { $exists: false }, createdAt: { $lte: end } },
+            { creditNoteDate: null, createdAt: { $lte: end } }
+          ]
+        };
     const dateMatchManual = start ? { entryDate: { $gte: start, $lte: end } } : { entryDate: { $lte: end } };
 
     const ledgerEntries = await Invoice.aggregate([
@@ -204,15 +229,15 @@ exports.getCustomerLedger = async (req, res, next) => {
           ]
         }
       },
-      // Credit Notes union
+      // Credit Notes union (strictly active non-cancelled credit notes)
       {
         $unionWith: {
           coll: 'creditnotes',
           pipeline: [
-            { $match: { tenantId, 'customer._id': objectId, ...dateMatchCreditNote } },
+            { $match: { tenantId, 'customer._id': objectId, status: { $ne: 'CANCELLED' }, ...dateMatchCreditNote } },
             { 
               $project: { 
-                date: '$createdAt', 
+                date: { $ifNull: ['$creditNoteDate', '$createdAt'] }, 
                 type: { $literal: 'Credit Note' }, 
                 debit: { $literal: 0 }, 
                 credit: '$totals.netTotal', 
@@ -481,7 +506,7 @@ exports.getCustomers = async (req, res, next) => {
           { $group: { _id: '$customer', total: { $sum: '$amount' } } }
         ]),
         CreditNote.aggregate([
-          { $match: { tenantId, 'customer._id': { $in: customerIds } } },
+          { $match: { tenantId, 'customer._id': { $in: customerIds }, status: { $ne: 'CANCELLED' } } },
           { $group: { _id: '$customer._id', total: { $sum: '$totals.netTotal' } } }
         ])
       ]);
@@ -587,7 +612,7 @@ exports.searchCustomers = async (req, res, next) => {
           { $group: { _id: '$customer', total: { $sum: '$amount' } } }
         ]),
         CreditNote.aggregate([
-          { $match: { tenantId, 'customer._id': { $in: customerIds } } },
+          { $match: { tenantId, 'customer._id': { $in: customerIds }, status: { $ne: 'CANCELLED' } } },
           { $group: { _id: '$customer._id', total: { $sum: '$totals.netTotal' } } }
         ])
       ]);
@@ -650,7 +675,7 @@ exports.getCustomer = async (req, res, next) => {
       creditNoteAgg
     ] = await Promise.all([
       Payment.countDocuments({ tenantId, customer: customer._id }),
-      CreditNote.countDocuments({ tenantId, 'customer._id': customer._id }),
+      CreditNote.countDocuments({ tenantId, 'customer._id': customer._id, status: { $ne: 'CANCELLED' } }),
       ManualEntry.countDocuments({ tenantId, customer: customer._id }),
       Invoice.countDocuments({
         tenantId,
@@ -675,7 +700,7 @@ exports.getCustomer = async (req, res, next) => {
         { $group: { _id: null, total: { $sum: '$amount' } } }
       ]),
       CreditNote.aggregate([
-        { $match: { tenantId, 'customer._id': customer._id } },
+        { $match: { tenantId, 'customer._id': customer._id, status: { $ne: 'CANCELLED' } } },
         { $group: { _id: null, total: { $sum: '$totals.netTotal' } } }
       ])
     ]);

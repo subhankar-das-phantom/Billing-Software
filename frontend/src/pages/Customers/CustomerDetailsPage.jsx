@@ -24,7 +24,9 @@ import {
   BookOpen,
   Palette,
   Edit3,
-  Trash2
+  Trash2,
+  RotateCcw,
+  Receipt
 } from 'lucide-react';
 import { customerService } from '../../services/customers/customerService';
 import { ArrowUpRight, ArrowDownLeft } from 'lucide-react';
@@ -312,7 +314,8 @@ export default function CustomerDetailsPage() {
   const isDesktop = useMediaQuery('(min-width: 768px)');
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedTab = searchParams.get('tab');
-  const validInitialTab = requestedTab === 'ledger' || requestedTab === 'payments' || requestedTab === 'invoices' ? requestedTab : 'invoices';
+  const validTabs = ['invoices', 'payments', 'credit-notes', 'ledger'];
+  const validInitialTab = validTabs.includes(requestedTab) ? requestedTab : 'invoices';
   const [activeTab, setActiveTab] = useState(validInitialTab);
 
   const handleTabChange = (tabId) => {
@@ -326,7 +329,7 @@ export default function CustomerDetailsPage() {
 
   useEffect(() => {
     const currentParam = searchParams.get('tab');
-    if (currentParam && (currentParam === 'ledger' || currentParam === 'payments' || currentParam === 'invoices') && currentParam !== activeTab) {
+    if (currentParam && validTabs.includes(currentParam) && currentParam !== activeTab) {
       setActiveTab(currentParam);
     }
   }, [searchParams, activeTab]);
@@ -419,6 +422,7 @@ export default function CustomerDetailsPage() {
     queryClient.invalidateQueries({ queryKey: ['customer-unpaid', id] });
     queryClient.invalidateQueries({ queryKey: ['customer-invoices', id] });
     queryClient.invalidateQueries({ queryKey: ['customer-payments', id] });
+    queryClient.invalidateQueries({ queryKey: ['customer-credit-notes', id] });
     queryClient.invalidateQueries({ queryKey: ['customer-ledger', id] });
     queryClient.invalidateQueries({ queryKey: ['customer-manual-entries', id] });
   };
@@ -570,6 +574,7 @@ export default function CustomerDetailsPage() {
   const tabs = [
     { id: 'invoices', label: 'Invoices', icon: FileText, count: summary.invoiceCount },
     { id: 'payments', label: 'Payments', icon: CreditCard, count: summary.paymentCount + summary.manualEntryCount },
+    { id: 'credit-notes', label: 'Credit Notes', icon: RotateCcw, count: summary.creditNoteCount || 0 },
     { id: 'ledger', label: 'Ledger', icon: BookOpen, count: null },
   ];
 
@@ -1059,6 +1064,7 @@ export default function CustomerDetailsPage() {
                                 <div className="flex items-center gap-2">
                                   <Link
                                     to={`/invoices/${invoice._id}`}
+                                    state={{ from: location.pathname + location.search }}
                                     className="px-3 py-1.5 text-xs font-medium bg-blue-500/10 text-blue-400 hover:bg-blue-500/20 border border-blue-500/30 rounded-lg transition-colors"
                                   >
                                     View
@@ -1428,6 +1434,164 @@ export default function CustomerDetailsPage() {
               </motion.div>
             )}
 
+            {/* Credit Notes Tab */}
+            {activeTab === 'credit-notes' && (
+              <motion.div
+                key="credit-notes"
+                initial={{ opacity: 0, x: -20 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: 20 }}
+              >
+                <div className={isDesktop ? "glass-card w-full overflow-x-auto overflow-y-hidden" : ""} data-horizontal-table-scroll={isDesktop ? "true" : undefined}>
+                  {isDesktop && (
+                    <div className="grid grid-cols-[150px_130px_140px_100px_130px_110px_110px] min-w-[870px] items-center px-4 py-3 text-xs font-semibold uppercase tracking-wider text-slate-400 border-b border-slate-700/50 bg-slate-800/50">
+                      <div>Credit Note #</div>
+                      <div>Date</div>
+                      <div>Invoice #</div>
+                      <div>Items</div>
+                      <div className="text-right">Credit Amt</div>
+                      <div className="text-center">Status</div>
+                      <div className="text-right">Action</div>
+                    </div>
+                  )}
+
+                  <div className={!isDesktop ? "space-y-3" : ""}>
+                    <InfiniteVirtualizedList
+                      queryKey={['customer-credit-notes', id]}
+                      queryFn={({ pageParam = 1 }) => creditNoteService.getCreditNotesByCustomer(id, { page: pageParam, limit: 20 })}
+                      estimateSize={() => isDesktop ? 64 : (defaultCardExpanded ? 148 : 76)}
+                      getKey={(cn) => cn._id}
+                      className={isDesktop ? "min-h-[64px]" : "min-h-[148px]"}
+                      itemClassName={isDesktop ? "" : "mb-3"}
+                      emptyState={
+                        <div className="text-center py-12">
+                          <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-slate-800 mb-4">
+                            <RotateCcw className="w-8 h-8 text-slate-400" />
+                          </div>
+                          <p className="text-slate-400">No credit notes / sales returns for this customer yet</p>
+                        </div>
+                      }
+                      renderItem={(cn) => {
+                        const isCancelled = cn.status === 'CANCELLED';
+                        const linkedInvId = cn.invoiceId?._id || cn.invoiceId || cn.invoice?._id || cn.invoice;
+                        const linkedInvNo = cn.invoiceNumber || cn.invoiceId?.invoiceNumber || cn.invoice?.invoiceNumber || '-';
+
+                        if (isDesktop) {
+                          return (
+                            <div className={`grid grid-cols-[150px_130px_140px_100px_130px_110px_110px] min-w-[870px] items-center px-4 py-3 border-b border-slate-700/50 hover:bg-slate-700/40 transition-colors ${isCancelled ? 'bg-rose-500/5 opacity-75' : ''}`}>
+                              <div className={`font-mono font-semibold flex items-center gap-2 ${isCancelled ? 'text-slate-400 line-through' : 'text-amber-400'}`}>
+                                <Receipt className={`w-4 h-4 shrink-0 ${isCancelled ? 'text-rose-400' : 'text-amber-400'}`} />
+                                <span className="truncate">{cn.creditNoteNumber}</span>
+                              </div>
+                              <div className="flex items-center gap-1.5 text-slate-300 text-sm">
+                                <Calendar className="w-3.5 h-3.5 text-slate-500" />
+                                {formatDate(cn.creditNoteDate || cn.createdAt)}
+                              </div>
+                              <div className="truncate">
+                                {linkedInvId ? (
+                                  <Link
+                                    to={`/invoices/${linkedInvId}`}
+                                    state={{ from: location.pathname + location.search }}
+                                    className="font-mono text-xs text-blue-400 hover:underline"
+                                  >
+                                    {linkedInvNo}
+                                  </Link>
+                                ) : (
+                                  <span className="font-mono text-xs text-slate-400">{linkedInvNo}</span>
+                                )}
+                              </div>
+                              <div className="text-slate-300 text-sm">
+                                {cn.items?.length || 0} item{(cn.items?.length || 0) === 1 ? '' : 's'}
+                              </div>
+                              <div className={`text-right font-mono font-bold ${isCancelled ? 'text-slate-500 line-through' : 'text-emerald-400'}`}>
+                                {formatCurrency(cn.totals?.netTotal)}
+                              </div>
+                              <div className="text-center">
+                                <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
+                                  isCancelled
+                                    ? 'bg-rose-500/15 text-rose-400 border-rose-500/30'
+                                    : 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
+                                }`}>
+                                  {isCancelled ? 'CANCELLED' : 'ISSUED'}
+                                </span>
+                              </div>
+                              <div className="text-right">
+                                <Link
+                                  to={`/credit-notes/${cn._id}`}
+                                  state={{ from: location.pathname + location.search }}
+                                  className="px-3 py-1.5 text-xs font-medium bg-amber-500/10 text-amber-400 hover:bg-amber-500/20 border border-amber-500/30 rounded-lg transition-colors"
+                                >
+                                  View
+                                </Link>
+                              </div>
+                            </div>
+                          );
+                        }
+
+                        return (
+                          <CollapsibleMobileCard
+                            id={cn._id}
+                            entityType="credit note"
+                            isCancelled={isCancelled}
+                            defaultExpanded={defaultCardExpanded}
+                            summary={
+                              <div className="space-y-1">
+                                <div className="flex items-center justify-between gap-2">
+                                  <Link
+                                    to={`/credit-notes/${cn._id}`}
+                                    state={{ from: location.pathname + location.search }}
+                                    className={`font-mono font-semibold text-sm flex items-center gap-1.5 truncate hover:underline ${
+                                      isCancelled ? 'text-slate-400 line-through' : 'text-amber-400'
+                                    }`}
+                                  >
+                                    <Receipt className={`w-3.5 h-3.5 shrink-0 ${isCancelled ? 'text-rose-400' : 'text-amber-400'}`} />
+                                    {cn.creditNoteNumber}
+                                  </Link>
+                                  <span className={`font-mono font-bold text-sm shrink-0 ${isCancelled ? 'text-slate-500 line-through' : 'text-emerald-400'}`}>
+                                    {formatCurrency(cn.totals?.netTotal)}
+                                  </span>
+                                </div>
+                                <div className="flex items-center justify-between gap-2 text-xs text-slate-400">
+                                  <span className="font-mono text-[11px]">
+                                    {formatDate(cn.creditNoteDate || cn.createdAt)} · {linkedInvNo}
+                                  </span>
+                                  <span className={`inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-semibold border ${
+                                    isCancelled
+                                      ? 'bg-rose-500/15 text-rose-400 border-rose-500/30'
+                                      : 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
+                                  }`}>
+                                    {isCancelled ? 'CANCELLED' : 'ISSUED'}
+                                  </span>
+                                </div>
+                              </div>
+                            }
+                          >
+                            <div className="space-y-2.5 text-xs">
+                              {cn.reason && (
+                                <p className="text-slate-300 bg-slate-900/50 p-2 rounded-lg border border-slate-800">
+                                  {cn.reason}
+                                </p>
+                              )}
+                              <div className="flex items-center justify-between pt-2 border-t border-slate-700/50">
+                                <span className="text-slate-400">{cn.items?.length || 0} returned item(s)</span>
+                                <Link
+                                  to={`/credit-notes/${cn._id}`}
+                                  state={{ from: location.pathname + location.search }}
+                                  className="px-2.5 py-1 text-xs font-medium text-amber-400 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 rounded-lg transition-colors"
+                                >
+                                  View Credit Note
+                                </Link>
+                              </div>
+                            </div>
+                          </CollapsibleMobileCard>
+                        );
+                      }}
+                    />
+                  </div>
+                </div>
+              </motion.div>
+            )}
+
             {/* Ledger Tab - Full Financial History */}
             {activeTab === 'ledger' && (
               <motion.div
@@ -1544,7 +1708,7 @@ export default function CustomerDetailsPage() {
                                 </td>
                                 <td className="font-medium text-slate-100">
                                   {refLink ? (
-                                    <Link to={refLink} className="hover:text-blue-400 hover:underline transition-colors">{entry.ref}</Link>
+                                    <Link to={refLink} state={{ from: location.pathname + location.search }} className="hover:text-blue-400 hover:underline transition-colors">{entry.ref}</Link>
                                   ) : (
                                     <span className="text-slate-300">{entry.ref}</span>
                                   )}
@@ -1608,7 +1772,7 @@ export default function CustomerDetailsPage() {
                                 <div className="flex items-center justify-between gap-2">
                                   <div className="font-semibold text-sm truncate">
                                     {refLink ? (
-                                      <Link to={refLink} className="text-blue-400 hover:underline">{entry.ref}</Link>
+                                      <Link to={refLink} state={{ from: location.pathname + location.search }} className="text-blue-400 hover:underline">{entry.ref}</Link>
                                     ) : (
                                       <span className="text-slate-200">{entry.ref}</span>
                                     )}

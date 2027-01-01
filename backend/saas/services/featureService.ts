@@ -23,7 +23,21 @@ interface SubCacheEntry {
 }
 
 const subCache = new Map<string, SubCacheEntry>();
+const inFlightSubs = new Map<string, Promise<SubscriptionInfo>>();
+const planCache = new Map<string, { plan: any; expiresAt: number }>();
 const SUB_CACHE_TTL_MS = 60 * 1000; // 60 seconds
+const PLAN_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+
+async function getCachedPlan(planId: any): Promise<any> {
+  const key = String(planId);
+  const hit = planCache.get(key);
+  if (hit && Date.now() < hit.expiresAt) return hit.plan;
+  const planDoc = await Plan.findById(planId).lean();
+  if (planDoc) {
+    planCache.set(key, { plan: planDoc, expiresAt: Date.now() + PLAN_CACHE_TTL_MS });
+  }
+  return planDoc;
+}
 
 function getCached(tenantId: string): SubscriptionInfo | undefined {
   const entry = subCache.get(tenantId);
@@ -48,105 +62,119 @@ function setCache(tenantId: string, info: SubscriptionInfo): void {
 export async function getSubscriptionInfo(
   tenantId: string,
 ): Promise<SubscriptionInfo> {
+  const key = String(tenantId);
   // Check cache
-  const cached = getCached(tenantId);
+  const cached = getCached(key);
   if (cached) return cached;
 
-  // Find the most recent active/trial/grace subscription
-  const now = new Date();
+  // Deduplicate concurrent cold lookups for the same tenant (prevents 6x DB stampede on page load)
+  const existingFlight = inFlightSubs.get(key);
+  if (existingFlight) return existingFlight;
 
-  const subscription = await Subscription.findOne({
-    tenantId,
-    status: {
-      $in: [
-        SubscriptionStatus.ACTIVE,
-        SubscriptionStatus.TRIAL,
-        SubscriptionStatus.GRACE,
-        SubscriptionStatus.EXPIRED,
-        SubscriptionStatus.SUSPENDED,
-      ],
-    },
-  })
-    .sort({ createdAt: -1 })
-    .lean();
+  const flight = (async (): Promise<SubscriptionInfo> => {
+    // Find the most recent active/trial/grace/expired/suspended subscription
+    const now = new Date();
 
-  if (!subscription) {
-    // No subscription at all — evaluate through precedence engine in case IAM or emergency bypass applies
-    let effectiveFeatures: Feature[] = [];
-    let effectiveCanWrite = false;
+    const subscription = await Subscription.findOne({
+      tenantId,
+      status: {
+        $in: [
+          SubscriptionStatus.ACTIVE,
+          SubscriptionStatus.TRIAL,
+          SubscriptionStatus.GRACE,
+          SubscriptionStatus.EXPIRED,
+          SubscriptionStatus.SUSPENDED,
+        ],
+      },
+    })
+      .sort({ createdAt: -1 })
+      .lean();
+
+    if (!subscription) {
+      // No subscription at all — evaluate through precedence engine in case IAM or emergency bypass applies
+      let effectiveFeatures: Feature[] = [];
+      let effectiveCanWrite = false;
+      try {
+        const featureOverrideService = require('../../../admin/backend/services/featureOverrideService');
+        const effective = await featureOverrideService.resolveEffectiveFeatures(tenantId);
+        effectiveFeatures = effective.effectiveFeatures as Feature[];
+        effectiveCanWrite = effective.canWrite;
+      } catch {
+        // Non-blocking fallback
+      }
+
+      const info = buildNoSubscriptionInfo();
+      info.plan.features = effectiveFeatures;
+      info.canWrite = effectiveCanWrite;
+      setCache(key, info);
+      return info;
+    }
+
+    // Recalculate actual status based on dates
+    const actualStatus = resolveStatus(subscription, now);
+
+    const expiryTime = subscription.expiresAt ? new Date(subscription.expiresAt).getTime() : NaN;
+    const daysRemaining = (!isNaN(expiryTime) && expiryTime > 0)
+      ? Math.max(0, Math.ceil((expiryTime - now.getTime()) / (1000 * 60 * 60 * 24)))
+      : 0;
+
+    const isGrace = actualStatus === SubscriptionStatus.GRACE;
+
+    let canWrite =
+      actualStatus === SubscriptionStatus.ACTIVE ||
+      actualStatus === SubscriptionStatus.TRIAL ||
+      actualStatus === SubscriptionStatus.GRACE;
+
+    // Resolve plan document to ensure features include any newly added capabilities for this tier
+    let resolvedFeatures = (subscription.currentPricingSnapshot?.features || []) as Feature[];
+    let planName = subscription.currentPricingSnapshot?.planName || 'Starter';
+    let planCode = (subscription.currentPricingSnapshot?.planCode || PlanCode.STARTER) as PlanCode;
+
+    if (subscription.planId) {
+      const planDoc = await getCachedPlan(subscription.planId);
+      if (planDoc) {
+        resolvedFeatures = (planDoc.features || resolvedFeatures) as Feature[];
+        planName = planDoc.name || planName;
+        planCode = (planDoc.code || planCode) as PlanCode;
+      }
+    }
+
+    // Evaluate through 5-level precedence engine from platform control plane
     try {
       const featureOverrideService = require('../../../admin/backend/services/featureOverrideService');
       const effective = await featureOverrideService.resolveEffectiveFeatures(tenantId);
-      effectiveFeatures = effective.effectiveFeatures as Feature[];
-      effectiveCanWrite = effective.canWrite;
+      resolvedFeatures = effective.effectiveFeatures as Feature[];
+      canWrite = effective.canWrite;
     } catch {
-      // Non-blocking fallback
+      // Non-blocking fallback to base plan evaluation
     }
 
-    const info = buildNoSubscriptionInfo();
-    info.plan.features = effectiveFeatures;
-    info.canWrite = effectiveCanWrite;
-    setCache(tenantId, info);
+    const info: SubscriptionInfo = {
+      status: actualStatus,
+      plan: {
+        code: planCode,
+        name: planName,
+        features: resolvedFeatures,
+      },
+      canWrite,
+      expiresAt: (subscription.expiresAt && !isNaN(new Date(subscription.expiresAt).getTime()))
+        ? new Date(subscription.expiresAt)
+        : new Date(0),
+      daysRemaining,
+      isGrace,
+      subscriptionId: subscription._id,
+    };
+
+    setCache(key, info);
     return info;
-  }
+  })();
 
-  // Recalculate actual status based on dates
-  const actualStatus = resolveStatus(subscription, now);
-
-  const expiryTime = subscription.expiresAt ? new Date(subscription.expiresAt).getTime() : NaN;
-  const daysRemaining = (!isNaN(expiryTime) && expiryTime > 0)
-    ? Math.max(0, Math.ceil((expiryTime - now.getTime()) / (1000 * 60 * 60 * 24)))
-    : 0;
-
-  const isGrace = actualStatus === SubscriptionStatus.GRACE;
-
-  let canWrite =
-    actualStatus === SubscriptionStatus.ACTIVE ||
-    actualStatus === SubscriptionStatus.TRIAL ||
-    actualStatus === SubscriptionStatus.GRACE;
-
-  // Resolve plan document to ensure features include any newly added capabilities for this tier
-  let resolvedFeatures = (subscription.currentPricingSnapshot?.features || []) as Feature[];
-  let planName = subscription.currentPricingSnapshot?.planName || 'Starter';
-  let planCode = (subscription.currentPricingSnapshot?.planCode || PlanCode.STARTER) as PlanCode;
-
-  if (subscription.planId) {
-    const planDoc = await Plan.findById(subscription.planId).lean();
-    if (planDoc) {
-      resolvedFeatures = (planDoc.features || resolvedFeatures) as Feature[];
-      planName = planDoc.name || planName;
-      planCode = (planDoc.code || planCode) as PlanCode;
-    }
-  }
-
-  // Evaluate through 5-level precedence engine from platform control plane
+  inFlightSubs.set(key, flight);
   try {
-    const featureOverrideService = require('../../../admin/backend/services/featureOverrideService');
-    const effective = await featureOverrideService.resolveEffectiveFeatures(tenantId);
-    resolvedFeatures = effective.effectiveFeatures as Feature[];
-    canWrite = effective.canWrite;
-  } catch {
-    // Non-blocking fallback to base plan evaluation
+    return await flight;
+  } finally {
+    inFlightSubs.delete(key);
   }
-
-  const info: SubscriptionInfo = {
-    status: actualStatus,
-    plan: {
-      code: planCode,
-      name: planName,
-      features: resolvedFeatures,
-    },
-    canWrite,
-    expiresAt: (subscription.expiresAt && !isNaN(new Date(subscription.expiresAt).getTime()))
-      ? new Date(subscription.expiresAt)
-      : new Date(0),
-    daysRemaining,
-    isGrace,
-    subscriptionId: subscription._id,
-  };
-
-  setCache(tenantId, info);
-  return info;
 }
 
 /**

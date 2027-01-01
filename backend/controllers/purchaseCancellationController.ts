@@ -31,6 +31,7 @@ export const cancelPurchaseController = async (req: Request | any, res: Response
     const statusCode =
       msg.includes('not found') ||
       msg.includes('Cannot cancel') ||
+      msg.includes('debit note') ||
       msg.includes('invalid') ||
       msg.includes('Insufficient') ||
       msg.includes('no longer available')

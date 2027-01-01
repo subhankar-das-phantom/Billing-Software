@@ -54,24 +54,25 @@ const sections = [
           <li>Supplier data is entered and managed directly by your organization for inward procurement tracking.</li>
         </ul>
 
-        <h4>2.4 Purchase & Inward Stock Data</h4>
+        <h4>2.4 Purchase, Debit Note & Inward Stock Data</h4>
         <ul>
           <li>Purchase invoice numbers, inward reference identifiers, and purchase dates.</li>
           <li>Line item product details, invoiced quantities, free promotional quantities, purchase rates, selling rates, and MRP.</li>
           <li>Batch lot numbers, manufacturing dates, and expiry dates.</li>
           <li>Applicable tax rates (CGST, SGST, IGST), taxable amounts, discounts, and invoice totals.</li>
+          <li>Commercial Purchase Return Debit Notes, returned paid/free quantities, supplier acceptance statuses, statutory supplier GST Credit Note reconciliation references, and append-only reconciliation audit trails.</li>
         </ul>
 
         <h4>2.5 Inventory, Batch & Movement Data</h4>
         <ul>
-          <li>Warehouse stock quantities and product catalog configurations (standard or batch-enabled).</li>
+          <li>Warehouse stock quantities and product catalog configurations (standard or batch-enabled), including batch-mode migration records.</li>
           <li>Batch records, lot numbers, received dates, and expiry timelines.</li>
-          <li>Immutable StockMovement transaction ledger entries recording stock additions (purchases), deductions (sales invoices), returns (credit notes), and manual inventory adjustments.</li>
+          <li>Immutable StockMovement transaction ledger entries recording stock additions (purchases), deductions (sales invoices), sales returns (credit notes), purchase returns (debit notes), return cancellation reversals, and manual inventory adjustments.</li>
         </ul>
 
         <h4>2.6 Invoice, Payment & Credit Note Data</h4>
         <ul>
-          <li>Tax invoices, proforma bills, credit notes, itemized rates, discounts, and GST breakdowns.</li>
+          <li>Tax invoices, proforma bills, internal invoice notes (kept private and excluded from public shared invoice links), sales return credit notes, itemized rates, discounts, GST breakdowns, and immutable cancellation audit histories.</li>
           <li>Internal customer payment records, payment modes (Cash, Bank Transfer, UPI, Cheque), and receipt timestamps.</li>
         </ul>
 

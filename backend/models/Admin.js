@@ -79,7 +79,7 @@ const adminSchema = new mongoose.Schema({
     },
     invoiceColumns: {
       type: [String],
-      default: ['qty', 'free', 'productName', 'hsn', 'batchNo', 'expiry', 'mrp', 'rate', 'net', 'disc', 'gst', 'amount']
+      default: ['qty', 'free', 'productName', 'hsn', 'batchNo', 'expiry', 'mrp', 'rate', 'disc', 'net', 'gst', 'amount']
     },
     allowPublicInvoicePrint: {
       type: Boolean,
@@ -96,6 +96,11 @@ const adminSchema = new mongoose.Schema({
         default: 'A4'
       },
       creditNote: {
+        type: String,
+        enum: ['A4', 'A5', 'THERMAL_80', 'THERMAL_58'],
+        default: 'A4'
+      },
+      debitNote: {
         type: String,
         enum: ['A4', 'A5', 'THERMAL_80', 'THERMAL_58'],
         default: 'A4'

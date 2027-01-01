@@ -1,6 +1,6 @@
-import { useState, useMemo, memo } from 'react';
+import { useState, useMemo, useEffect, memo } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion } from 'framer-motion';
 import {
   LogOut,
   X,
@@ -8,9 +8,12 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Lock,
+  Loader2,
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useSubscription } from '../../contexts/SubscriptionContext';
+import { useNavigationPending } from '../../contexts/NavigationPendingContext';
+import { preloadRoute } from '../../routes/routeLoaders';
 import UpgradeBadge from '../Subscription/UpgradeBadge';
 import { invoiceService } from '../../services/invoices/invoiceService';
 import { useSWR } from '../../hooks';
@@ -25,7 +28,7 @@ import ThemeToggle from '../Common/Buttons/ThemeToggle';
  * Displays label, section category, and badge details on hover
  */
 const NavItemTooltip = memo(({ label, sectionTitle, badge, isLocked }) => (
-  <div className="fixed left-[72px] z-50 pointer-events-none px-3 py-2 bg-slate-900 dark:bg-slate-950 backdrop-blur-md border border-slate-700/80 rounded-xl shadow-xl shadow-black/50 whitespace-nowrap animate-in fade-in zoom-in-95 duration-150">
+  <div className="fixed left-[72px] z-50 pointer-events-none px-3 py-2 bg-slate-900 dark:bg-slate-950 border border-slate-700/80 rounded-xl shadow-xl shadow-black/50 whitespace-nowrap animate-in fade-in zoom-in-95 duration-150">
     <div className="flex items-center gap-2">
       <span className="text-xs font-semibold text-slate-100">{label}</span>
       {isLocked ? (
@@ -59,6 +62,9 @@ const SidebarNavItem = memo(
     isCollapsed,
     isMobile,
     currentPath,
+    pendingPath,
+    showPendingSpinner,
+    onBeginNavigation,
     onClose,
     hoveredItem,
     setHoveredItem,
@@ -66,20 +72,41 @@ const SidebarNavItem = memo(
   }) => {
     const isLocked = canAccessRoute && !canAccessRoute(item.path);
     const destinationPath = isLocked ? '/subscription' : item.path;
-    const isActive = !isLocked && isRouteActive(item.path, currentPath);
+    const isPendingTarget = Boolean(!isLocked && pendingPath && isRouteActive(destinationPath, pendingPath));
+    // Optimistically highlight destination at t=0ms while cold chunk streams over cellular
+    const isActive = !isLocked && (
+      pendingPath
+        ? isPendingTarget
+        : isRouteActive(item.path, currentPath)
+    );
     const Icon = item.icon;
     const isHovered = hoveredItem === item.path;
+
+    const handlePrefetch = () => {
+      preloadRoute(destinationPath);
+    };
+
+    const handleClick = () => {
+      onBeginNavigation?.(destinationPath, { immediateSkeleton: isMobile });
+      onClose?.();
+    };
 
     return (
       <li className="relative">
         <Link
           to={destinationPath}
-          onClick={onClose}
+          onClick={handleClick}
+          onFocus={handlePrefetch}
+          onPointerDown={handlePrefetch}
+          onTouchStart={handlePrefetch}
           aria-label={item.label}
           aria-current={isActive ? 'page' : undefined}
-          onMouseEnter={() => setHoveredItem(item.path)}
+          onMouseEnter={() => {
+            setHoveredItem(item.path);
+            handlePrefetch();
+          }}
           onMouseLeave={() => setHoveredItem(null)}
-          className={`group relative flex items-center gap-3 rounded-xl transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+          className={`group relative flex items-center gap-3 rounded-xl transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
             isCollapsed && !isMobile
               ? 'justify-center p-3 my-1'
               : 'px-3.5 py-2.5 my-0.5'
@@ -96,23 +123,27 @@ const SidebarNavItem = memo(
             <motion.div
               layoutId={isMobile ? undefined : 'sidebarActiveIndicator'}
               className="absolute left-0 w-1 h-5 bg-blue-500 rounded-r-full"
-              transition={{ type: 'spring', stiffness: 400, damping: 30 }}
+              transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
             />
           )}
 
           {/* Icon with potential notification/badge dot in collapsed mode */}
           <div className="relative flex items-center justify-center shrink-0">
-            <Icon
-              size={isCollapsed && !isMobile ? 22 : 19}
-              strokeWidth={isActive ? 2.5 : 2}
-              className={`transition-colors duration-150 ${
-                isActive
-                  ? 'text-blue-400'
-                  : isLocked
-                  ? 'text-slate-400 group-hover:text-slate-300'
-                  : 'text-slate-400 group-hover:text-slate-200'
-              }`}
-            />
+            {isPendingTarget && showPendingSpinner && isCollapsed && !isMobile ? (
+              <Loader2 size={20} className="text-blue-400 animate-spin" />
+            ) : (
+              <Icon
+                size={isCollapsed && !isMobile ? 22 : 19}
+                strokeWidth={isActive ? 2.5 : 2}
+                className={`transition-colors duration-150 ${
+                  isActive
+                    ? 'text-blue-400'
+                    : isLocked
+                    ? 'text-slate-400 group-hover:text-slate-300'
+                    : 'text-slate-400 group-hover:text-slate-200'
+                }`}
+              />
+            )}
             {/* Lock indicator in collapsed mode */}
             {isCollapsed && !isMobile && isLocked && (
               <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-amber-500 ring-2 ring-slate-900 dark:ring-slate-950 flex items-center justify-center" />
@@ -127,7 +158,9 @@ const SidebarNavItem = memo(
           {(!isCollapsed || isMobile) && (
             <div className="flex items-center justify-between flex-1 min-w-0">
               <span className="truncate text-sm font-medium">{item.label}</span>
-              {isLocked ? (
+              {isPendingTarget && showPendingSpinner ? (
+                <Loader2 size={14} className="text-blue-400 animate-spin shrink-0 ml-2" />
+              ) : isLocked ? (
                 <UpgradeBadge variant="lock" />
               ) : item.badge ? (
                 <span
@@ -167,11 +200,19 @@ export default function Sidebar({
   const location = useLocation();
   const { admin, user, isAdmin, hasPermission, logout } = useAuth();
   const { canAccessRoute } = useSubscription();
+  const { pendingPath, showPendingSpinner, beginNavigation } = useNavigationPending();
   const [hoveredItem, setHoveredItem] = useState(null);
+  const [badgeReady, setBadgeReady] = useState(false);
+
+  // Defer sidebar badge count slightly so initial cellular bandwidth serves active route first
+  useEffect(() => {
+    const timer = setTimeout(() => setBadgeReady(true), 1200);
+    return () => clearTimeout(timer);
+  }, []);
 
   // Cached Invoice count query for dynamic badge
   const { data: invoiceCount = 0 } = useSWR(
-    'invoices-count-sidebar',
+    badgeReady ? 'invoices-count-sidebar' : null,
     async () => {
       try {
         const data = await invoiceService.getInvoices({ limit: 1 });
@@ -204,7 +245,7 @@ export default function Sidebar({
 
   return (
     <aside
-      className={`h-full bg-slate-900 dark:bg-slate-950 border-r border-slate-800/80 flex flex-col backdrop-blur-xl transition-all duration-300 select-none no-print ${
+      className={`h-full bg-slate-900 dark:bg-slate-950 border-r border-slate-800/80 flex flex-col transition-all duration-300 select-none no-print ${
         isMobile ? 'w-full' : isCollapsed ? 'w-[68px]' : 'w-64'
       }`}
     >
@@ -218,7 +259,12 @@ export default function Sidebar({
       >
         <Link
           to="/dashboard"
-          onClick={onClose}
+          onMouseEnter={() => preloadRoute('/dashboard')}
+          onPointerDown={() => preloadRoute('/dashboard')}
+          onClick={() => {
+            beginNavigation('/dashboard', { immediateSkeleton: isMobile });
+            onClose?.();
+          }}
           className="flex items-center gap-3 group focus-visible:outline-none"
           title="Bharat Enterprise"
         >
@@ -306,6 +352,9 @@ export default function Sidebar({
                   isCollapsed={isCollapsed}
                   isMobile={isMobile}
                   currentPath={location.pathname}
+                  pendingPath={pendingPath}
+                  showPendingSpinner={showPendingSpinner}
+                  onBeginNavigation={beginNavigation}
                   onClose={isMobile ? onClose : undefined}
                   hoveredItem={hoveredItem}
                   setHoveredItem={setHoveredItem}

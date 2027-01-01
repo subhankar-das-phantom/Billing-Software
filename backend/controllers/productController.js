@@ -54,18 +54,18 @@ exports.getProducts = async (req, res, next) => {
       }
     }
 
-    const tenant = await Admin.findById(tenantId).select('preferences').lean();
-    const enableBatchTracking = tenant?.preferences?.enableBatchTracking === true;
+    const enableBatchTracking = req.admin?.preferences?.enableBatchTracking !== undefined
+      ? req.admin.preferences.enableBatchTracking === true
+      : (await Admin.findById(tenantId).select('preferences.enableBatchTracking').lean())?.preferences?.enableBatchTracking === true;
 
     const productPromise = Product.aggregate([
       { $match: query },
-      ...buildEffectiveStockAggregation(tenantId, enableBatchTracking),
       { $sort: { createdAt: -1, _id: -1 } },
       { $skip: skip },
       { $limit: limit },
-      // Strip stockHistory from list responses — each product's full movement
-      // history inflates payloads from ~5KB to 30-80KB for 25 items.
-      { $project: { stockHistory: 0 } }
+      // Strip stockHistory before lookups to minimize working RAM & payload size
+      { $project: { stockHistory: 0 } },
+      ...buildEffectiveStockAggregation(tenantId, enableBatchTracking)
     ]);
 
     const [products, total] = await Promise.all([

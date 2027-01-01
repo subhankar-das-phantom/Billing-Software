@@ -6,10 +6,14 @@ import Sidebar from './Sidebar';
 import Header from './Header';
 import SubscriptionBanner from '../Subscription/SubscriptionBanner';
 import CommandPalette from './CommandPalette';
+import RouteContentSkeleton from './RouteContentSkeleton';
+import RouteErrorBoundary from './RouteErrorBoundary';
 import { RouteTransition } from '../Common/Motion/PageTransition';
 import { useMotionConfig } from '../../hooks';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { useAuth } from '../../contexts/AuthContext';
+import { useNavigationPending } from '../../contexts/NavigationPendingContext';
+import { isRouteLoaded, preloadRoute, scheduleIdleRoutePrefetch } from '../../routes/routeLoaders';
 
 const CalculatorWidget = lazy(() => import('../../features/calculator/CalculatorWidget'));
 
@@ -21,7 +25,13 @@ export default function DashboardLayout() {
   const navigationType = useNavigationType();
   const motionConfig = useMotionConfig();
   const { user } = useAuth();
+  const { pendingPath, showPendingSkeleton, beginNavigation, clearPending } = useNavigationPending();
   const mainRef = useRef(null);
+
+  // Network-aware idle prefetching of top operational chunks after shell mounts
+  useEffect(() => {
+    scheduleIdleRoutePrefetch();
+  }, []);
 
   // Responsive Breakpoint checks
   const isDesktop = useMediaQuery('(min-width: 1024px)');
@@ -79,6 +89,8 @@ export default function DashboardLayout() {
       // Alt+N / Option+N -> Create New Invoice
       if (e.altKey && (e.key.toLowerCase() === 'n' || e.code === 'KeyN')) {
         e.preventDefault();
+        preloadRoute('/invoices/create');
+        beginNavigation('/invoices/create', { immediateSkeleton: !isDesktop });
         navigate('/invoices/create');
         return;
       }
@@ -108,7 +120,7 @@ export default function DashboardLayout() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isDesktop, mobileDrawerOpen, tabletDrawerOpen, handleToggleDesktopCollapse, navigate]);
+  }, [isDesktop, mobileDrawerOpen, tabletDrawerOpen, handleToggleDesktopCollapse, navigate, beginNavigation]);
 
   // Touch / Swipe gesture handling for Sidebar (open by right swipe, close by left swipe)
   useEffect(() => {
@@ -446,21 +458,43 @@ export default function DashboardLayout() {
         {/* Main Content Area (Sole vertical scroll container) */}
         <main
           ref={mainRef}
+          onClickCapture={(e) => {
+            // Capture-phase delegation: trigger instant pending feedback for ANY in-page <Link>
+            // targeting a cold lazy chunk on cellular networks
+            if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+            const anchor = e.target?.closest?.('a[href]');
+            if (!anchor) return;
+            if (anchor.target && anchor.target !== '_self') return;
+            if (anchor.hasAttribute('download')) return;
+            const href = anchor.getAttribute('href');
+            if (!href || !href.startsWith('/') || href.startsWith('//')) return;
+            if (!isRouteLoaded(href)) {
+              preloadRoute(href);
+              beginNavigation(href, { immediateSkeleton: !isDesktop });
+            }
+          }}
           className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8 xl:p-10 bg-slate-950"
         >
           <div className="max-w-[1600px] mx-auto w-full">
             <div className="no-print">
               <SubscriptionBanner />
             </div>
-            <RouteTransition
-              location={location}
-              variant="fadeUp"
-              transition="smooth"
+            <RouteErrorBoundary
+              resetKey={`${location.pathname}|${pendingPath || ''}`}
+              targetPath={pendingPath || location.pathname}
+              onError={clearPending}
             >
-              <div className="h-full">
-                <Outlet />
-              </div>
-            </RouteTransition>
+              <Suspense fallback={<RouteContentSkeleton targetPath={pendingPath || location.pathname} />}>
+                {showPendingSkeleton && (
+                  <RouteContentSkeleton targetPath={pendingPath} />
+                )}
+                <div className={showPendingSkeleton ? 'hidden' : 'h-full'}>
+                  <RouteTransition location={location}>
+                    <Outlet />
+                  </RouteTransition>
+                </div>
+              </Suspense>
+            </RouteErrorBoundary>
           </div>
         </main>
       </div>

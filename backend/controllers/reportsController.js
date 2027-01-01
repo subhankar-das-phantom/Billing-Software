@@ -73,7 +73,7 @@ exports.getOutstandingReport = async (req, res, next) => {
           $match: {
             tenantId,
             entryType: { $in: ['opening_balance', 'manual_bill'] },
-            type: 'Credit'
+            paymentType: 'Credit'
           }
         },
         {
@@ -97,9 +97,9 @@ exports.getOutstandingReport = async (req, res, next) => {
         }
       ]),
 
-      // Aggregation 3: Credit note totals per customer
+      // Aggregation 3: Active (non-cancelled) credit note totals per customer
       CreditNote.aggregate([
-        { $match: { tenantId } },
+        { $match: { tenantId, status: { $ne: 'CANCELLED' } } },
         { $group: { _id: '$customer._id', total: { $sum: { $ifNull: ['$totals.netTotal', 0] } } } }
       ])
     ]);
@@ -358,7 +358,7 @@ exports.getCreditStats = async (req, res, next) => {
           $match: {
             tenantId,
             entryType: { $in: ['opening_balance', 'manual_bill'] },
-            type: 'Credit'
+            paymentType: 'Credit'
           }
         },
         {
@@ -394,9 +394,9 @@ exports.getCreditStats = async (req, res, next) => {
         { $group: { _id: null, total: { $sum: '$amount' }, count: { $sum: 1 } } }
       ]),
 
-      // Credit notes grouped per customer
+      // Active (non-cancelled) credit notes grouped per customer
       CreditNote.aggregate([
-        { $match: { tenantId } },
+        { $match: { tenantId, status: { $ne: 'CANCELLED' } } },
         { $group: { _id: '$customer._id', total: { $sum: { $ifNull: ['$totals.netTotal', 0] } } } }
       ])
     ]);

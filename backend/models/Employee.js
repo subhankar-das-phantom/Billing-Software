@@ -144,7 +144,8 @@ const employeeSchema = new mongoose.Schema({
       create: { type: Boolean, default: false },
       edit: { type: Boolean, default: false },
       delete: { type: Boolean, default: false },
-      cancel: { type: Boolean, default: false }
+      cancel: { type: Boolean, default: false },
+      reconcile: { type: Boolean, default: false }
     }, { _id: false }),
     default: {}
   }

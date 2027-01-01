@@ -25,7 +25,7 @@ const derivePaymentStatus = (totalAmount, paidAmount, creditNoteTotal = 0) => {
 
 const getInvoiceCreditNoteTotal = async (invoiceId, tenantId, session = null) => {
   const agg = CreditNote.aggregate([
-    { $match: { invoiceId, tenantId } },
+    { $match: { invoiceId, tenantId, status: { $ne: 'CANCELLED' } } },
     {
       $group: {
         _id: null,
@@ -838,7 +838,7 @@ exports.createFifoPayments = async (req, res, next) => {
 
       const cnAgg = invoiceIds.length > 0
         ? CreditNote.aggregate([
-            { $match: { tenantId, invoiceId: { $in: invoiceIds } } },
+            { $match: { tenantId, invoiceId: { $in: invoiceIds }, status: { $ne: 'CANCELLED' } } },
             { $group: { _id: '$invoiceId', total: { $sum: { $ifNull: ['$totals.netTotal', 0] } } } }
           ])
         : Promise.resolve([]);

@@ -81,6 +81,9 @@ export const buildWorkbook = async <T = any>(
     to: `${lastColLetter}${columnHeaderRowNum}`
   };
 
+  // Neutralize Excel formula injection triggers (=, +, -, @, tab, CR) on text cells
+  const FORMULA_TRIGGER_RE = /^[=+\-@\t\r]/;
+
   // Render Data Rows
   definition.dataRows.forEach((rowData, index) => {
     const rowValues: Record<string, any> = {};
@@ -105,6 +108,8 @@ export const buildWorkbook = async <T = any>(
             val = new Date(d.getTime() + IST_OFFSET_MS);
           }
         }
+      } else if (typeof val === 'string' && FORMULA_TRIGGER_RE.test(val)) {
+        val = `'${val}`;
       }
       rowValues[String(col.key)] = val ?? '';
     });

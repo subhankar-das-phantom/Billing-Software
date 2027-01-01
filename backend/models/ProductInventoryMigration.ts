@@ -59,10 +59,10 @@ const migrationSchema = new Schema<IProductInventoryMigration>(
   }
 );
 
-// Indexes for fast lookup
+// ESR Compound Indexes for fast latest-generation & tenant migration lookups
 migrationSchema.index({ tenantId: 1, productId: 1, generation: 1, direction: 1 }, { unique: true });
-migrationSchema.index({ tenantId: 1, productId: 1, status: 1 });
-migrationSchema.index({ status: 1 });
+migrationSchema.index({ tenantId: 1, productId: 1, status: 1, generation: -1 });
+migrationSchema.index({ tenantId: 1, status: 1, productId: 1, generation: -1 });
 
 const ProductInventoryMigration: Model<IProductInventoryMigration> = mongoose.model<IProductInventoryMigration>('ProductInventoryMigration', migrationSchema);
 

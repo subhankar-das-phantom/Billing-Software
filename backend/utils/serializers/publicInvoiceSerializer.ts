@@ -225,6 +225,13 @@ export function serializePublicInvoice(
     amountInWords
   };
 
+  const canonicalColumns = [
+    'qty', 'free', 'productName', 'hsn', 'batchNo', 'expiry', 'mrp', 'rate', 'disc', 'net', 'gst', 'amount'
+  ];
+  const resolvedColumns = Array.isArray(invoiceColumns) && invoiceColumns.length > 0
+    ? canonicalColumns.filter((col) => invoiceColumns.includes(col))
+    : canonicalColumns;
+
   return {
     invoiceNumber: invoice.invoiceNumber || 'INV-DRAFT',
     invoiceDate: invoice.invoiceDate || new Date(),
@@ -238,9 +245,7 @@ export function serializePublicInvoice(
     paidAmount,
     dueAmount,
     downloadPdfUrl: `/api/public/shares/${rawToken}/pdf`,
-    invoiceColumns: Array.isArray(invoiceColumns) && invoiceColumns.length > 0
-      ? invoiceColumns
-      : ['qty', 'free', 'productName', 'hsn', 'batchNo', 'expiry', 'mrp', 'rate', 'net', 'disc', 'gst', 'amount'],
+    invoiceColumns: resolvedColumns.length > 0 ? resolvedColumns : canonicalColumns,
     allowPublicPrint: allowPublicPrint === true
   };
 }

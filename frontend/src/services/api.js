@@ -7,13 +7,6 @@ const isDevelopment = import.meta.env.DEV;
 
 const api = axios.create({
   baseURL: API_URL,
-  headers: {
-    'Content-Type': 'application/json',
-    'X-Requested-With': 'XMLHttpRequest',
-    'Cache-Control': 'no-cache, no-store, must-revalidate',
-    'Pragma': 'no-cache',
-    'Expires': '0'
-  },
   withCredentials: true, // Enable sending cookies
   timeout: 20000 // 20 seconds timeout (prevents 2+ min mobile hang)
 });
@@ -85,6 +78,19 @@ api.interceptors.request.use(
 
     if (isDemoModeActive() || isDemoCreds) {
       config.adapter = demoMockAdapter;
+    }
+
+    // Keep GET/HEAD requests CORS-simple (zero OPTIONS preflight RTTs on cellular);
+    // attach JSON + CSRF headers only on state-changing requests.
+    const reqMethod = (config.method || 'get').toLowerCase();
+    if (!IDEMPOTENT_METHODS.has(reqMethod)) {
+      config.headers = config.headers || {};
+      if (!(config.data instanceof FormData) && !config.headers['Content-Type']) {
+        config.headers['Content-Type'] = 'application/json';
+      }
+      if (!config.headers['X-Requested-With']) {
+        config.headers['X-Requested-With'] = 'XMLHttpRequest';
+      }
     }
 
     // Add request ID for tracking
