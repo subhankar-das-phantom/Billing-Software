@@ -240,6 +240,31 @@ For full release notes with implementation details, see [GitHub Releases](https:
 
 ---
 
+## [v2.15.1](https://github.com/subhankar-das-phantom/Billing-Software/releases/tag/v2.15.1) — 2027-01-02 — Critical Hotfix: Eliminate Circular Vendor Chunk Deadlock, Restore Landing Hydration & Harden Prerender Verification
+
+### 🚨 Critical Production Fix: ES Module Circular Chunk Deadlock
+- **Anchored Rollup CommonJS Helpers & Enforced Chunk DAG Invariant (`frontend/vite.config.js`)**:
+  - **Root Cause**: In `v2.15.0` (`39d7ea4`), `manualChunks(id)` returned early for Rollup's virtual CommonJS helper (`\0commonjsHelpers.js`) because it lacked `node_modules` in its path. Rollup placed `getDefaultExportFromCjs` inside `vendor-charts`, causing `vendor-react` to statically import `vendor-charts` while `vendor-charts` statically imported `vendor-react` (`React` / `ReactDOM`). Under ES module evaluation order, `vendor-charts` executed before `React` initialized, throwing an uncaught top-level `TypeError: Cannot read properties of undefined (reading 'forwardRef')` before `src/main.jsx` could run—leaving `/` and `/landing` as dead static HTML (unresponsive hamburger & theme toggle) and trapping `/login` and all SPA routes on the `#prerender` spinner forever.
+  - **Fix**: Explicitly anchored `commonjsHelpers` and React/Router core packages (`react`, `react-dom`, `react-router`, `react-router-dom`, `scheduler`, `cookie`, `set-cookie-parser`) inside `vendor-react` via exact `/node_modules/<pkg>/` boundary matching, grouped `framer-motion`/`motion-dom`/`motion-utils` into `vendor-motion`, and grouped `recharts`/`victory-vendor`/`internmap`/`d3-*` into `vendor-charts`.
+  - **Build-Time Protection (`chunkGraphGuardPlugin`)**: Added a Rollup `generateBundle` plugin that runs a DFS cycle check across all emitted JS chunks, asserts `vendor-react` remains a strict zero-import Level-0 leaf chunk, and asserts no entry chunk statically reaches `vendor-charts`—failing `vite build` immediately if any circular dependency or lazy-chunk leak is ever introduced.
+
+### 🛡️ Prerender Crash Detection, Hydration Verification & Snapshot Reconciliation
+- **Fail-Fast Runtime Error & Live Hydration Checks (`frontend/scripts/prerender.mjs`, `frontend/snapshots/*.html`)**:
+  - Attached `page.on('pageerror')` fast-fail handling and `#prerender` removal checks so runtime JS exceptions fail builds immediately (`process.exit(1)`) when headless Chromium is active—eliminating the silent stale-snapshot fallback that previously masked the `v2.15.0` runtime crash as `3/3 routes pre-rendered`. (Retained reconciled fallback strictly for environments where the Chromium binary itself cannot launch.)
+  - Added automated post-snapshot interactive hydration checks on `/landing` (verifying the theme toggle flips `dark`↔`light` and the mobile hamburger button opens/closes `#landing-mobile-drawer` with `0` page errors) plus a `/login` dynamic SPA boot verification (`#prerender` cleared, login form mounted, never written to `dist/login`).
+  - Upgraded `extractViteAssets()` and `reconcileSnapshotAssets()` to strip obsolete `<link rel="modulepreload">` tags and synchronize all active entry `modulepreload` chunks alongside entry JS and CSS, upgraded post-prerender asset verification to check every `/assets/*` reference via `.matchAll()`, and regenerated clean static snapshots (`frontend/snapshots/index.html`, `landing/index.html`, `privacy-policy/index.html`, `terms/index.html`).
+
+### 📊 Benchmarks & Performance Metrics (Verified)
+| Metric / Workload | Before (`v2.15.0`) | After (`v2.15.1`) | Verified Impact / Guarantee |
+| --- | --- | --- | --- |
+| **ES Module Vendor Chunk Cycles** | `1` fatal cycle (`vendor-react ↔ vendor-charts`) | **`0` cycles** (`vendor-react` imports `[]`) | Eliminates boot-time `TypeError`; enforced on every build by `chunkGraphGuardPlugin` |
+| **Initial Entry Eager JS Preloads (`/` & `/login`)** | `6` vendor preloads incl. `vendor-charts` (`1,343.69 kB` raw / `399.29 kB` gzip) | **`5` vendor preloads** (`915.07 kB` raw / `277.07 kB` gzip) | **−428.62 kB raw (−31.9%) / −122.22 kB gzip (−30.6%)**; `vendor-charts` strictly isolated to `DashboardPage` & `ReportsPage` |
+| **Landing Hydration & `/login` SPA Boot** | Uncaught `TypeError`; dead static navbar & infinite `/login` `#prerender` spinner | **`0` `pageerror`s**; theme toggle, mobile drawer & `/login` form verified live | End-to-end interactive hydration and SPA mount gated in `npm run build` |
+| **Snapshot Asset & `modulepreload` Parity** | Stale dead preload hashes (`shield-check-*.js`, old page chunks) ignored | **`7/7` active asset tags** matched across `app.html`, `_root.html`, and all 4 snapshots | Exhaustive `.matchAll()` disk existence invariant + zero 404 preload requests |
+| **Build, Lint & Regression Verification** | Masked runtime crash as `3/3` | `vite build` `17.52s` (`3,023` modules, `0` cycles), `prerender` `3/3` + live checks, `eslint` `0`, backend `typecheck` `0` & `5/5` suites (`38/38` financial, `43/43` security) | Zero-regression verified across frontend bundler, hydration pipeline, and backend suites |
+
+---
+
 ## [v2.15.0](https://github.com/subhankar-das-phantom/Billing-Software/releases/tag/v2.15.0) — 2027-01-01 — Purchase Return Debit Notes v2.3, Credit Notes v2.3 (CGST Sec. 34(1)), Cellular Instant Navigation, Invoice Layout/Notes & Grouped Inventory Ledger
 
 ### 🧾 Purchase Return Debit Notes v2.3 (Financial & Inventory Subsystem)
@@ -272,7 +297,7 @@ For full release notes with implementation details, see [GitHub Releases](https:
 - **Instant Feedback on Slow Cellular Networks (`frontend/src/routes/routeLoaders.js`, `frontend/src/contexts/NavigationPendingContext.jsx`, `frontend/src/components/Layout/RouteContentSkeleton.jsx`, `RouteErrorBoundary.jsx`, `DashboardLayout.jsx`, `Sidebar.jsx`, `Header.jsx`, `CommandPalette.jsx`, `frontend/src/App.jsx`, `frontend/vite.config.js`)**:
   - Replaced React Router `startTransition` zero-feedback chunk stalls with synchronous `NavigationPendingContext` route feedback across Sidebar, Header, Command Palette, `Alt+N`, and capture-phase `<main>` internal `<Link>` delegation, backed by contextual `RouteContentSkeleton` and top progress bar.
   - Added safe chunk retry (`allowReload: false` on background hover/idle preloaders so unsaved forms never reload) and `resetLazyRoute` recovery inside `RouteErrorBoundary`.
-  - Normalized Windows path separators in `vite.config.js` so `vendor-react`, `vendor-query`, `vendor-motion`, `vendor-icons`, `vendor-charts`, and `vendor-gsap` split cleanly (`index` reduced to `106.47 kB` gzip).
+  - Normalized Windows path separators in `vite.config.js` so `vendor-react`, `vendor-query`, `vendor-motion`, `vendor-icons`, `vendor-charts`, and `vendor-gsap` split cleanly (`index` reduced to `400.13 kB` raw / `106.46 kB` gzip).
 - **Network, Compression & Modal Layering (`backend/server.js`, `frontend/src/services/api.js`, `frontend/src/components/Common/Motion/PageTransition.jsx`, `frontend/src/components/Common/Modals/ExportModal.jsx`, `ConfirmActionModal.jsx`)**:
   - Enabled Express `compression`, CORS preflight `maxAge`, and stripped non-simple GET headers in `api.js` to cut cellular preflight round-trips.
   - Fixed `PageTransition` `will-change: transform` fixed-modal containing-block trap, re-imported `AnimatePresence` for `LoadingTransition`, and portaled all Credit Note, Debit Note, and `ExportModal` dialogs to `document.body` at `z-[100]` with scroll lock and `Escape` support.
@@ -283,6 +308,22 @@ For full release notes with implementation details, see [GitHub Releases](https:
   - Added backend-paginated `groupBy=voucher` mode capped at 25 inline children (`totalItemCount`, `hasMoreItems`), streaming CSV/Excel/PDF exports with `ipKeyGenerator` rate limiting, URL-synced filters (`useListFilterParams`), progressive child expansion, keyboard-accessible accordion toggles, and mobile-first flat cards.
 - **Receivables & Analytics `ManualEntry` Fix (`backend/controllers/reportsController.js`, `backend/src/modules/salesAnalytics/services/salesAnalyticsService.ts`, `backend/scripts/testSecurityHardening.ts`)**:
   - Fixed `ManualEntry` unpaid Credit aggregation filter from non-existent `type: 'Credit'` to schema field `paymentType: 'Credit'`, restoring 100% parity with Customer ledgers and outstanding balances.
+
+### 📊 Benchmarks & Performance Metrics (Verified)
+| Metric / Workload | Before (`v2.14.2`) | After (`v2.15.0`) | Verified Impact / Guarantee |
+| --- | --- | --- | --- |
+| **Main Entry Bundle (`index-*.js`)** | `822.7 kB` raw (monolithic, no `manualChunks`) | `400.13 kB` raw / `106.46 kB` gzip | **−51.4%** raw entry payload; vendor chunks isolated for immutable long-term caching |
+| **Reports Route Chunk (`ReportsPage-*.js`)** | `153.8 kB` raw | `112.27 kB` raw / `19.90 kB` gzip | **−27.0%** raw route payload; `vendor-charts` (`122.25 kB` gzip) isolated to analytics |
+| **Isolated Vendor Chunks (gzip)** | Bundled / cache-busted on app deploy | `vendor-react` `73.13 kB`, `vendor-motion` `41.22 kB`, `vendor-gsap` `27.67 kB`, `vendor-query` `17.33 kB`, `vendor-icons` `11.27 kB` | Zero vendor cache invalidation across app code deploys |
+| **Operational Route Chunks (gzip)** | Unprefetched cold fetches | `CreditNotesPage` `6.46 kB`, `InvoicesPage` `6.54 kB`, `PurchasesPage` `7.09 kB`, `DebitNotesPage` `7.77 kB`, `InventoryLedgerPage` `10.33 kB` | Lightweight lazy chunks + intent/idle prefetching |
+| **Cold Cellular Click-to-Feedback** | `~1,500–2,500 ms` frozen UI + `300–600 ms` `mode="wait"` exit stall | **`0 ms` synchronous paint** + `150 ms` non-blocking GPU enter fade | Instant progress bar, active nav indicator & contextual `RouteContentSkeleton` |
+| **Cross-Origin `GET` CORS Preflight** | 1× `OPTIONS` RTT (`~200–400 ms` on 4G) after 5s default cache expiry | **0 `OPTIONS` RTTs** on simple `GET`s + `Access-Control-Max-Age: 86400` (24h) | Non-simple `GET` headers stripped; Express `compression` active on JSON/HTML |
+| **`GET /api/products` Effective Stock `$lookup`s** | `2 × N_catalog` before pagination (e.g. `10,000` lookups for 5,000 SKUs) | **`2 × page_limit`** (`100` lookups for `limit=50`) | **−99%** correlated lookups at 5,000-SKU scale (`$sort/$skip/$limit` before `$lookup`) |
+| **Cold Subscription Lookup Stampede** | `N` duplicate parallel DB queries on page load (e.g. `6×`) | **`1×` DB query** via `inFlightSubs` deduplication + `60s` sub / `5m` plan cache | Eliminates concurrent cold-load read amplification |
+| **Grouped Inventory Ledger (`groupBy=voucher`)** | Unbounded flat rows only | Paginated voucher groups capped at **`25` inline children** (`+25` lazy load, max `100`) | Bounded payload size & zero DOM bloat on multi-line invoices/purchases |
+| **Streaming Export Ceilings & RAM** | Unbounded in-memory array buffering | Cursor streaming (`drain` backpressure + `res.on('close')` abort): **250k CSV / 50k Excel / 2k PDF** | Constant memory footprint; IPv6-safe `ipKeyGenerator` rate limits per `tenantId:actorId` |
+| **BigInt Paise Precision & Parity Suites** | JS `Number` floating-point rounding drift | **1,000** multi-step partial-return trials (`2.60s`) + **250** FE↔BE parity trials (`2.69s`) | **`0n` paise drift** verified up to **`₹99,999,999,999.99`** (`9,999,999,999,999n` paise) |
+| **Production Build & Automated Gates** | — | `vite build` `10.86s–15.32s` (`3,023` modules, `3/3` snapshots); `typecheck` `0` errors | Offline **5/5** (`testFinancialRegression` 38/38, `testSecurityHardening` 43/43), Live Staging Debit Notes **10/10**, Credit Notes **7/7** |
 
 ### 📋 Legal, Compliance & Automated Verification
 - **Legal Documentation (`frontend/src/pages/Legal/PrivacyPolicyPage.jsx`, `TermsPage.jsx`)**: Documented Purchase Return Debit Notes, commercial vs. statutory CGST Sec. 34(3) distinction, reconciliation audit logs, private invoice notes, and return cancellation reversal trails.

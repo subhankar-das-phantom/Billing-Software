@@ -19,6 +19,8 @@ This skill guides the agent through the standardized release protocol, ensuring 
 - **1:1 Tag-to-Changelog Invariant**: **Every single `## [vX.Y.Z]` entry in `CHANGELOG.md` MUST have an exact, matching Git tag and GitHub release.** Never leave phantom untagged versions in `CHANGELOG.md`.
 - **Valid Release URLs**: Format headers as `## [vX.Y.Z](https://github.com/subhankar-das-phantom/Billing-Software/releases/tag/vX.Y.Z) — YYYY-MM-DD — Title`. Only include the URL if the tag will be created and pushed in Phase 5B.
 - Detail the problem, root cause, and categorized component modifications (`frontend`, `backend`, `compliance`, `devops`).
+- **Mandatory Benchmarks & Performance Metrics Section**: Whenever a release changes performance, bundle/chunk sizes, network latency, MongoDB indexing/aggregations, caching, concurrency, or export scalability, add a `### 📊 Benchmarks & Performance Metrics (Verified)` table (`Metric / Workload | Before | After | Verified Impact / Guarantee`) under the version entry.
+  - **Verified Numbers Only (Zero Fabrication)**: Every reported number MUST be measured directly from real build logs (`vite build` raw/gzip chunk sizes, module counts, build duration), test harness timings/trial counts (`testPaiseMath`, regression pass counts), query/lookup complexity reductions, or verified before/after observations. Never invent or guess benchmark figures.
 
 ### Step 2: Update `README.md`
 - Update the version badge on line 3 to `vX.Y.Z`.
@@ -28,12 +30,13 @@ This skill guides the agent through the standardized release protocol, ensuring 
 - Check `frontend/src/pages/Legal/PrivacyPolicyPage.jsx` if user roles, auth, data retention, or telemetry were modified.
 - Check `frontend/src/pages/Legal/TermsPage.jsx` if payment processing, billing cycles, or SaaS subscription tiers were updated.
 
-### Step 4: Run Automated Build Validations
-Run both checks synchronously and verify 0 errors:
+### Step 4: Run Automated Build Validations & Capture Benchmark Metrics
+Run all checks synchronously, verify 0 errors, and capture exact metrics (chunk raw/gzip sizes, build time, test counts & timings) for `CHANGELOG.md` and GitHub Release Notes:
 ```powershell
-cd backend; npx tsc --noEmit
+cd backend; npm run typecheck; npm run test:regression
 cd frontend; npm run build
 ```
+- If the release includes live non-prod MongoDB concurrency/migration suites or micro-benchmarks (e.g., `testPaiseMath.ts`, `testCreditNoteRegression.ts`, `testDebitNoteRegression.ts`), record exact pass counts and timings after verifying `backend/.env` targets a non-production cluster.
 
 ---
 
@@ -97,7 +100,7 @@ git checkout master
 git pull origin master
 
 # 2. Merge dev into master with rich descriptive context
-git merge dev -m "<type>(<scope>): merge vX.Y.Z — <Title> into master`n`n### 🎯 Problem & Motivation`n- Explanation of what broke, what was missing, or what capability was requested.`n`n### 🔍 Root Cause Analysis`n- Technical breakdown of why the bug or limitation occurred.`n`n### 🛠️ Key Changes & Architectural Decisions`n- Detailed summary of fixes and enhancements.`n- If new components or files are added, explain WHY they were introduced.`n`n### 📁 Key Files Modified`n- path/to/file1.jsx: Specific modifications`n- path/to/file2.ts: Specific modifications`n`n### ✅ Verification & Quality Assurance`n- Build checks (npm run build): PASS`n- Test results and verification summary"
+git merge --no-ff dev -m "<type>(<scope>): merge vX.Y.Z — <Title> into master`n`n### 🎯 Problem & Motivation`n- Explanation of what broke, what was missing, or what capability was requested.`n`n### 🔍 Root Cause Analysis`n- Technical breakdown of why the bug or limitation occurred.`n`n### 🛠️ Key Changes & Architectural Decisions`n- Detailed summary of fixes and enhancements.`n- If new components or files are added, explain WHY they were introduced.`n`n### 📊 Benchmarks & Performance Metrics`n- Verified before/after bundle sizes, latency, DB lookup/index improvements, and suite timings.`n`n### 📁 Key Files Modified`n- path/to/file1.jsx: Specific modifications`n- path/to/file2.ts: Specific modifications`n`n### ✅ Verification & Quality Assurance`n- Build checks (npm run typecheck, npm run build): PASS`n- Test results and verification summary"
 
 # 3. Create cryptographically signed tag for the latest release
 git tag -s vX.Y.Z -m "Release vX.Y.Z - <Title>"
@@ -115,6 +118,15 @@ git push origin master; git push origin --tags
 
 ---
 
+#### Phase 5C: Post-Release Feature-Branch Propagation (ONLY when explicitly requested by the user)
+When the user explicitly instructs to propagate a `master` release into active long-lived feature branches (e.g., `feature/super-admin-control-plane`, `feature/bharat-intelligence`, `feature/bharat-intelligence-drafts`), follow topological ancestry order to avoid duplicate conflict resolution:
+1. Check ancestry via `git merge-base --is-ancestor` and merge down the chain (`master` → `feature/super-admin-control-plane` → `feature/bharat-intelligence` → `feature/bharat-intelligence-drafts`).
+2. **Preserve Shared Query-Service Parity on BI Branches**: When `customerController.js`, `gstReportController.js`, or `reportsController.js` conflict because BI delegates them to shared AI/REST query services (`customerQueryService.js`, `gstQueryService.js`, `reportsQueryService.js`), ALWAYS keep the delegation AND port the release's backend fixes directly into those shared query services.
+3. **Preserve Atomic AI Draft Consumption on BI-Drafts**: When `creditNoteController.js`, `purchaseController.ts`, `validators.js`, `CreditNoteCreatePage.jsx`, or `InvoiceCreatePage.jsx` conflict, preserve transactional `draftId` / `consumeDraftAtomic` inside the service transaction and `useAiDraftPrefill` + `AiDraftBanner` on the frontend.
+4. **Verify Every Conflicted Branch Merge**: Run `backend: npm run typecheck` (and `frontend: npx vite build` whenever frontend files conflicted) before committing each merge. Only push branches that already have a remote tracking branch unless asked otherwise, and finish by returning to `dev` (`git checkout dev`).
+
+---
+
 ### Step 6: Present In-Chat 1-Click Copy-Paste-Ready Release Notes
 
 > [!CAUTION]
@@ -122,7 +134,13 @@ git push origin master; git push origin --tags
 > - Never just provide a link to a markdown file or an artifact (e.g. `[release_notes.md](...)`).
 > - Never ask the user to open a file or find a document to copy release notes.
 > - **You MUST output the full, unabridged release notes directly inside a fenced markdown codeblock (` ```markdown ... ``` `) in the chat response.**
-> - The content inside the codeblock must be **100% ready for GitHub Releases** — complete with titles, overview, problem/root cause, categorized features, tables of modified files, and QA results. Zero placeholders, zero unresolved variables, zero post-editing needed.
+> - The content inside the codeblock must be **100% ready for GitHub Releases** — complete with titles, overview, problem/root cause, categorized features, **a verified `## 📊 Benchmarks & Performance Metrics (Verified)` before/after table (1:1 parity with `CHANGELOG.md`)**, tables of modified files, and QA results. Zero placeholders, zero unresolved variables, zero post-editing needed.
+> - **Mandatory Release Benchmarks Rule**: Every GitHub Release body MUST document the release's verified benchmarks & performance metrics (never leave benchmarks only in `CHANGELOG.md` and omit them from the GitHub Release). Include measured before/after numbers across whichever dimensions apply:
+>   - Frontend bundle/chunk raw & gzip sizes, vendor chunk isolation, and build time (`vite build`)
+>   - Navigation/render latency, CLS/paint feedback, CORS preflights, and transfer compression
+>   - Backend query/aggregation `$lookup` counts, ESR index scans, cache deduplication, and payload bounds
+>   - Concurrency/streaming export ceilings and precision/property-based test timings & pass counts
+>   - **Zero Fabrication**: Only report numbers measured directly from build outputs, profiler/network checks, DB query plans, or automated test runs.
 > - **Zero Local Machine Paths (Privacy & Public Release Sanitation)**: Inside the GitHub release notes codeblock, NEVER include local filesystem paths or URLs (e.g. `file:///...`, `C:\...`, `D:\...`, `d:\...`, `/Users/...`). All file references must strictly use clean, repository-relative paths (`frontend/src/...`, `backend/src/...`) or standard markdown code backticks (`FileName.jsx`). Local paths break on GitHub and leak private PC directory structures.
 > - The user must be able to click the single-click "Copy" button on the codeblock in the chat UI and paste it directly into GitHub's release body textarea.
 > - **Direct Pre-filled Link**: Provide the direct pre-filled GitHub URL immediately above the codeblock:
@@ -133,5 +151,10 @@ The release note block must include:
 - **Overview & Operational Impact**: Executive summary of what the version delivers.
 - **Problem & Root Cause**: Why the changes were necessary.
 - **Categorized Change Highlights**: Grouped logically (`🎨 Frontend UI & Accessibility`, `🔧 Backend Services & APIs`, `📋 Legal & Compliance Documents`, `⚙️ Configuration & Tooling`).
+- **📊 Benchmarks & Performance Metrics (Verified)**: Standardized before/after markdown table matching `CHANGELOG.md` 1:1:
+  ```markdown
+  | Metric / Workload | Before (`vX.Y.Z-prev`) | After (`vX.Y.Z`) | Verified Impact / Guarantee |
+  | --- | --- | --- | --- |
+  ```
 - **Key Files Modified**: Clear bulleted list or table of modified files and what changed in each.
-- **Verification & QA Status**: Confirmation that `npx tsc --noEmit` and `npm run build` passed with 0 errors.
+- **Verification & QA Status**: Confirmation that `npm run typecheck`, regression suites, and `npm run build` passed with 0 errors.

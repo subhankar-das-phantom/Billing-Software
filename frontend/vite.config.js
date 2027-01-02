@@ -105,11 +105,81 @@ function dynamicSeoPlugin(env) {
   }
 }
 
+function chunkGraphGuardPlugin() {
+  return {
+    name: 'chunk-graph-guard',
+    generateBundle(_options, bundle) {
+      const chunks = Object.values(bundle).filter((item) => item.type === 'chunk')
+      const chunkMap = new Map(chunks.map((chunk) => [chunk.fileName, chunk]))
+
+      // 1. Detect any circular static ES module import across all emitted chunks
+      const state = new Map() // 0 = unvisited, 1 = visiting, 2 = visited
+      const stack = []
+      const visit = (fileName) => {
+        const currentState = state.get(fileName) || 0
+        if (currentState === 2) return
+        if (currentState === 1) {
+          const cycleStart = stack.indexOf(fileName)
+          const cyclePath = stack.slice(cycleStart).concat(fileName).join(' -> ')
+          this.error(`[chunk-graph-guard] Fatal circular ES module chunk dependency detected: ${cyclePath}`)
+        }
+        state.set(fileName, 1)
+        stack.push(fileName)
+        const chunk = chunkMap.get(fileName)
+        if (chunk) {
+          for (const importedFile of chunk.imports) {
+            if (chunkMap.has(importedFile)) {
+              visit(importedFile)
+            }
+          }
+        }
+        stack.pop()
+        state.set(fileName, 2)
+      }
+      for (const chunk of chunks) {
+        visit(chunk.fileName)
+      }
+
+      // 2. Assert vendor-react is a strict Level-0 leaf chunk (zero external static imports)
+      const reactChunk = chunks.find((c) => c.name === 'vendor-react')
+      if (reactChunk && reactChunk.imports.length > 0) {
+        this.error(
+          `[chunk-graph-guard] vendor-react must remain a zero-dependency leaf chunk, but statically imports: ${reactChunk.imports.join(', ')}`
+        )
+      }
+
+      // 3. Assert no entry chunk transitively reaches vendor-charts via static imports
+      const chartsChunk = chunks.find((c) => c.name === 'vendor-charts')
+      if (chartsChunk) {
+        const entryChunks = chunks.filter((c) => c.isEntry)
+        for (const entry of entryChunks) {
+          const seen = new Set()
+          const queue = [...entry.imports]
+          while (queue.length > 0) {
+            const next = queue.shift()
+            if (seen.has(next)) continue
+            seen.add(next)
+            if (next === chartsChunk.fileName) {
+              this.error(
+                `[chunk-graph-guard] Entry chunk "${entry.fileName}" statically reaches lazy chunk "${chartsChunk.fileName}". Keep vendor-charts isolated to Dashboard/Reports.`
+              )
+            }
+            const depChunk = chunkMap.get(next)
+            if (depChunk) {
+              for (const dep of depChunk.imports) queue.push(dep)
+            }
+          }
+        }
+      }
+    },
+  }
+}
+
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
   return {
-    plugins: [react(), tailwindcss(), dynamicSeoPlugin(env)],
+    plugins: [react(), tailwindcss(), dynamicSeoPlugin(env), chunkGraphGuardPlugin()],
     resolve: {
       alias: {
         '@': path.resolve(__dirname, './src'),
@@ -120,20 +190,28 @@ export default defineConfig(({ mode }) => {
         output: {
           manualChunks(id) {
             const normId = id.replace(/\\/g, '/');
+            // Anchor Rollup's virtual CommonJS interop helpers (\0commonjsHelpers.js)
+            // inside vendor-react (Level-0 leaf chunk) so Rollup never places them in
+            // lazy vendor chunks like vendor-charts (which would create a fatal
+            // vendor-react <-> vendor-charts ES module circular dependency).
+            if (normId.includes('commonjsHelpers')) {
+              return 'vendor-react';
+            }
             if (!normId.includes('node_modules')) return;
             if (
-              normId.includes('/react/') ||
-              normId.includes('/react-dom/') ||
-              normId.includes('/react-router') ||
-              normId.includes('/scheduler/')
+              /\/node_modules\/(?:react|react-dom|react-router|react-router-dom|scheduler|cookie|set-cookie-parser)\//.test(normId)
             ) {
               return 'vendor-react';
             }
-            if (normId.includes('/framer-motion/')) return 'vendor-motion';
-            if (normId.includes('/recharts/') || normId.includes('/d3-')) return 'vendor-charts';
-            if (normId.includes('/@tanstack/')) return 'vendor-query';
-            if (normId.includes('/lucide-react/')) return 'vendor-icons';
-            if (normId.includes('/gsap/')) return 'vendor-gsap';
+            if (/\/node_modules\/(?:framer-motion|motion-dom|motion-utils)\//.test(normId)) {
+              return 'vendor-motion';
+            }
+            if (/\/node_modules\/(?:recharts|victory-vendor|internmap|d3-[^/]+)\//.test(normId)) {
+              return 'vendor-charts';
+            }
+            if (normId.includes('/node_modules/@tanstack/')) return 'vendor-query';
+            if (normId.includes('/node_modules/lucide-react/')) return 'vendor-icons';
+            if (normId.includes('/node_modules/gsap/')) return 'vendor-gsap';
           }
         }
       }
