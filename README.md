@@ -1,10 +1,23 @@
 # Bharat Enterprise - Billing & Business Operations Platform
 
-[![GitHub Tag](https://img.shields.io/badge/version-v2.15.0-emerald.svg)](https://github.com/subhankar-das-phantom/Billing-Software/releases)
+[![GitHub Tag](https://img.shields.io/badge/version-v2.15.1-emerald.svg)](https://github.com/subhankar-das-phantom/Billing-Software/releases)
 [![CI](https://github.com/subhankar-das-phantom/Billing-Software/actions/workflows/ci.yml/badge.svg)](https://github.com/subhankar-das-phantom/Billing-Software/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-ISC-blue.svg)](LICENSE)
 
 A comprehensive, multi-tenant cloud business operations platform optimized for both high-speed desktop workflows and mobile accessibility. Evolved from an invoicing utility into an end-to-end enterprise solution featuring **inward purchasing, commercial Purchase Return Debit Notes, statutory CGST Sec. 34(1) Credit Notes, dual-mode inventory with automated FIFO & manual batch selection, an immutable voucher-grouped stock movement ledger, format-aware multi-document printing, operational intelligence, granular RBAC, and tiered SaaS subscriptions**.
+
+---
+
+## 🚨 Release v2.15.1 — Critical Hotfix: Vendor Chunk Deadlock Resolution, Landing Hydration & Prerender Guard
+
+Version 2.15.1 resolves a production-breaking ES module circular chunk dependency (`vendor-react ↔ vendor-charts`) introduced by `manualChunks` in `v2.15.0` that prevented React from booting on `/` and `/login`, restores true lazy isolation of `vendor-charts` (`−428.62 kB` raw / `−122.22 kB` gzip off initial entry loads), and hardens the Vite bundler and prerender pipeline with build-time DAG cycle guards and live hydration checks.
+
+### 🛠️ Key Highlights (v2.15.1)
+
+- **Zero-Cycle Vendor Chunking & Build-Time DAG Guard (`frontend/vite.config.js`)**  
+  Anchored Rollup's `\0commonjsHelpers.js` virtual module and React/Router core packages inside `vendor-react` (strict Level-0 leaf chunk with `0` imports) and added `chunkGraphGuardPlugin()` to abort `vite build` if any circular static chunk import or eager entry dependency on `vendor-charts` is ever introduced.
+- **Prerender Crash Detection, Interactive Hydration Checks & Snapshot Parity (`frontend/scripts/prerender.mjs`, `frontend/snapshots/*`)**  
+  Eliminated silent fallback masking of Chromium runtime crashes, added live `/landing` theme-toggle and mobile-drawer hydration assertions plus `/login` SPA boot verification during `npm run build`, reconciled `<link rel="modulepreload">` tags with exhaustive asset-existence checks, and regenerated clean static snapshots.
 
 ---
 

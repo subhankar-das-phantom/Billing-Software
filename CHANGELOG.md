@@ -4,6 +4,31 @@ All notable changes to **Bharat Enterprise Billing System** are documented here.
 
 For full release notes with implementation details, see [GitHub Releases](https://github.com/subhankar-das-phantom/Billing-Software/releases).
 
+## [v2.15.1](https://github.com/subhankar-das-phantom/Billing-Software/releases/tag/v2.15.1) — 2027-01-02 — Critical Hotfix: Eliminate Circular Vendor Chunk Deadlock, Restore Landing Hydration & Harden Prerender Verification
+
+### 🚨 Critical Production Fix: ES Module Circular Chunk Deadlock
+- **Anchored Rollup CommonJS Helpers & Enforced Chunk DAG Invariant (`frontend/vite.config.js`)**:
+  - **Root Cause**: In `v2.15.0` (`39d7ea4`), `manualChunks(id)` returned early for Rollup's virtual CommonJS helper (`\0commonjsHelpers.js`) because it lacked `node_modules` in its path. Rollup placed `getDefaultExportFromCjs` inside `vendor-charts`, causing `vendor-react` to statically import `vendor-charts` while `vendor-charts` statically imported `vendor-react` (`React` / `ReactDOM`). Under ES module evaluation order, `vendor-charts` executed before `React` initialized, throwing an uncaught top-level `TypeError: Cannot read properties of undefined (reading 'forwardRef')` before `src/main.jsx` could run—leaving `/` and `/landing` as dead static HTML (unresponsive hamburger & theme toggle) and trapping `/login` and all SPA routes on the `#prerender` spinner forever.
+  - **Fix**: Explicitly anchored `commonjsHelpers` and React/Router core packages (`react`, `react-dom`, `react-router`, `react-router-dom`, `scheduler`, `cookie`, `set-cookie-parser`) inside `vendor-react` via exact `/node_modules/<pkg>/` boundary matching, grouped `framer-motion`/`motion-dom`/`motion-utils` into `vendor-motion`, and grouped `recharts`/`victory-vendor`/`internmap`/`d3-*` into `vendor-charts`.
+  - **Build-Time Protection (`chunkGraphGuardPlugin`)**: Added a Rollup `generateBundle` plugin that runs a DFS cycle check across all emitted JS chunks, asserts `vendor-react` remains a strict zero-import Level-0 leaf chunk, and asserts no entry chunk statically reaches `vendor-charts`—failing `vite build` immediately if any circular dependency or lazy-chunk leak is ever introduced.
+
+### 🛡️ Prerender Crash Detection, Hydration Verification & Snapshot Reconciliation
+- **Fail-Fast Runtime Error & Live Hydration Checks (`frontend/scripts/prerender.mjs`, `frontend/snapshots/*.html`)**:
+  - Attached `page.on('pageerror')` fast-fail handling and `#prerender` removal checks so runtime JS exceptions fail builds immediately (`process.exit(1)`) when headless Chromium is active—eliminating the silent stale-snapshot fallback that previously masked the `v2.15.0` runtime crash as `3/3 routes pre-rendered`. (Retained reconciled fallback strictly for environments where the Chromium binary itself cannot launch.)
+  - Added automated post-snapshot interactive hydration checks on `/landing` (verifying the theme toggle flips `dark`↔`light` and the mobile hamburger button opens/closes `#landing-mobile-drawer` with `0` page errors) plus a `/login` dynamic SPA boot verification (`#prerender` cleared, login form mounted, never written to `dist/login`).
+  - Upgraded `extractViteAssets()` and `reconcileSnapshotAssets()` to strip obsolete `<link rel="modulepreload">` tags and synchronize all active entry `modulepreload` chunks alongside entry JS and CSS, upgraded post-prerender asset verification to check every `/assets/*` reference via `.matchAll()`, and regenerated clean static snapshots (`frontend/snapshots/index.html`, `landing/index.html`, `privacy-policy/index.html`, `terms/index.html`).
+
+### 📊 Benchmarks & Performance Metrics (Verified)
+| Metric / Workload | Before (`v2.15.0`) | After (`v2.15.1`) | Verified Impact / Guarantee |
+| --- | --- | --- | --- |
+| **ES Module Vendor Chunk Cycles** | `1` fatal cycle (`vendor-react ↔ vendor-charts`) | **`0` cycles** (`vendor-react` imports `[]`) | Eliminates boot-time `TypeError`; enforced on every build by `chunkGraphGuardPlugin` |
+| **Initial Entry Eager JS Preloads (`/` & `/login`)** | `6` vendor preloads incl. `vendor-charts` (`1,343.69 kB` raw / `399.29 kB` gzip) | **`5` vendor preloads** (`915.07 kB` raw / `277.07 kB` gzip) | **−428.62 kB raw (−31.9%) / −122.22 kB gzip (−30.6%)**; `vendor-charts` strictly isolated to `DashboardPage` & `ReportsPage` |
+| **Landing Hydration & `/login` SPA Boot** | Uncaught `TypeError`; dead static navbar & infinite `/login` `#prerender` spinner | **`0` `pageerror`s**; theme toggle, mobile drawer & `/login` form verified live | End-to-end interactive hydration and SPA mount gated in `npm run build` |
+| **Snapshot Asset & `modulepreload` Parity** | Stale dead preload hashes (`shield-check-*.js`, old page chunks) ignored | **`7/7` active asset tags** matched across `app.html`, `_root.html`, and all 4 snapshots | Exhaustive `.matchAll()` disk existence invariant + zero 404 preload requests |
+| **Build, Lint & Regression Verification** | Masked runtime crash as `3/3` | `vite build` `17.52s` (`3,023` modules, `0` cycles), `prerender` `3/3` + live checks, `eslint` `0`, backend `typecheck` `0` & `5/5` suites (`38/38` financial, `43/43` security) | Zero-regression verified across frontend bundler, hydration pipeline, and backend suites |
+
+---
+
 ## [v2.15.0](https://github.com/subhankar-das-phantom/Billing-Software/releases/tag/v2.15.0) — 2027-01-01 — Purchase Return Debit Notes v2.3, Credit Notes v2.3 (CGST Sec. 34(1)), Cellular Instant Navigation, Invoice Layout/Notes & Grouped Inventory Ledger
 
 ### 🧾 Purchase Return Debit Notes v2.3 (Financial & Inventory Subsystem)
